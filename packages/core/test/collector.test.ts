@@ -596,3 +596,31 @@ describe('definitions and debug', () => {
     h.c.stop();
   });
 });
+
+describe('start at document start', () => {
+  it('waits for <html> instead of throwing, then records the visit', async () => {
+    const h = setup({ url: 'https://feed.example.com/', html: feedHtml(cell('a1')), start: false });
+    const root = h.doc.documentElement;
+    h.doc.removeChild(root);
+    expect(() => h.c.start()).not.toThrow();
+    h.c.flush('early');
+    expect(h.visits()).toHaveLength(0);
+    h.doc.appendChild(root);
+    await h.flushMicro();
+    h.c.flush('test');
+    expect(h.lastVisit()).toMatchObject({ domain: 'feed.example.com', surface: 'feedsite:for_you' });
+    h.c.stop();
+  });
+
+  it('stop() before <html> exists cancels the pending start', async () => {
+    const h = setup({ url: 'https://feed.example.com/', html: feedHtml(cell('a1')), start: false });
+    const root = h.doc.documentElement;
+    h.doc.removeChild(root);
+    h.c.start();
+    h.c.stop();
+    h.doc.appendChild(root);
+    await h.flushMicro();
+    h.c.flush('test');
+    expect(h.visits()).toHaveLength(0);
+  });
+});

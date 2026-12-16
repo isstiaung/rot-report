@@ -181,6 +181,9 @@ export function createCollector(opts: CollectorOptions): Collector {
   let firstLoad = true;
   let io: IntersectionObserver | null = null;
   let mo: MutationObserver | null = null;
+  /** Waits for <html> when start() runs at document start (WebView injection, addInitScript). */
+  let waitForRoot: MutationObserver | null = null;
+  let waitForRootTimer: ReturnType<typeof setInterval> | null = null;
   let ticker: ReturnType<typeof setInterval> | null = null;
   let mutationTimer: ReturnType<typeof setTimeout> | null = null;
   let lastScrollMeasure = 0;
@@ -781,9 +784,26 @@ export function createCollector(opts: CollectorOptions): Collector {
 
   // ── public API ──
 
-  return {
+  const api: Collector = {
     start() {
-      if (started) return;
+      if (started || waitForRoot || waitForRootTimer) return;
+      if (!doc.documentElement) {
+        // Injected before the parser created <html>: start as soon as it exists.
+        const go = () => {
+          if (!doc.documentElement) return;
+          waitForRoot?.disconnect();
+          waitForRoot = null;
+          if (waitForRootTimer !== null) clearInterval(waitForRootTimer);
+          waitForRootTimer = null;
+          api.start();
+        };
+        const MO0 = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+        if (MO0) {
+          waitForRoot = new MO0(go);
+          waitForRoot.observe(doc, { childList: true });
+        } else waitForRootTimer = setInterval(go, 50);
+        return;
+      }
       started = true;
       const t = now();
       for (const type of ['scroll', 'wheel', 'keydown', 'pointerdown', 'pointermove', 'touchstart', 'touchmove', 'mousedown']) listen(doc, type, onInput);
@@ -854,6 +874,10 @@ export function createCollector(opts: CollectorOptions): Collector {
     },
 
     stop() {
+      waitForRoot?.disconnect();
+      waitForRoot = null;
+      if (waitForRootTimer !== null) clearInterval(waitForRootTimer);
+      waitForRootTimer = null;
       if (!started) return;
       endVisit(now());
       started = false;
@@ -902,4 +926,5 @@ export function createCollector(opts: CollectorOptions): Collector {
       };
     },
   };
+  return api;
 }
