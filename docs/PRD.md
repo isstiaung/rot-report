@@ -414,11 +414,10 @@ flowchart LR
     I["/ingest · /definitions/*"]
     P["/pair"]
     M["/mcp"]
-    O["/.well-known/* · /authorize · /token · /register"]
-    E["/export/*"]
+    O["/.well-known/* · /oauth/token · /oauth/register"]
   end
-  subgraph Protected["Behind Access + JWT checked in code"]
-    DB["/ (dashboard) · /api/*"]
+  subgraph Protected["Behind Access (path-scoped app) + JWT checked in code"]
+    DB["/app (dashboard) · /api/* (incl. exports) · /authorize"]
   end
   X["Everything else"] --> DENY["404 (deny by default)"]
 ```
@@ -427,7 +426,7 @@ flowchart LR
 - **Scopes (D-13, signed off: no `aggregates` scope; data flows into info-diet, nothing is shared out to other apps):**
   - `full`
   - `ingest`: write-only, plus read access to `/definitions/*` (§7.1)
-- **Interactive clients** (claude.ai, Claude Code): OAuth. The Worker is the authorization server through **Workers OAuth Provider v1**, with grants stored in KV. The upstream login is **Cloudflare Access for SaaS (OIDC)**. A consent screen approves the grant (interactive clients always get `full`). Spike 1 proves this end to end.
+- **Interactive clients** (claude.ai, Claude Code): OAuth. The Worker is the authorization server through **Workers OAuth Provider v1**, with grants stored in KV. The user signs in through **Cloudflare Access**: a self-hosted Access application scoped to the paths `/authorize`, `/app` and `/api`, with the Access JWT verified in the Worker (team JWKS, AUD, issuer, email allow-list). No OIDC client or callback is needed (spike 1 finding; replaces Access for SaaS). A consent screen approves the grant (interactive clients always get `full`). Refresh tokens last up to 365 days but lapse after 30 days unused. `/` redirects to `/app`, because an Access path on `/` would cover the public paths too.
 - **Machine clients:** scoped bearer tokens, stored as hashes in D1. They don't expire but can be revoked. The dashboard lists every token and grant (D1 + KV) with its scope and when it was last used. (D-14, signed off)
 
 ```mermaid
@@ -438,11 +437,11 @@ sequenceDiagram
   participant W as Worker
   participant X as Device (extension / Quiet Feed native)
   U->>DB: "Pair a device"
-  DB->>W: create code (≥8 chars, 10 min TTL, single use)
+  DB->>W: create code (10 chars, 10 min TTL, single use)
   W-->>DB: show code
   U->>X: enter server URL + code
   X->>W: POST /pair {code, device name}
-  Note over W: rate-limited, 5 attempts per code
+  Note over W: rate-limited: 5 failures per IP, 20 global, per 10 min
   W-->>X: ingest token (shown once)
   X->>X: store token (extension storage / Android EncryptedSharedPreferences)
   X->>W: POST /ingest (Bearer token)
@@ -453,14 +452,14 @@ sequenceDiagram
   autonumber
   participant C as MCP client (claude.ai / Claude Code)
   participant W as Worker (OAuth Provider)
-  participant A as Cloudflare Access (OIDC)
+  participant A as Cloudflare Access
   actor U as User
   C->>W: /mcp (no token) → 401 + resource metadata
   C->>W: discover · register (CIMD / DCR)
   C->>U: open /authorize in browser
-  W->>A: upstream sign-in
-  U->>A: log in
-  A-->>W: ID token
+  U->>A: /authorize hits Access first: log in
+  A->>W: request + Cf-Access-Jwt-Assertion
+  W->>W: verify JWT (JWKS, AUD, issuer, allowed email)
   W->>U: consent: approve full access
   W-->>C: code → access + refresh token
   C->>W: /mcp tools with Bearer token
@@ -477,11 +476,14 @@ sequenceDiagram
 - `daily_aggregates(since, until)`
 
 **Exports:**
-- Full JSON and CSV export (the `full` scope)
+- Full JSON and CSV export, downloaded from the dashboard (`/api/export`, behind Access)
 
 **Quiet Feed: desktop**
 - info-diet reads `data-ind-hidden="<filter>"` to record blocked items and `blocker_active`.
 - **One small Quiet Feed change:** when it redirects (/reels, /explore, trends, the switch to Following), it marks the destination page, e.g. `data-ind-redirected-from` on `<html>`, so info-diet records `redirect_blocked`.
+  - Value (as built in Quiet Feed, 2026-12-17): the pathname the user was moved from, without a query string (`/reels/`, `/explore/`, `/` for Instagram home sent to Following), or `tab:<label>` when a tab was switched without a URL change (`tab:For you` on X). Chained redirects keep the first page asked for.
+  - Removed on the next URL change and when Quiet Feed's filters are switched off. Also available as `__INSTA_INJECTOR.inspect().redirectedFrom` (null when absent).
+  - A blocked link stopped before navigation (toast, no page change) sets no marker, so it is not recorded as `redirect_blocked`.
 
 **Quiet Feed: Android**
 
@@ -508,10 +510,14 @@ flowchart LR
 - Quiet Feed rewords its README and adds the host permission for the server.
 
 **Quiet Feed paged mode** (a Quiet Feed feature, not in info-diet v1): it sets `data-ind-feed-mode="paged"` on `<html>` and `data-ind-action` on item elements. info-diet records `feed_mode` and `action` from them.
+- As built in Quiet Feed (2026-12-17, PR 16, tested only against its mock page): `data-ind-feed-mode="paged"` is present only on Instagram's home feed (`/`) with the "One at a Time" filter on (off by default); absent means `normal`. Also `inspect().feedMode`.
+- `data-ind-action` on the item element (`main article` on Instagram): `skip` (one fixed Skip button acting on the item on screen) or `open` (a link inside the item was followed). A later action overwrites an earlier one.
+- X (Quiet Feed PR, open): active only on `/home`; the item element carrying `data-ind-action` is the timeline cell `div[data-testid="cellInnerDiv"]` containing an article. Same attribute and values as Instagram. Filter ids: `pagedFeed` (Instagram, merged), `xPagedFeed` (X); both off by default.
+- No `save` action yet. All of it is tested on mock pages only.
 
 ## 14. Spikes (do first)
 
-1. **OAuth + Access + MCP:** Workers OAuth Provider v1 with Access for SaaS upstream, working end to end from **both** claude.ai and Claude Code, plus machine bearer tokens alongside.
+1. **OAuth + Access + MCP:** Workers OAuth Provider v1 with Access in front of `/authorize`, working end to end from **both** claude.ai and Claude Code, plus machine bearer tokens alongside. Local result: `spikes/1-oauth-mcp/RESULT.md`.
 2. **Brave Nightly on Android:** check that `tabs`, `windows.onFocusChanged`, `webNavigation`, `idle`, `alarms`, the popup and the options page work, and that the unpacked extension and the flag survive Nightly updates. **Fallback if APIs are missing:** a content-script-only mode (engaged time and items still work; arrival becomes mostly `unknown`; Focus comes from page visibility).
 3. **Mobile layouts:** capture X, Instagram and HN fixtures from mobile web in Brave on Android.
 4. **Email:** `send_email` from the user's zone to their verified address.

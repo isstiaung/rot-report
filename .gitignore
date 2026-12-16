@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+.output/
+.wxt/
+dist/
+.dev.vars
