@@ -101,7 +101,10 @@ try {
     check('fixture: no inline on* handlers', !/\son[a-z]+\s*=/i.test(body.replace(/<!--[\s\S]*?-->/g, '')));
     check('fixture: probe button removed', !html.includes('info-diet-probe-fab'));
     check('fixture: HN structure kept (class="athing", "titleline", hrefs)', html.includes('athing') && html.includes('titleline') && /href="item\?id=\d+/.test(html));
-    const letters = (textOnly.match(/[A-Za-wyzA-Z]/g) ?? []).filter((c) => c !== 'x').length;
+    // UI labels ("new", "More", "Ad", "Following") are kept on purpose (lib/snapshot.ts LABEL_WORDS); ignore those words.
+    const LABELS = new Set(['ad','ads','promoted','sponsored','paid','partnership','suggested','for','you','following','follow','who','to','reposted','repost','quote','pinned','reels','reel','explore','home','trending','live','show','more','replies','reply','liked','new','posts','post','stories','story','close','friends']);
+    const scrubbable = textOnly.split(/\s+/).filter((w) => !LABELS.has(w.toLowerCase().replace(/[^a-z]/g, ''))).join(' ');
+    const letters = (scrubbable.match(/[A-Za-wyzA-Z]/g) ?? []).filter((c) => c !== 'x').length;
     const digits = (textOnly.match(/[1-9]/g) ?? []).length;
     check('fixture: text scrubbed (no letters other than x, no digits other than 0 in text nodes)', letters === 0 && digits === 0, `stray letters=${letters} digits=${digits}`);
     check('fixture: <title> scrubbed', /<title>xxxxxx xxxx<\/title>/.test(html), (html.match(/<title>.*?<\/title>/) ?? [''])[0]);
