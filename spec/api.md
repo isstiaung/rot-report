@@ -3,8 +3,8 @@
 Base URL: the user's server, e.g. `https://rotreport.example.com`. All bodies are JSON. Device calls use `Authorization: Bearer idt_…` (an **ingest** token: send-only, never valid for reading user data). There are no read-capable bearer tokens; reading is OAuth (MCP) or the Access-protected dashboard.
 
 ## Pairing
-`POST /pair` `{ "code": "ABCDE-12345" }` → `201 { "token": "idt_…", "token_id": "…", "device_name": "…" }`
-- Code: 10 Crockford base32 chars, dash optional, case-insensitive; 10 minutes; single use. Issued from the dashboard.
+`POST /pair` `{ "code": "ABCDE-12345", "device_name"?: "Brave on Pixel" }` → `201 { "token": "idt_…", "token_id": "…", "device_name": "…" }`
+- Code: 10 Crockford base32 chars, dash optional, case-insensitive; 10 minutes; single use. Issued from the dashboard with a device name; the optional `device_name` the device sends is stored as its self-reported name and shown next to it (the dashboard name wins).
 - Errors: `400 {"error":"invalid_or_expired_code"}`, `429 {"error":"too_many_attempts"}` (5 failures per IP / 20 global per 10 min).
 
 ## Ingest

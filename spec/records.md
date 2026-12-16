@@ -31,7 +31,7 @@ Records can arrive more than once, out of order, from several sends.
 | `item` | (`visit_id`, `platform`, `platform_item_id`) | `dwell_ms`, `max_visible_pct` max; `first_seen_at` min; `action`: latest non-`none`; text fields latest non-empty; a seen item never turns back into blocked |
 | `focus_span` | `id` | ignore duplicates |
 
-Records for a target covered by a deletion tombstone (`api.md`) are dropped on arrival.
+Records covered by a deletion tombstone (`api.md`) are dropped on arrival. A tombstone covers a record when the target matches **and** the record's time (`started_at` for visits and focus spans, `first_seen_at` for items) is ≤ the tombstone's `at`; `visit` tombstones (by id) always match. "Forget this domain" therefore deletes the past, and new visits after it are recorded again (exclusions are the tool for "never record").
 
 ## Validation
 The server rejects (per record, not per batch) records with: unknown `type`, `schema_version` > supported, timestamps more than 7 days in the future, text over the caps, unknown enum values. Rejected records are reported back so the device can drop them instead of retrying forever.

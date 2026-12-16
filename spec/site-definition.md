@@ -17,7 +17,7 @@ sites/<id>/
 {
   "id": "x",                                  // = platform in item records; [a-z0-9_]+
   "name": "X",
-  "version": "2026.12.17-1",                  // YYYY.MM.DD-n, compared as a string
+  "version": "2026.12.17-1",                  // YYYY.MM.DD-n: compare the date part as a string, then n as an integer (so -10 > -9)
   "min_core": "0.1.0",                        // semver of @info-diet/core this needs
   "hosts": ["x.com", "mobile.x.com", "twitter.com"],
   "keep_params": [{ "path": "^/search$", "params": ["q"] }],     // URL normalization allow-list
