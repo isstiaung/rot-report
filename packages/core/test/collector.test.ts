@@ -624,3 +624,34 @@ describe('start at document start', () => {
     expect(h.visits()).toHaveLength(0);
   });
 });
+
+describe('sticky surfaces', () => {
+  const def = {
+    ...TEST_DEF,
+    surfaces: [{ id: 'feedsite:reels', arrival: 'served', sticky: true, when: { path: '^/reels(?:/|$)' } }, ...(TEST_DEF.surfaces ?? [])],
+  };
+  it('URL changes within a sticky surface continue one visit; leaving it opens a new one', async () => {
+    const h = setup({ url: 'https://feed.example.com/reels/a1/', html: feedHtml(cell('a1')), defs: [def] });
+    h.advance(2000);
+    await h.navigate('/reels/b2/');
+    h.advance(2000);
+    await h.navigate('/reels/c3/');
+    h.c.flush('test');
+    const reels = new Set(h.visits().filter((v) => v.surface === 'feedsite:reels').map((v) => v.id));
+    expect(reels.size).toBe(1);
+    expect(h.lastVisit()!.url).toBe('https://feed.example.com/reels/a1/');
+    await h.navigate('/p/zz');
+    h.c.flush('test');
+    expect(h.lastVisit()!.surface).toBe('feedsite:post');
+    expect(new Set(h.visits().map((v) => v.id)).size).toBe(2);
+    h.c.stop();
+  });
+  it('non-sticky surfaces still open a visit per URL', async () => {
+    const h = setup({ url: 'https://feed.example.com/p/a1', html: feedHtml(cell('a1')) });
+    h.advance(2000);
+    await h.navigate('/p/b2');
+    h.c.flush('test');
+    expect(new Set(h.visits().map((v) => v.id)).size).toBe(2);
+    h.c.stop();
+  });
+});

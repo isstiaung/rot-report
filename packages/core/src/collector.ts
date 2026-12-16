@@ -282,7 +282,9 @@ export function createCollector(opts: CollectorOptions): Collector {
     if (adapter?.isPrivate(e)) return { key: `private:${adapter.id}:${e.path}`, excluded: 'private', adapter, surface: null, url: '' };
     const url = normalizeUrl(href, adapter?.keepParams(e.path) ?? []);
     const surface = adapter?.surface(e) ?? null;
-    return { key: `${url}|${adapter ? `${adapter.id}@${adapter.def.version}` : ''}|${surface?.id ?? ''}`, excluded: null, adapter, surface, url };
+    // A sticky surface (IG Reels, Stories) keys the visit by surface, not URL: swiping to the next reel continues it.
+    const where = surface?.sticky ? 'sticky' : url;
+    return { key: `${where}|${adapter ? `${adapter.id}@${adapter.def.version}` : ''}|${surface?.id ?? ''}`, excluded: null, adapter, surface, url };
   }
 
   function arrivalFor(ps: PageState, cause: Visit['cause'], t: number, prev: Visit | null): { arrival: Arrival; source: ArrivalSource } {

@@ -81,7 +81,7 @@ export class Adapter {
   surface(env: PageEnv): SurfaceMatch | null {
     const ctx = this.ctx(env);
     const s = (this.def.surfaces ?? []).find((x) => evalCondition(x.when, ctx));
-    const m = s ? { id: s.id, arrival: s.arrival } : null;
+    const m = s ? { id: s.id, arrival: s.arrival, ...(s.sticky ? { sticky: true } : {}) } : null;
     return this.hooks.surface ? this.hooks.surface(m, this.hookCtx(env)) : m;
   }
 

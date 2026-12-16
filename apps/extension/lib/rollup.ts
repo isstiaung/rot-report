@@ -99,7 +99,11 @@ export interface Summary {
   items: { chosen: number; served: number; redirect_blocked: number; unknown: number; blocked: number; total: number };
   engagedByArrival: Record<Arrival, number>;
   reads: { read: number; partial: number; skim: number };
-  /** Feed visits that start more than 5 minutes after the previous one on the same site ended. */
+  /**
+   * Feed visits that start more than 5 minutes after the previous feed visit on the same site ended: the server's
+   * rule (apps/server computeChecks) restricted to what this device knows. The weekly count is higher: it adds
+   * news-category sites (labels live on the server) and every device.
+   */
   checks: number;
   mediaMs: number;
 }
@@ -125,7 +129,7 @@ export function summarize(visits: RV[], items: RI[], spans: RS[]): Summary {
     s.engagedByArrival[v.arrival] = (s.engagedByArrival[v.arrival] ?? 0) + v.engaged_ms;
     byDomain.set(v.domain, (byDomain.get(v.domain) ?? 0) + v.engaged_ms);
     if (v.read_state === 'read' || v.read_state === 'partial' || v.read_state === 'skim') s.reads[v.read_state]++;
-    if (v.page_type === 'feed' || v.surface) {
+    if (v.page_type === 'feed') {
       const l = feedVisits.get(v.domain) ?? [];
       l.push(v);
       feedVisits.set(v.domain, l);

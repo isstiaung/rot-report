@@ -137,6 +137,10 @@
           },
           "when": {
             "$ref": "#/$defs/condition"
+          },
+          "sticky": {
+            "type": "boolean",
+            "description": "URL changes that stay on this surface continue the same visit (e.g. swiping through Reels)."
           }
         }
       }

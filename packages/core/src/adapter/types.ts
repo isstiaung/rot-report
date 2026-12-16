@@ -53,7 +53,7 @@ export interface SiteDefinition {
   keep_params?: Array<{ path: string; params: string[] }>;
   layouts?: Array<{ id: LayoutId; min_width?: number; max_width?: number }>;
   page_types?: Array<{ when: Condition; type: DefPageType }>;
-  surfaces?: Array<{ id: string; arrival: 'chosen' | 'served'; when: Condition }>;
+  surfaces?: Array<{ id: string; arrival: 'chosen' | 'served'; when: Condition; sticky?: boolean }>;
   private_surfaces?: Condition[];
   items: {
     selector: string;

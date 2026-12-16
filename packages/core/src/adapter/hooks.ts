@@ -17,6 +17,8 @@ export interface ExtractedItem {
 export interface SurfaceMatch {
   id: string;
   arrival: 'chosen' | 'served';
+  /** URL changes within this surface (one reel → the next) continue the same visit. */
+  sticky?: boolean;
 }
 
 export interface HookContext {

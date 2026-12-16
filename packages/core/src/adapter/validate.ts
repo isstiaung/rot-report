@@ -188,11 +188,12 @@ export function validateDefinition(input: unknown, opts: ValidateOptions = {}): 
       });
     if ('surfaces' in d)
       v.array(d.surfaces, '/surfaces', (s, p) => {
-        if (!v.object(s, p, ['id', 'arrival', 'when'], ['id', 'arrival', 'when'])) return false;
+        if (!v.object(s, p, ['id', 'arrival', 'when', 'sticky'], ['id', 'arrival', 'when'])) return false;
         let ok = true;
         if ('id' in s && !v.string(s.id, `${p}/id`, { pattern: /^[a-z0-9_]+:[a-z0-9_]+$/ })) ok = false;
         if ('arrival' in s && !v.enumOf(s.arrival, `${p}/arrival`, ['chosen', 'served'])) ok = false;
         if ('when' in s && !v.condition(s.when, `${p}/when`)) ok = false;
+        if ('sticky' in s && typeof s.sticky !== 'boolean') ok = v.err(`${p}/sticky`, 'must be boolean');
         return ok;
       });
     if ('private_surfaces' in d) v.array(d.private_surfaces, '/private_surfaces', v.condition);

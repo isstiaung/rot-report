@@ -26,6 +26,8 @@ sites/<id>/
   "surfaces": [                                // first match wins; none = surface unknown
     { "id": "x:following", "arrival": "chosen", "when": { "path": "^/home$", "selector_exists": "[role=tab][aria-selected=true][href='/home'] ..." } },
     { "id": "x:for_you",   "arrival": "served", "when": { "path": "^/home$" } }
+    // "sticky": true on a surface → URL changes that stay on it continue the same visit (IG Reels: one visit for a
+    // swiping session, not one per reel). The visit keeps the URL it started on.
   ],
   "private_surfaces": [                        // any match → record nothing on this page, close the visit
     { "path": "^/messages" }, { "path": "^/i/chat" }, { "selector_exists": "[data-testid='DMDrawer'] [aria-expanded='true']" }
