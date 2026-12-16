@@ -108,8 +108,8 @@ describe('definitions signing', () => {
 
   it('publish SQL upserts every definition and the manifest, escaping quotes', () => {
     const sql = publishSql({ manifest: { sites: [], signature: 's' }, files: [{ id: 'x', version: 'v', sha256: 'h', min_core: '0.1.0', body: `{"a":"it's"}` }] }, 42);
-    expect(sql).toContain(`INSERT INTO definition (id, version, sha256, min_core, body, updated_at) VALUES ('x', 'v', 'h', '0.1.0', '{"a":"it''s"}', 42) ON CONFLICT(id) DO UPDATE`);
-    expect(sql).toContain(`INSERT INTO definition_manifest (id, body, updated_at) VALUES (1, '{"sites":[],"signature":"s"}', 42) ON CONFLICT(id) DO UPDATE`);
+    expect(sql).toContain(`INSERT INTO definition (name, body, sha256, updated_at) VALUES ('x.json', '{"a":"it''s"}', 'h', 42) ON CONFLICT(name) DO UPDATE`);
+    expect(sql).toContain(`INSERT INTO definition (name, body, sha256, updated_at) VALUES ('manifest.json', '{"sites":[],"signature":"s"}', NULL, 42) ON CONFLICT(name) DO UPDATE`);
   });
 
   it('keys-create writes a 0600 PKCS#8 key, the public key, and refuses to overwrite', () => {

@@ -78,16 +78,15 @@ export function readPrivateKey(path = DEFAULT_KEY_PATH) {
 
 const sqlString = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
-/** Upsert SQL for D1: one row per site in `definition`, the manifest in `definition_manifest` (id = 1). */
+/**
+ * Upsert SQL for the server's D1 table (apps/server/migrations: definition(name PK, body, sha256, updated_at)).
+ * One row per site named `<id>.json` (body = exact bytes served), plus `manifest.json`.
+ */
 export function publishSql({ manifest, files }, now = Date.now()) {
-  const lines = files.map(
-    (f) =>
-      `INSERT INTO definition (id, version, sha256, min_core, body, updated_at) VALUES (${sqlString(f.id)}, ${sqlString(f.version)}, ${sqlString(f.sha256)}, ${sqlString(f.min_core)}, ${sqlString(f.body)}, ${now}) ` +
-      `ON CONFLICT(id) DO UPDATE SET version = excluded.version, sha256 = excluded.sha256, min_core = excluded.min_core, body = excluded.body, updated_at = excluded.updated_at;`,
-  );
-  lines.push(
-    `INSERT INTO definition_manifest (id, body, updated_at) VALUES (1, ${sqlString(JSON.stringify(manifest))}, ${now}) ` +
-      `ON CONFLICT(id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at;`,
-  );
+  const upsert = (name, body, sha) =>
+    `INSERT INTO definition (name, body, sha256, updated_at) VALUES (${sqlString(name)}, ${sqlString(body)}, ${sha === null ? 'NULL' : sqlString(sha)}, ${now}) ` +
+    `ON CONFLICT(name) DO UPDATE SET body = excluded.body, sha256 = excluded.sha256, updated_at = excluded.updated_at;`;
+  const lines = files.map((f) => upsert(`${f.id}.json`, f.body, f.sha256));
+  lines.push(upsert('manifest.json', JSON.stringify(manifest), null));
   return lines.join('\n') + '\n';
 }

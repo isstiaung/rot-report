@@ -5,8 +5,8 @@
 //   node scripts/definitions/publish.mjs --execute --local     # run it against the local D1 (wrangler dev)
 // Options: --db <name> (default $ROTREPORT_D1_DB or "rotreport"), --config <wrangler config>, --key <path>
 // Tables (created by the server's migrations, not here):
-//   definition(id TEXT PRIMARY KEY, version TEXT, sha256 TEXT, min_core TEXT, body TEXT, updated_at INTEGER)
-//   definition_manifest(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT, updated_at INTEGER)
+//   definition(name TEXT PRIMARY KEY, body TEXT, sha256 TEXT, updated_at INTEGER)   -- apps/server/migrations
+//   rows: '<site id>.json' (exact bytes served) and 'manifest.json'
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,0 +1,8 @@
+# Local only. DEV_IDENTITY is ignored unless the request host is localhost.
+DEV_IDENTITY=dev@localhost
+PUBLIC_ORIGIN=http://localhost:8787
+ACCESS_TEAM_DOMAIN=
+ALLOWED_EMAILS=dev@localhost
+EMAIL_TO=you@example.com
+# Leave empty locally: AI labeling and the narrative stay off. Never needed for tests.
+ANTHROPIC_API_KEY=

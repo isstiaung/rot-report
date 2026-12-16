@@ -1,0 +1,31 @@
+// Rot Report server (codename info-diet). One Worker: device API, OAuth + MCP, dashboard (/app), crons, email.
+// Local: `npm run db:local && npm run dev` (uses .dev.vars, which points PUBLIC_ORIGIN at localhost; DEV_IDENTITY works only there).
+// Deploy: see README.md. Replace the REPLACE_ME ids first. Secrets: ALLOWED_EMAILS, EMAIL_TO, ANTHROPIC_API_KEY.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rotreport",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "rotreport.example.com", "custom_domain": true }],
+  "vars": {
+    "PUBLIC_ORIGIN": "https://rotreport.example.com",
+    "ACCESS_TEAM_DOMAIN": "your-team.cloudflareaccess.com",
+    "ACCESS_AUD": "0000000000000000000000000000000000000000000000000000000000000000",
+    "EMAIL_FROM": "weekly@rotreport.example.com"
+    // ALLOWED_EMAILS, EMAIL_TO and ANTHROPIC_API_KEY are Worker secrets (wrangler secret put), kept out of the repo.
+  },
+  // In production you may restrict with "allowed_destination_addresses": ["<your address>"].
+  "send_email": [{ "name": "EMAIL" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACE_ME" }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "rotreport", "database_id": "REPLACE_ME", "migrations_dir": "migrations" }
+  ],
+  // UTC. The home time zone is applied in code (src/cron.ts).
+  "triggers": { "crons": ["*/15 * * * *", "7 * * * *"] },
+  // Label result processing and panel computation can take a few seconds of CPU.
+  "limits": { "cpu_ms": 300000 },
+  "observability": { "enabled": true, "logs": { "invocation_logs": true } }
+}

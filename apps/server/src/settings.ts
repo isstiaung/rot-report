@@ -1,0 +1,441 @@
+import { isValidTz } from './time';
+import { sha256Hex } from './util';
+
+/** Hard maxima (D-7). No setting can exceed them. */
+export const MAX_CAPS = { item_text: 4000, excerpt: 500, title: 300 } as const;
+
+export const CATEGORIES = [
+  'news', 'social', 'technology', 'science', 'business', 'finance', 'politics', 'culture', 'entertainment',
+  'sports', 'learning', 'reference', 'health', 'lifestyle', 'shopping', 'gaming', 'other',
+] as const;
+
+export const DEFAULT_TOPICS = [
+  'ai', 'software', 'hardware', 'security', 'startups', 'economy', 'markets', 'personal finance', 'us politics',
+  'world politics', 'climate', 'energy', 'science', 'space', 'health', 'fitness', 'food', 'travel', 'music',
+  'film & tv', 'books', 'games', 'sports', 'design', 'education', 'careers', 'relationships', 'humor',
+  'celebrity', 'crime', 'local news', 'history', 'philosophy', 'religion', 'parenting', 'cars', 'fashion',
+];
+
+export type TextPolicy = 'full' | 'title_only' | 'none';
+
+export type TargetOp = '<=' | '>=';
+export type Target =
+  | { id: string; kind: 'category_minutes_per_day'; category: string; op: TargetOp; value: number }
+  | { id: string; kind: 'domain_minutes_per_day'; domain: string; op: TargetOp; value: number }
+  | { id: string; kind: 'long_reads_per_week'; op: TargetOp; value: number }
+  | { id: string; kind: 'chosen_share'; op: TargetOp; value: number }
+  | { id: string; kind: 'checks_per_day'; op: TargetOp; value: number }
+  | { id: string; kind: 'no_feeds_before'; hour: number };
+
+export interface ModelPrice {
+  /** USD per million tokens. Batch requests cost half (applied in code). */
+  input: number;
+  output: number;
+  cache_write: number;
+  cache_read: number;
+}
+
+export interface Settings {
+  version: number;
+  home_tz: string;
+  thresholds: {
+    idle_ms: number;
+    idle_article_ms: number;
+    wpm: number;
+    read_time_frac: number;
+    read_scroll_pct: number;
+    partial_time_frac: number;
+    partial_scroll_pct: number;
+    seen_visible_frac: number;
+    seen_after_ms: number;
+    visit_close_ms: number;
+    /** Server-side definitions (PRD §10.1). */
+    check_gap_ms: number;
+    session_gap_ms: number;
+    long_read_words: number;
+    min_words: number;
+    late_night_start_hour: number;
+    late_night_end_hour: number;
+    stretch_min_ms: number;
+  };
+  exclusions: { extra_hosts: string[]; allowed_hosts: string[] };
+  text_policy: { default: TextPolicy; domains: Record<string, TextPolicy> };
+  caps: { item_text: number; excerpt: number; title: number };
+  /** Domain → category rules (layer 1 of classification). Suffix match: "nytimes.com" matches "cooking.nytimes.com". */
+  rules: { domain: string; category: string; topics?: string[] }[];
+  topics: string[];
+  goals: {
+    more_of: string[];
+    less_of: string[];
+    targets: Target[];
+  };
+  ai: {
+    enabled: boolean;
+    label_model: string;
+    narrative_model: string;
+    label_effort: 'low' | 'medium' | 'high';
+    narrative_effort: 'low' | 'medium' | 'high';
+    monthly_budget_usd: number;
+    /** Categories never sent to the Claude API (D-8 off switches). */
+    categories_off: string[];
+    max_requests_per_batch: number;
+    /** Item text sent for labeling is cut here (cost control). */
+    max_chars_per_target: number;
+    /** Only targets first seen in this many days are queued. */
+    lookback_days: number;
+    prices: Record<string, ModelPrice>;
+  };
+  schedule: {
+    label_hour: number;
+    daily_hour: number;
+    email_hour: number;
+    email_enabled: boolean;
+    /** How many hours past email_hour the summary waits for a running label batch. */
+    email_wait_hours: number;
+  };
+  quotas: { records_per_day: number; bytes_per_day: number };
+  canary: { drop_frac: number; window_days: number; min_engaged_min: number };
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  version: 1,
+  home_tz: 'UTC',
+  thresholds: {
+    idle_ms: 30_000,
+    idle_article_ms: 90_000,
+    wpm: 230,
+    read_time_frac: 0.6,
+    read_scroll_pct: 75,
+    partial_time_frac: 0.2,
+    partial_scroll_pct: 30,
+    seen_visible_frac: 0.5,
+    seen_after_ms: 1000,
+    visit_close_ms: 1_800_000,
+    check_gap_ms: 300_000,
+    session_gap_ms: 300_000,
+    long_read_words: 1500,
+    min_words: 100,
+    late_night_start_hour: 0,
+    late_night_end_hour: 5,
+    stretch_min_ms: 600_000,
+  },
+  exclusions: { extra_hosts: [], allowed_hosts: [] },
+  text_policy: { default: 'title_only', domains: {} },
+  caps: { ...MAX_CAPS },
+  rules: [
+    { domain: 'nytimes.com', category: 'news' },
+    { domain: 'theguardian.com', category: 'news' },
+    { domain: 'bbc.co.uk', category: 'news' },
+    { domain: 'bbc.com', category: 'news' },
+    { domain: 'reuters.com', category: 'news' },
+    { domain: 'apnews.com', category: 'news' },
+    { domain: 'washingtonpost.com', category: 'news' },
+    { domain: 'cnn.com', category: 'news' },
+    { domain: 'news.ycombinator.com', category: 'technology' },
+    { domain: 'x.com', category: 'social' },
+    { domain: 'twitter.com', category: 'social' },
+    { domain: 'instagram.com', category: 'social' },
+    { domain: 'reddit.com', category: 'social' },
+    { domain: 'youtube.com', category: 'entertainment' },
+    { domain: 'wikipedia.org', category: 'reference' },
+    { domain: 'github.com', category: 'technology' },
+    { domain: 'stackoverflow.com', category: 'reference' },
+  ],
+  topics: DEFAULT_TOPICS,
+  goals: {
+    more_of: [],
+    less_of: [],
+    targets: [
+      { id: 'news-30', kind: 'category_minutes_per_day', category: 'news', op: '<=', value: 30 },
+      { id: 'long-reads-3', kind: 'long_reads_per_week', op: '>=', value: 3 },
+      { id: 'chosen-60', kind: 'chosen_share', op: '>=', value: 0.6 },
+      { id: 'no-feeds-10', kind: 'no_feeds_before', hour: 10 },
+    ],
+  },
+  ai: {
+    enabled: true,
+    label_model: 'claude-sonnet-5-5',
+    narrative_model: 'claude-opus-5-5',
+    label_effort: 'low',
+    narrative_effort: 'medium',
+    monthly_budget_usd: 40,
+    categories_off: [],
+    max_requests_per_batch: 5000,
+    max_chars_per_target: 1500,
+    lookback_days: 7,
+    prices: {
+      'claude-sonnet-5-5': { input: 2, output: 10, cache_write: 2.5, cache_read: 0.1 },
+      'claude-sonnet-5': { input: 2, output: 10, cache_write: 2.5, cache_read: 0.2 },
+      'claude-opus-5-5': { input: 4, output: 20, cache_write: 5, cache_read: 0.2 },
+      'claude-opus-5': { input: 5, output: 25, cache_write: 6.25, cache_read: 0.5 },
+      'claude-opus-4-8': { input: 5, output: 25, cache_write: 6.25, cache_read: 0.5 },
+      'claude-haiku-5-5': { input: 0.1, output: 0.5, cache_write: 0.125, cache_read: 0.01 },
+    },
+  },
+  schedule: { label_hour: 2, daily_hour: 4, email_hour: 8, email_enabled: true, email_wait_hours: 6 },
+  quotas: { records_per_day: 200_000, bytes_per_day: 100_000_000 },
+  canary: { drop_frac: 0.5, window_days: 14, min_engaged_min: 5 },
+};
+
+// ------------------------------------------------------------------------------------------- sanitizing
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const num = (v: unknown, d: number, lo = -Infinity, hi = Infinity) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d;
+const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
+const str = (v: unknown, d: string, max = 200) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : d);
+const strList = (v: unknown, d: string[], max = 500) =>
+  Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === 'string' && x.trim()).map((x) => (x as string).trim().slice(0, 200)))].slice(0, max) : d;
+const host = (h: string) => h.toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
+const policy = (v: unknown, d: TextPolicy): TextPolicy => (v === 'full' || v === 'title_only' || v === 'none' ? v : d);
+const op = (v: unknown): TargetOp => (v === '>=' ? '>=' : '<=');
+
+function sanitizeTarget(t: unknown, i: number): Target | null {
+  if (!isObj(t)) return null;
+  const id = str(t.id, `t${i + 1}`, 40).replace(/[^a-zA-Z0-9_-]/g, '-');
+  switch (t.kind) {
+    case 'category_minutes_per_day':
+      return { id, kind: t.kind, category: str(t.category, 'news', 40), op: op(t.op), value: num(t.value, 30, 0, 1440) };
+    case 'domain_minutes_per_day':
+      return { id, kind: t.kind, domain: host(str(t.domain, 'example.com')), op: op(t.op), value: num(t.value, 30, 0, 1440) };
+    case 'long_reads_per_week':
+      return { id, kind: t.kind, op: op(t.op ?? '>='), value: num(t.value, 3, 0, 1000) };
+    case 'chosen_share': {
+      let v = num(t.value, 0.6, 0, 100);
+      if (v > 1) v = v / 100;
+      return { id, kind: t.kind, op: op(t.op ?? '>='), value: v };
+    }
+    case 'checks_per_day':
+      return { id, kind: t.kind, op: op(t.op), value: num(t.value, 20, 0, 1000) };
+    case 'no_feeds_before':
+      return { id, kind: t.kind, hour: Math.round(num(t.hour, 10, 0, 23)) };
+    default:
+      return null;
+  }
+}
+
+/** Merges user input over defaults and clamps every value. Unknown keys are dropped. */
+export function sanitizeSettings(input: unknown, base: Settings = DEFAULT_SETTINGS): Settings {
+  const i = isObj(input) ? input : {};
+  const th = isObj(i.thresholds) ? i.thresholds : {};
+  const bt = base.thresholds;
+  const ex = isObj(i.exclusions) ? i.exclusions : {};
+  const tp = isObj(i.text_policy) ? i.text_policy : {};
+  const caps = isObj(i.caps) ? i.caps : {};
+  const goals = isObj(i.goals) ? i.goals : {};
+  const ai = isObj(i.ai) ? i.ai : {};
+  const sch = isObj(i.schedule) ? i.schedule : {};
+  const q = isObj(i.quotas) ? i.quotas : {};
+  const can = isObj(i.canary) ? i.canary : {};
+
+  const domains: Record<string, TextPolicy> = {};
+  const rawDomains = isObj(tp.domains) ? tp.domains : base.text_policy.domains;
+  for (const [k, v] of Object.entries(rawDomains).slice(0, 2000)) {
+    const h = host(k);
+    if (h) domains[h] = policy(v, 'title_only');
+  }
+
+  const prices: Record<string, ModelPrice> = { ...base.ai.prices };
+  if (isObj(ai.prices)) {
+    for (const [model, p] of Object.entries(ai.prices)) {
+      if (!isObj(p)) continue;
+      prices[model] = {
+        input: num(p.input, 0, 0, 1000),
+        output: num(p.output, 0, 0, 1000),
+        cache_write: num(p.cache_write, num(p.input, 0, 0, 1000) * 1.25, 0, 1000),
+        cache_read: num(p.cache_read, num(p.input, 0, 0, 1000) * 0.1, 0, 1000),
+      };
+    }
+  }
+
+  const rules = Array.isArray(i.rules)
+    ? i.rules
+        .filter(isObj)
+        .map((r) => ({
+          domain: host(str(r.domain, '')),
+          category: str(r.category, 'other', 40).toLowerCase(),
+          ...(Array.isArray(r.topics) ? { topics: strList(r.topics, [], 5) } : {}),
+        }))
+        .filter((r) => r.domain)
+        .slice(0, 2000)
+    : base.rules;
+
+  const targets = Array.isArray(goals.targets)
+    ? (goals.targets.map(sanitizeTarget).filter(Boolean) as Target[]).slice(0, 50)
+    : base.goals.targets;
+
+  const effort = (v: unknown, d: 'low' | 'medium' | 'high') => (v === 'low' || v === 'medium' || v === 'high' ? v : d);
+
+  return {
+    version: base.version,
+    home_tz: isValidTz(i.home_tz) ? (i.home_tz as string) : base.home_tz,
+    thresholds: {
+      idle_ms: num(th.idle_ms, bt.idle_ms, 1000, 3_600_000),
+      idle_article_ms: num(th.idle_article_ms, bt.idle_article_ms, 1000, 3_600_000),
+      wpm: num(th.wpm, bt.wpm, 50, 1000),
+      read_time_frac: num(th.read_time_frac, bt.read_time_frac, 0, 5),
+      read_scroll_pct: num(th.read_scroll_pct, bt.read_scroll_pct, 0, 100),
+      partial_time_frac: num(th.partial_time_frac, bt.partial_time_frac, 0, 5),
+      partial_scroll_pct: num(th.partial_scroll_pct, bt.partial_scroll_pct, 0, 100),
+      seen_visible_frac: num(th.seen_visible_frac, bt.seen_visible_frac, 0.05, 1),
+      seen_after_ms: num(th.seen_after_ms, bt.seen_after_ms, 0, 60_000),
+      visit_close_ms: num(th.visit_close_ms, bt.visit_close_ms, 60_000, 86_400_000),
+      check_gap_ms: num(th.check_gap_ms, bt.check_gap_ms, 0, 86_400_000),
+      session_gap_ms: num(th.session_gap_ms, bt.session_gap_ms, 1000, 86_400_000),
+      long_read_words: num(th.long_read_words, bt.long_read_words, 100, 100_000),
+      min_words: num(th.min_words, bt.min_words, 0, 10_000),
+      late_night_start_hour: Math.round(num(th.late_night_start_hour, bt.late_night_start_hour, 0, 23)),
+      late_night_end_hour: Math.round(num(th.late_night_end_hour, bt.late_night_end_hour, 0, 24)),
+      stretch_min_ms: num(th.stretch_min_ms, bt.stretch_min_ms, 60_000, 86_400_000),
+    },
+    exclusions: {
+      extra_hosts: strList(ex.extra_hosts, base.exclusions.extra_hosts, 2000).map(host).filter(Boolean),
+      allowed_hosts: strList(ex.allowed_hosts, base.exclusions.allowed_hosts, 2000).map(host).filter(Boolean),
+    },
+    text_policy: { default: policy(tp.default, base.text_policy.default), domains },
+    caps: {
+      item_text: Math.round(num(caps.item_text, base.caps.item_text, 0, MAX_CAPS.item_text)),
+      excerpt: Math.round(num(caps.excerpt, base.caps.excerpt, 0, MAX_CAPS.excerpt)),
+      title: Math.round(num(caps.title, base.caps.title, 0, MAX_CAPS.title)),
+    },
+    rules,
+    topics: strList(i.topics, base.topics, 200).map((t) => t.toLowerCase()),
+    goals: {
+      more_of: strList(goals.more_of, base.goals.more_of, 50).map((t) => t.toLowerCase()),
+      less_of: strList(goals.less_of, base.goals.less_of, 50).map((t) => t.toLowerCase()),
+      targets,
+    },
+    ai: {
+      enabled: bool(ai.enabled, base.ai.enabled),
+      label_model: str(ai.label_model, base.ai.label_model, 80),
+      narrative_model: str(ai.narrative_model, base.ai.narrative_model, 80),
+      label_effort: effort(ai.label_effort, base.ai.label_effort),
+      narrative_effort: effort(ai.narrative_effort, base.ai.narrative_effort),
+      monthly_budget_usd: num(ai.monthly_budget_usd, base.ai.monthly_budget_usd, 0, 10_000),
+      categories_off: strList(ai.categories_off, base.ai.categories_off, 100).map((c) => c.toLowerCase()),
+      max_requests_per_batch: Math.round(num(ai.max_requests_per_batch, base.ai.max_requests_per_batch, 1, 100_000)),
+      max_chars_per_target: Math.round(num(ai.max_chars_per_target, base.ai.max_chars_per_target, 100, MAX_CAPS.item_text)),
+      lookback_days: Math.round(num(ai.lookback_days, base.ai.lookback_days, 1, 90)),
+      prices,
+    },
+    schedule: {
+      label_hour: Math.round(num(sch.label_hour, base.schedule.label_hour, 0, 23)),
+      daily_hour: Math.round(num(sch.daily_hour, base.schedule.daily_hour, 0, 23)),
+      email_hour: Math.round(num(sch.email_hour, base.schedule.email_hour, 0, 23)),
+      email_enabled: bool(sch.email_enabled, base.schedule.email_enabled),
+      email_wait_hours: Math.round(num(sch.email_wait_hours, base.schedule.email_wait_hours, 0, 23)),
+    },
+    quotas: {
+      records_per_day: Math.round(num(q.records_per_day, base.quotas.records_per_day, 100, 10_000_000)),
+      bytes_per_day: Math.round(num(q.bytes_per_day, base.quotas.bytes_per_day, 100_000, 10_000_000_000)),
+    },
+    canary: {
+      drop_frac: num(can.drop_frac, base.canary.drop_frac, 0.05, 0.95),
+      window_days: Math.round(num(can.window_days, base.canary.window_days, 3, 60)),
+      min_engaged_min: num(can.min_engaged_min, base.canary.min_engaged_min, 0, 600),
+    },
+  };
+}
+
+// ------------------------------------------------------------------------------------------- storage
+
+/** Per-request memo, keyed by the D1 binding. Settings change rarely; reads stay cheap. */
+const memo = new WeakMap<D1Database, { at: number; settings: Settings }>();
+
+export async function loadSettings(db: D1Database): Promise<Settings> {
+  const cached = memo.get(db);
+  if (cached && Date.now() - cached.at < 2000) return cached.settings;
+  const row = await db.prepare('SELECT json, version FROM settings WHERE id = 1').first<{ json: string; version: number }>();
+  let settings: Settings;
+  if (!row) settings = structuredClone(DEFAULT_SETTINGS);
+  else {
+    let parsed: unknown = {};
+    try {
+      parsed = JSON.parse(row.json);
+    } catch {
+      parsed = {};
+    }
+    settings = { ...sanitizeSettings(parsed), version: row.version };
+  }
+  memo.set(db, { at: Date.now(), settings });
+  return settings;
+}
+
+export async function saveSettings(db: D1Database, input: unknown): Promise<Settings> {
+  const current = await loadSettings(db);
+  const next = sanitizeSettings(input, current);
+  const { version: _v, ...body } = next;
+  const now = Date.now();
+  await db
+    .prepare(
+      `INSERT INTO settings (id, json, version, updated_at) VALUES (1, ?, 2, ?)
+       ON CONFLICT(id) DO UPDATE SET json = excluded.json, version = settings.version + 1, updated_at = excluded.updated_at`
+    )
+    .bind(JSON.stringify(body), now)
+    .run();
+  memo.delete(db);
+  return loadSettings(db);
+}
+
+/** Text policy for a domain: exact host, then parent domains, then the default. */
+export function textPolicyFor(settings: Settings, domain: string): TextPolicy {
+  let d = domain.toLowerCase();
+  while (d) {
+    const p = settings.text_policy.domains[d];
+    if (p) return p;
+    const dot = d.indexOf('.');
+    if (dot < 0) break;
+    d = d.slice(dot + 1);
+  }
+  return settings.text_policy.default;
+}
+
+// ------------------------------------------------------------------------------------------- device view
+
+export interface Tombstone {
+  target_type: 'visit' | 'domain' | 'account' | 'day' | 'all';
+  target: string;
+  at: number;
+}
+
+export async function listTombstones(db: D1Database): Promise<Tombstone[]> {
+  const { results } = await db
+    .prepare('SELECT target_type, target, at FROM deletion ORDER BY id')
+    .all<Tombstone>();
+  return results;
+}
+
+/** spec/api.md DeviceSettings. Everything a device needs and nothing it shouldn't have. */
+export async function deviceSettings(db: D1Database) {
+  const s = await loadSettings(db);
+  const t = s.thresholds;
+  return {
+    version: s.version,
+    thresholds: {
+      idle_ms: t.idle_ms,
+      idle_article_ms: t.idle_article_ms,
+      wpm: t.wpm,
+      read_time_frac: t.read_time_frac,
+      read_scroll_pct: t.read_scroll_pct,
+      partial_time_frac: t.partial_time_frac,
+      partial_scroll_pct: t.partial_scroll_pct,
+      seen_visible_frac: t.seen_visible_frac,
+      seen_after_ms: t.seen_after_ms,
+      visit_close_ms: t.visit_close_ms,
+    },
+    exclusions: s.exclusions,
+    text_policy: s.text_policy,
+    caps: s.caps,
+    tombstones: await listTombstones(db),
+  };
+}
+
+export async function deviceSettingsResponse(db: D1Database, ifNoneMatch: string | null): Promise<Response> {
+  const body = JSON.stringify(await deviceSettings(db));
+  const etag = `"${(await sha256Hex(body)).slice(0, 32)}"`;
+  const headers = { ETag: etag, 'Cache-Control': 'private, no-cache' };
+  if (ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim().replace(/^W\//, '')).includes(etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(body, { status: 200, headers: { ...headers, 'Content-Type': 'application/json' } });
+}

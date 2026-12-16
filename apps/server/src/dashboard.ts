@@ -1,0 +1,591 @@
+/** Server-rendered dashboard at /app (PRD §10.3). Descriptive language, no scores, coverage on every classified share. */
+import { budgetState } from './ai';
+import { healthData } from './api';
+import type { Env } from './env';
+import { EXPORT_TABLES } from './export';
+import { getIdentity } from './identity';
+import { resolveWeek } from './mcp-tools';
+import { type Coverage, type WeekPanels, computeWeek } from './panels';
+import { search } from './queries';
+import { CATEGORIES, type Settings, loadSettings } from './settings';
+import { addDays, formatClock, formatMinutes, weekBounds, weekStartOf } from './time';
+import { listMachineTokens } from './tokens';
+import { escapeHtml as e } from './util';
+import { baselineSentence, getStoredSummary, headlineRows, renderWeeklyEmail } from './weekly';
+
+// ------------------------------------------------------------------------------------------- formatting
+
+const pct = (x: number | null | undefined, digits = 0) => (x === null || x === undefined || !Number.isFinite(x) ? '–' : `${(x * 100).toFixed(digits)}%`);
+const min = (ms: number) => formatMinutes(ms);
+const n1 = (x: number | null | undefined) => (x === null || x === undefined ? '–' : (Math.round(x * 10) / 10).toString());
+const dateTime = (ms: number | null | undefined, tz: string) =>
+  ms ? new Date(ms).toLocaleString('en-GB', { timeZone: tz, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–';
+const shortDay = (day: string) => {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
+};
+const rangeLabel = (p: WeekPanels) => {
+  const f = (day: string) => {
+    const [y, m, d] = day.split('-').map(Number);
+    return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  };
+  return `${f(p.days[0]!)} – ${f(p.days[6]!)}`;
+};
+
+function coverageNote(c: Coverage, what: string): string {
+  if (c.total === 0) return `<p class="cov">No ${e(what)} this week.</p>`;
+  const s = c.share ?? 0;
+  return `<p class="cov${s < 0.8 ? ' partial' : ''}">Known for ${pct(s)} of ${e(what)}${s < 1 ? ' — the rest is shown as unknown' : ''}.</p>`;
+}
+
+// ------------------------------------------------------------------------------------------- charts (accessible)
+
+/** Horizontal bars as HTML: readable by screen readers, scale with the container. */
+function hbars(rows: { label: string; value: number; text: string; muted?: boolean }[], caption: string): string {
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  if (!rows.length) return '<p class="empty">Nothing recorded.</p>';
+  return `<ul class="hbars" aria-label="${e(caption)}">${rows
+    .map(
+      (r) => `<li><span class="hl">${e(r.label)}</span><span class="track"><span class="fill${r.muted ? ' muted' : ''}" style="width:${((r.value / max) * 100).toFixed(1)}%"></span></span><span class="hv">${e(r.text)}</span></li>`
+    )
+    .join('')}</ul>`;
+}
+
+/** One stacked bar with a legend. Colors carry no judgement; unknown is grey. */
+function stacked(segments: { label: string; value: number; cls: string; text: string }[], caption: string): string {
+  const total = segments.reduce((a, s) => a + s.value, 0);
+  if (!total) return '<p class="empty">Nothing recorded.</p>';
+  return `<div class="stack" role="img" aria-label="${e(caption)}: ${e(segments.map((s) => `${s.label} ${s.text}`).join(', '))}">${segments
+    .filter((s) => s.value > 0)
+    .map((s) => `<span class="${s.cls}" style="width:${((s.value / total) * 100).toFixed(2)}%" title="${e(s.label)}: ${e(s.text)}"></span>`)
+    .join('')}</div><ul class="legend">${segments
+    .map((s) => `<li><span class="sw ${s.cls}" aria-hidden="true"></span>${e(s.label)} <strong>${e(s.text)}</strong></li>`)
+    .join('')}</ul>`;
+}
+
+/** Seven columns (one per day) as inline SVG with a text alternative. */
+function dayColumns(days: { day: string; value: number; text: string }[], caption: string): string {
+  const w = 320;
+  const h = 110;
+  const max = Math.max(1, ...days.map((d) => d.value));
+  const bw = w / days.length;
+  const bars = days
+    .map((d, i) => {
+      const bh = Math.round((d.value / max) * (h - 30));
+      return `<g><rect x="${(i * bw + 6).toFixed(1)}" y="${h - 18 - bh}" width="${(bw - 12).toFixed(1)}" height="${Math.max(bh, d.value > 0 ? 2 : 0)}" rx="3" class="col"/><text x="${(i * bw + bw / 2).toFixed(1)}" y="${h - 4}" text-anchor="middle" class="axis">${e(shortDay(d.day).split(' ')[0]!)}</text>${d.value > 0 ? `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${h - 22 - bh}" text-anchor="middle" class="val">${e(d.text)}</text>` : ''}</g>`;
+    })
+    .join('');
+  return `<svg viewBox="0 0 ${w} ${h}" class="cols" role="img" aria-label="${e(caption)}: ${e(days.map((d) => `${shortDay(d.day)} ${d.text}`).join(', '))}"><title>${e(caption)}</title>${bars}</svg>`;
+}
+
+function stat(label: string, value: string, sub?: string): string {
+  return `<div class="stat"><div class="sl">${e(label)}</div><div class="sv">${e(value)}</div>${sub ? `<div class="ss">${e(sub)}</div>` : ''}</div>`;
+}
+
+// ------------------------------------------------------------------------------------------- layout
+
+const NAV = [
+  ['/app', 'Week'],
+  ['/app/sources', 'Sources'],
+  ['/app/goals', 'Goals'],
+  ['/app/search', 'Search'],
+  ['/app/health', 'Health'],
+  ['/app/devices', 'Devices'],
+  ['/app/settings', 'Settings'],
+  ['/app/data', 'Your data'],
+] as const;
+
+const CSS = `
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2129;--muted:#5d6673;--faint:#8b939e;--line:#e3e6ea;--accent:#3b5bdb;--accent-ink:#fff;
+--c1:#3b5bdb;--c2:#d9822b;--c3:#7b61c9;--c4:#8b939e;--c5:#c5cad1;--good:#2b8a5e;--track:#eceef1;--warn-bg:#fff6e0;--warn:#7a5300}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--ink:#e7e9ec;--muted:#a3abb6;--faint:#7c8591;--line:#2a2f39;--accent:#7f9cff;--accent-ink:#0f1115;
+--c1:#7f9cff;--c2:#f0a35e;--c3:#ab95ee;--c4:#7c8591;--c5:#4a515c;--good:#5cc79a;--track:#232833;--warn-bg:#3a2f12;--warn:#f3d38a}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+a{color:var(--accent)}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.skip{position:absolute;left:-9999px}.skip:focus{left:1rem;top:1rem;background:var(--card);padding:.5rem;z-index:10}
+header.top{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.bar{max-width:72rem;margin:0 auto;padding:.6rem 1rem;display:flex;align-items:center;gap:1rem}
+.brand{font-weight:700;letter-spacing:.01em;white-space:nowrap;color:var(--ink);text-decoration:none}
+nav.main{overflow-x:auto;scrollbar-width:none;min-width:0}.grid>*,.tiles>*{min-width:0}nav.main ul{display:flex;gap:.25rem;list-style:none;margin:0;padding:0}
+nav.main a{display:block;padding:.4rem .65rem;border-radius:6px;color:var(--muted);text-decoration:none;white-space:nowrap}
+nav.main a[aria-current=page]{background:var(--track);color:var(--ink);font-weight:600}
+main{max-width:72rem;margin:0 auto;padding:1.25rem 1rem 4rem}
+h1{font-size:1.5rem;margin:.2rem 0 .3rem}h2{font-size:1.05rem;margin:0 0 .6rem}h3{font-size:.95rem;margin:1rem 0 .4rem}
+.lede{color:var(--muted);margin:0 0 1rem}
+.weeknav{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.2rem 0 1rem}
+.btn,button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:.45rem .8rem;border-radius:7px;cursor:pointer;text-decoration:none;display:inline-block;min-height:2.25rem}
+.btn.primary,button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button.small{padding:.2rem .5rem;min-height:1.8rem;font-size:.85rem}button[aria-pressed=true]{background:var(--track);font-weight:600}
+.danger{border-color:#c0392b;color:#c0392b}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(20rem,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem}
+.card.wide{grid-column:1/-1}
+.tiles{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr));margin-bottom:1rem}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem}
+.tile .tl{color:var(--muted);font-size:.82rem}.tile .tv{font-size:1.35rem;font-weight:650;margin:.1rem 0}.tile .tb{color:var(--faint);font-size:.8rem}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(8rem,1fr));gap:.6rem;margin:.4rem 0 .6rem}
+.stat .sl{color:var(--muted);font-size:.8rem}.stat .sv{font-size:1.1rem;font-weight:600}.stat .ss{color:var(--faint);font-size:.78rem}
+.hbars{list-style:none;margin:.3rem 0;padding:0}.hbars li{display:grid;grid-template-columns:minmax(5rem,9rem) 1fr auto;gap:.5rem;align-items:center;margin:.25rem 0;font-size:.88rem}
+.hl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hv{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.track{background:var(--track);border-radius:4px;height:.6rem;overflow:hidden}.fill{display:block;height:100%;background:var(--c1);border-radius:4px}.fill.muted{background:var(--c5)}
+.stack{display:flex;height:1rem;border-radius:5px;overflow:hidden;background:var(--track);margin:.4rem 0}
+.legend{list-style:none;padding:0;margin:.2rem 0;display:flex;flex-wrap:wrap;gap:.3rem .9rem;font-size:.85rem;color:var(--muted)}
+.legend strong{color:var(--ink);font-weight:600}.sw{display:inline-block;width:.7rem;height:.7rem;border-radius:2px;margin-right:.3rem;vertical-align:-1px}
+.k1{background:var(--c1)}.k2{background:var(--c2)}.k3{background:var(--c3)}.k4{background:var(--c4)}.k5{background:var(--c5)}
+svg.cols{width:100%;height:auto;max-height:9rem}svg .col{fill:var(--c1)}svg .axis{fill:var(--faint);font-size:10px}svg .val{fill:var(--muted);font-size:9px}
+.cov{color:var(--faint);font-size:.8rem;margin:.5rem 0 0}.cov.partial{color:var(--warn)}
+.empty{color:var(--faint)}
+.banner{background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:.6rem .9rem;margin:0 0 1rem}
+.note{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c3);border-radius:10px;padding:.9rem 1rem;margin:0 0 1rem}
+.question{font-size:1.1rem;margin-top:.4rem}
+table{width:100%;border-collapse:collapse;font-size:.88rem}th,td{text-align:left;padding:.45rem .4rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.tablewrap{overflow-x:auto}
+.goal{display:flex;justify-content:space-between;gap:.75rem;padding:.45rem 0;border-bottom:1px solid var(--line)}.goal:last-child{border:0}
+.goal .gs{font-size:.8rem;color:var(--muted);white-space:nowrap}.goal .met{color:var(--good)}
+label{display:block;font-weight:600;font-size:.88rem;margin:.6rem 0 .2rem}.hint{color:var(--faint);font-size:.8rem;font-weight:400}
+input[type=text],input[type=number],input[type=search],select,textarea{font:inherit;width:100%;padding:.45rem .55rem;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font-size:16px}
+textarea{min-height:6rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+.row{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fill,minmax(12rem,1fr))}
+.check{display:flex;gap:.4rem;align-items:center;font-weight:400}.check input{width:auto}
+fieldset{border:1px solid var(--line);border-radius:10px;padding:.5rem 1rem 1rem;margin:0 0 1rem}legend{font-weight:650;padding:0 .3rem}
+.toast{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:.6rem 1rem;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+.toast.show{opacity:1}
+.code{font:600 1.8rem ui-monospace,Menlo,monospace;letter-spacing:.08em}
+details summary{cursor:pointer;color:var(--muted);font-size:.85rem}
+.pill{display:inline-block;padding:.05rem .45rem;border-radius:99px;background:var(--track);font-size:.78rem;color:var(--muted)}
+.pill.alert{background:var(--warn-bg);color:var(--warn)}
+@media (max-width:40rem){.hbars li{grid-template-columns:minmax(4rem,6.5rem) 1fr auto}.tile .tv{font-size:1.15rem}h1{font-size:1.3rem}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+`;
+
+const SCRIPT = `
+const toast=(m)=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),3200)};
+async function api(path,method='GET',body){const r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});let j=null;try{j=await r.json()}catch{}if(!r.ok)throw new Error((j&&(j.description||j.error))||('HTTP '+r.status));return j}
+function setPath(o,p,v){const k=p.split('.');let c=o;for(let i=0;i<k.length-1;i++){c=c[k[i]]??=( {} );}c[k[k.length-1]]=v}
+function readForm(form,base){const out=structuredClone(base);for(const el of form.querySelectorAll('[data-path]')){const t=el.dataset.type;let v;
+ if(t==='bool')v=el.checked;else if(t==='num')v=Number(el.value);else if(t==='lines')v=el.value.split('\\n').map(s=>s.trim()).filter(Boolean);
+ else if(t==='policies'){v={};for(const l of el.value.split('\\n')){const m=l.trim().match(/^(\\S+)\\s*[=:]\\s*(full|title_only|none)$/);if(m)v[m[1]]=m[2]}}
+ else if(t==='rules'){v=[];for(const l of el.value.split('\\n')){const p=l.trim().split(/\\s+/);if(p.length>=2&&p[0]){const r={domain:p[0],category:p[1]};if(p[2])r.topics=p.slice(2).join(' ').split(',').map(s=>s.trim()).filter(Boolean);v.push(r)}}}
+ else if(t==='checks'){v=[...form.querySelectorAll('[data-group="'+el.dataset.path+'"]:checked')].map(c=>c.value)}
+ else if(t==='json'){v=JSON.parse(el.value)}else v=el.value;setPath(out,el.dataset.path,v)}return out}
+document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-action]');if(!b)return;const d=b.dataset;
+ try{
+  if(d.action==='tag'){await api('/api/tags','POST',{target_type:d.type,target:d.target,valued:d.valued==='null'?null:d.valued==='true'});for(const s of b.parentElement.querySelectorAll('[data-action=tag]'))s.setAttribute('aria-pressed',String(s===b&&d.valued!=='null'));toast('Saved')}
+  else if(d.action==='pair'){const name=document.getElementById('pair-name').value.trim()||'New device';const r=await api('/api/pairing-codes','POST',{device_name:name});const o=document.getElementById('pair-out');o.hidden=false;o.querySelector('.code').textContent=r.code;o.querySelector('.exp').textContent='Valid for '+Math.round(r.expiresInSeconds/60)+' minutes, once.'}
+  else if(d.action==='token'){const name=document.getElementById('token-name').value.trim();if(!name)return toast('Give the token a name');const r=await api('/api/tokens','POST',{name});const o=document.getElementById('token-out');o.hidden=false;o.querySelector('code').textContent=r.token}
+  else if(d.action==='revoke-token'){if(!confirm('Revoke this token? The device stops syncing until it is paired again.'))return;await api('/api/tokens/'+d.id,'DELETE',{});location.reload()}
+  else if(d.action==='revoke-grant'){if(!confirm('Disconnect this app? It will need to sign in again.'))return;await api('/api/grants/'+encodeURIComponent(d.id),'DELETE',{});location.reload()}
+  else if(d.action==='test-email'){const r=await api('/api/test-email','POST',{});toast(r.sent?'Test email sent':'Not sent: '+r.error)}
+  else if(d.action==='job'){b.disabled=true;const r=await api('/api/jobs/'+d.job,'POST',{});toast('Done: '+JSON.stringify(r).slice(0,140));b.disabled=false}
+ }catch(err){toast(err.message);b.disabled=false}});
+document.addEventListener('change',async(ev)=>{const s=ev.target.closest('[data-action=category]');if(!s)return;try{await api('/api/labels','POST',{target_type:s.dataset.type,target:s.dataset.target,category:s.value||null});toast('Saved')}catch(err){toast(err.message)}});
+document.addEventListener('submit',async(ev)=>{const f=ev.target;if(!f.dataset.form)return;ev.preventDefault();const btn=f.querySelector('[type=submit]');btn&&(btn.disabled=true);
+ try{
+  if(f.dataset.form==='settings'){const base=JSON.parse(document.getElementById('settings-json').textContent);await api('/api/settings','PUT',readForm(f,base));toast('Settings saved');setTimeout(()=>location.reload(),600)}
+  else if(f.dataset.form==='raw-settings'){await api('/api/settings','PUT',JSON.parse(f.querySelector('textarea').value));toast('Settings saved');setTimeout(()=>location.reload(),600)}
+  else if(f.dataset.form==='forget'){const t=f.target_type.value;const target=t==='all'?'*':f.target.value.trim();if(!f.sure.checked){toast('Tick the box to confirm');return}
+   const body={target_type:t,target};if(t==='all'){const c=prompt('Type "forget everything" to delete all recorded data.');if(c!=='forget everything')return;body.confirm=c}
+   const r=await api('/api/forget','POST',body);toast('Forgotten: '+r.visits+' visits, '+r.items+' items, '+r.spans+' focus spans');setTimeout(()=>location.reload(),1200)}
+  else if(f.dataset.form==='list'){const r=await api('/api/lists/import','POST',{csv:f.csv.value,source:f.source.value});toast('Imported '+r.imported+' domains')}
+ }catch(err){toast(err.message)}finally{btn&&(btn.disabled=false)}});
+for(const el of document.querySelectorAll('[data-tz-select]')){try{const cur=el.dataset.value;for(const z of Intl.supportedValuesOf('timeZone')){const o=document.createElement('option');o.value=o.textContent=z;if(z===cur)o.selected=true;el.append(o)}}catch{}}
+`;
+
+function layout(title: string, active: string, body: string, nonce: string): Response {
+  const nav = NAV.map(([href, label]) => `<li><a href="${href}"${href === active ? ' aria-current="page"' : ''}>${label}</a></li>`).join('');
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>${e(title)} · Rot Report</title><style>${CSS}</style></head>
+<body><a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="bar"><a class="brand" href="/app">Rot Report</a><nav class="main" aria-label="Sections"><ul>${nav}</ul></nav></div></header>
+<main id="main">${body}</main><div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script nonce="${nonce}">${SCRIPT}</script></body></html>`;
+  return new Response(html, {
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}
+
+// ------------------------------------------------------------------------------------------- pages
+
+async function weekPage(env: Env, settings: Settings, url: URL): Promise<{ title: string; body: string }> {
+  let ws: string;
+  try {
+    ws = resolveWeek(settings, url.searchParams.get('week') ?? undefined, 'current');
+  } catch {
+    ws = weekStartOf(Date.now(), settings.home_tz);
+  }
+  const p = await computeWeek(env.DB, settings, ws);
+  const stored = await getStoredSummary(env.DB, ws);
+  const budget = await budgetState(env.DB, settings);
+  const thisWeek = weekStartOf(Date.now(), settings.home_tz);
+  const tiles = headlineRows(p)
+    .map((r) => `<div class="tile"><div class="tl">${e(r.label)}</div><div class="tv">${e(r.value)}</div><div class="tb">${r.baseline ? `baseline ${e(r.baseline)}` : 'no baseline yet'}</div></div>`)
+    .join('');
+  const devName = (id: string) => p.devices[id] ?? id.slice(-6);
+
+  const intake = `<section class="card"><h2>Intake</h2><p class="lede">Engaged time by category${p.complete ? '' : ' so far'}.</p>
+${hbars(p.intake.by_category.map((c) => ({ label: c.category, value: c.ms, text: min(c.ms), muted: c.category === 'unknown' })), 'Engaged time by category')}
+${dayColumns(p.intake.by_day.map((d) => ({ day: d.day, value: d.ms, text: `${Math.round(d.ms / 60000)}m` })), 'Engaged minutes per day')}
+<div class="stats">${stat('Background audio/video', min(p.intake.media_ms), 'not counted as reading')}${p.intake.by_device.slice(0, 3).map((d) => stat(devName(d.device_id), min(d.ms))).join('')}</div>
+${coverageNote(p.intake.coverage, 'engaged time (category)')}</section>`;
+
+  const checking = `<section class="card"><h2>Checking</h2><p class="lede">A check is a feed or news visit more than ${Math.round(settings.thresholds.check_gap_ms / 60000)} minutes after the last one on that site.</p>
+<div class="stats">${stat('Checks a day', n1(p.checking.checks_per_day))}${stat('Typical first check', p.checking.first_check_median_min === null ? '–' : formatClock(p.checking.first_check_median_min))}${stat('Late-night sessions', String(p.checking.late_night_sessions), `${String(settings.thresholds.late_night_start_hour).padStart(2, '0')}:00–${String(settings.thresholds.late_night_end_hour).padStart(2, '0')}:00, ${min(p.checking.late_night_ms)}`)}${stat('Longest session', min(p.checking.longest_session_ms), `${p.checking.sessions} sessions`)}</div>
+${dayColumns(p.checking.by_day.map((d) => ({ day: d.day, value: d.checks, text: String(d.checks) })), 'Checks per day')}
+<details><summary>First check each day and most-checked sites</summary><div class="tablewrap"><table><thead><tr><th>Day</th><th class="num">Checks</th><th class="num">First check</th></tr></thead><tbody>${p.checking.by_day.map((d) => `<tr><td>${e(shortDay(d.day))}</td><td class="num">${d.checks}</td><td class="num">${d.first_check_min === null ? '–' : formatClock(d.first_check_min)}</td></tr>`).join('')}</tbody></table></div>
+${hbars(p.checking.top_sites.map((s) => ({ label: s.domain, value: s.checks, text: String(s.checks) })), 'Checks by site')}</details></section>`;
+
+  const depth = `<section class="card"><h2>Depth</h2><p class="lede">How article time split between reading in full, partly, and skimming.</p>
+${stacked([
+    { label: 'Read', value: p.depth.read_ms, cls: 'k1', text: pct(p.depth.read_share) },
+    { label: 'Partly read', value: p.depth.partial_ms, cls: 'k3', text: pct(p.depth.read_ms + p.depth.partial_ms + p.depth.skim_ms ? p.depth.partial_ms / (p.depth.read_ms + p.depth.partial_ms + p.depth.skim_ms) : null) },
+    { label: 'Skimmed', value: p.depth.skim_ms, cls: 'k2', text: pct(p.depth.skim_share) },
+  ], 'Article time by read state')}
+<div class="stats">${stat('Article time', min(p.depth.article_ms))}${stat('Long reads finished', String(p.depth.long_reads_finished), `${p.depth.long_reads_opened} opened (${settings.thresholds.long_read_words}+ words)`)}</div>
+${coverageNote(p.depth.coverage, 'article time (long enough to rate)')}</section>`;
+
+  const focus = `<section class="card"><h2>Focus</h2><p class="lede">How attention moved between pages, and time on more than one device at once.</p>
+<div class="stats">${stat('Switches per focused hour', n1(p.focus.switches_per_hour))}${stat('Typical focused stretch', p.focus.median_stretch_ms === null ? '–' : min(p.focus.median_stretch_ms))}${stat(`Stretches ≥ ${Math.round(settings.thresholds.stretch_min_ms / 60000)} min`, String(p.focus.long_stretches), `of ${p.focus.stretch_count}`)}${stat('Focused time', min(p.focus.focused_ms))}</div>
+<h3>Overlap across devices</h3><div class="stats">${stat('Time on 2+ devices', min(p.overlap.total_ms))}${stat('Most at once', String(p.overlap.peak_devices || 0), 'devices')}</div>
+${p.overlap.combos.length ? hbars(p.overlap.combos.slice(0, 5).map((c) => ({ label: c.devices.map(devName).join(' + '), value: c.ms, text: min(c.ms) })), 'Overlap by device combination') : ''}
+<p class="cov">Each device's own totals count in full; overlap is shown, never subtracted.</p></section>`;
+
+  const cs = p.chosen_served;
+  const chosen = `<section class="card"><h2>Chosen vs served</h2><p class="lede">Whether you went looking for it, or a feed put it in front of you.</p>
+<h3>Feed items (${cs.unique_items} unique)</h3>${stacked([
+    { label: 'Chosen', value: cs.impressions.chosen, cls: 'k1', text: String(cs.impressions.chosen) },
+    { label: 'Served', value: cs.impressions.served, cls: 'k2', text: String(cs.impressions.served) },
+    { label: 'Blocked by Quiet Feed', value: cs.impressions.blocked, cls: 'k4', text: String(cs.impressions.blocked) },
+    { label: 'Redirected', value: cs.impressions.redirect_blocked, cls: 'k3', text: String(cs.impressions.redirect_blocked) },
+    { label: 'Unknown', value: cs.impressions.unknown, cls: 'k5', text: String(cs.impressions.unknown) },
+  ], 'Feed items by arrival')}
+<h3>Engaged time</h3>${stacked([
+    { label: 'Chosen', value: cs.engaged_ms.chosen, cls: 'k1', text: min(cs.engaged_ms.chosen) },
+    { label: 'Served', value: cs.engaged_ms.served, cls: 'k2', text: min(cs.engaged_ms.served) },
+    { label: 'Redirected', value: cs.engaged_ms.redirect_blocked, cls: 'k3', text: min(cs.engaged_ms.redirect_blocked) },
+    { label: 'Unknown', value: cs.engaged_ms.unknown, cls: 'k5', text: min(cs.engaged_ms.unknown) },
+  ], 'Engaged time by arrival')}
+${cs.blocked_by.length ? `<h3>Hidden by Quiet Feed</h3>${hbars(cs.blocked_by.slice(0, 8).map((b) => ({ label: `${b.filter} · ${b.kind}`, value: b.items, text: String(b.items) })), 'Blocked items by filter and kind')}` : ''}
+${coverageNote(cs.coverage_time, 'engaged time (arrival)')}</section>`;
+
+  const range = `<section class="card"><h2>Range</h2><p class="lede">How many sources, and how concentrated.</p>
+<div class="stats">${stat('Sites', String(p.range.distinct_domains))}${stat('Top 3 sites', pct(p.range.top3_domain_share), 'of engaged time')}${stat('Accounts in feeds', String(p.range.distinct_accounts))}${stat('Top 3 accounts', pct(p.range.top3_account_share), 'of feed items')}</div>
+${hbars(p.range.top_domains.slice(0, 6).map((d) => ({ label: d.domain, value: d.ms, text: min(d.ms) })), 'Top sites by engaged time')}
+${p.range.top_accounts.length ? `<details><summary>Top accounts in feeds</summary>${hbars(p.range.top_accounts.slice(0, 8).map((a) => ({ label: a.account, value: a.impressions, text: String(a.impressions) })), 'Top accounts by items')}</details>` : ''}</section>`;
+
+  const quality = `<section class="card"><h2>Source quality</h2><p class="lede">Average rating of news you visited (0–1, from your lists or labels).</p>
+<div class="stats">${stat('Mean rating', p.quality.mean === null ? '–' : p.quality.mean.toFixed(2))}${stat('News visits', String(p.quality.news_visits))}${stat('Rated', String(p.quality.rated))}</div>
+${coverageNote(p.quality.coverage, 'news visits (rated)')}</section>`;
+
+  const fresh = `<section class="card"><h2>Freshness</h2><p class="lede">When the articles you read were published.</p>
+<div class="stats">${stat('Within 48 h', pct(p.freshness.within_48h_share), `${p.freshness.within_48h} articles`)}${stat('Over a year old', pct(p.freshness.older_share), `${p.freshness.older_than_year} articles`)}</div>
+${coverageNote(p.freshness.coverage, 'article visits (publish date)')}</section>`;
+
+  const g = p.goals;
+  const goals = `<section class="card wide"><h2>Goals</h2><p class="lede">Your own targets, with this week's actual values. <a href="/app/goals">Edit goals</a></p>
+${g.targets.length ? g.targets.map((t) => `<div class="goal"><div>${e(t.label)}${t.note ? `<div class="cov">${e(t.note)}</div>` : ''}</div><div class="gs">${t.actual === null ? 'not enough data' : t.unit === 'share' ? pct(t.actual) : `${e(String(t.actual))} ${e(t.unit)}`}${t.days_met !== undefined ? ` · ${t.days_met}/${t.days} days` : ''}${t.met === true ? ' · <span class="met">on target</span>' : t.met === false ? ' · off target' : ''}</div></div>`).join('') : '<p class="empty">No targets yet.</p>'}
+<h3>Valued and low-value sources</h3>${stacked([
+    { label: 'Valued', value: g.valued_ms, cls: 'k1', text: min(g.valued_ms) },
+    { label: 'Low value', value: g.low_ms, cls: 'k2', text: min(g.low_ms) },
+    { label: 'Not tagged', value: Math.max(0, g.untagged_ms), cls: 'k5', text: min(Math.max(0, g.untagged_ms)) },
+  ], 'Engaged time by your source tags')}
+${g.topics.length ? `<h3>Topics</h3><div class="tablewrap"><table><thead><tr><th>Topic</th><th>Intention</th><th class="num">Time</th><th class="num">Feed items</th><th class="num">Baseline</th></tr></thead><tbody>${g.topics.map((t) => `<tr><td>${e(t.topic)}${t.neglected ? ' <span class="pill alert">little this week</span>' : ''}</td><td>${t.intention === 'more' ? 'more of' : 'less of'}</td><td class="num">${min(t.ms)}</td><td class="num">${t.items}</td><td class="num">${t.baseline_ms === null ? '–' : min(t.baseline_ms)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="cov">Add “more of” and “less of” topics on the Goals page.</p>'}
+${coverageNote(p.labels, 'pages and feed items (topic labels)')}</section>`;
+
+  const narrative = stored?.narrative
+    ? `<div class="note"><p style="margin:0">${e(stored.narrative)}</p>${stored.question ? `<p class="question"><strong>A question for the week:</strong> ${e(stored.question)}</p>` : ''}</div>`
+    : stored?.narrative_note
+      ? `<div class="note"><p style="margin:0">${e(stored.narrative_note)}</p></div>`
+      : '';
+  const body = `<h1>${p.week_start === thisWeek ? 'This week' : 'Week of'} ${e(rangeLabel(p))}</h1>
+<div class="weeknav"><a class="btn" href="/app?week=${addDays(ws, -7)}" aria-label="Previous week">← Previous</a>${ws < thisWeek ? `<a class="btn" href="/app?week=${addDays(ws, 7)}" aria-label="Next week">Next →</a><a class="btn" href="/app">This week</a>` : ''}<span class="lede" style="margin:0">${p.complete ? 'Complete week' : `Day ${p.days_elapsed} of 7`} · times in ${e(settings.home_tz)}</span></div>
+${p.baseline.building ? `<p class="banner">${e(baselineSentence(p))}</p>` : `<p class="lede">${e(baselineSentence(p))}</p>`}
+${budget.reached ? `<p class="banner">The monthly AI budget ($${budget.cap.toFixed(2)}) is used up: labeling is paused until next month. Categories and topics will be partial.</p>` : ''}
+${!p.has_data ? '<p class="banner">Nothing recorded this week yet. Pair a device on the Devices page to start.</p>' : ''}
+${narrative}<div class="tiles">${tiles}</div>
+<div class="grid">${intake}${checking}${chosen}${depth}${focus}${range}${quality}${fresh}${goals}</div>`;
+  return { title: 'Week', body };
+}
+
+async function sourcesPage(env: Env, settings: Settings, url: URL) {
+  const tz = settings.home_tz;
+  let ws: string;
+  try {
+    ws = resolveWeek(settings, url.searchParams.get('week') ?? undefined, 'current');
+  } catch {
+    ws = weekStartOf(Date.now(), tz);
+  }
+  const wb = weekBounds(ws, tz);
+  const since = wb.start - 21 * 86_400_000;
+  const { results: domains } = await env.DB
+    .prepare(
+      `SELECT v.domain, sum(v.engaged_ms) AS ms, count(*) AS visits, l.category, l.category_origin, l.valued
+       FROM visit v LEFT JOIN label l ON l.target_type = 'domain' AND l.target = v.domain
+       WHERE v.started_at >= ? AND v.started_at < ? GROUP BY v.domain ORDER BY ms DESC LIMIT 60`
+    )
+    .bind(since, wb.end)
+    .all<{ domain: string; ms: number; visits: number; category: string | null; category_origin: string | null; valued: number | null }>();
+  const { results: accounts } = await env.DB
+    .prepare(
+      `SELECT i.platform || ':' || i.author AS account, count(*) AS items, sum(i.dwell_ms) AS dwell, l.valued
+       FROM item i LEFT JOIN label l ON l.target_type = 'account' AND l.target = i.platform || ':' || i.author
+       WHERE i.first_seen_at >= ? AND i.first_seen_at < ? AND i.author IS NOT NULL AND i.blocked_by IS NULL
+       GROUP BY 1 ORDER BY items DESC LIMIT 60`
+    )
+    .bind(since, wb.end)
+    .all<{ account: string; items: number; dwell: number; valued: number | null }>();
+  const tagButtons = (type: string, target: string, valued: number | null) =>
+    `<span class="tags" role="group" aria-label="Tag ${e(target)}"><button class="small" data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="true" aria-pressed="${valued === 1}">Valued</button> <button class="small" data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="false" aria-pressed="${valued === 0}">Low value</button> <button class="small" data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="null" aria-pressed="false">Clear</button></span>`;
+  const catSelect = (domain: string, cat: string | null, origin: string | null) =>
+    `<select data-action="category" data-type="domain" data-target="${e(domain)}" aria-label="Category for ${e(domain)}"><option value="">${cat && origin !== 'user' ? `(${e(cat)}, ${e(origin ?? '')})` : '—'}</option>${CATEGORIES.map((c) => `<option${origin === 'user' && cat === c ? ' selected' : ''}>${c}</option>`).join('')}</select>`;
+  const body = `<h1>Sources</h1><p class="lede">The last four weeks up to ${e(rangeLabel({ days: wb.days } as WeekPanels))}. Tag what you value; set a category to override rules and AI labels.</p>
+<div class="grid"><section class="card wide"><h2>Sites</h2><div class="tablewrap"><table><thead><tr><th>Site</th><th class="num">Time</th><th>Category</th><th>Your tag</th></tr></thead><tbody>
+${domains.map((d) => `<tr><td>${e(d.domain)}</td><td class="num">${min(d.ms)}</td><td>${catSelect(d.domain, d.category, d.category_origin)}</td><td>${tagButtons('domain', d.domain, d.valued)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No visits yet.</td></tr>'}
+</tbody></table></div></section>
+<section class="card wide"><h2>Accounts in feeds</h2><div class="tablewrap"><table><thead><tr><th>Account</th><th class="num">Items seen</th><th class="num">Dwell</th><th>Your tag</th></tr></thead><tbody>
+${accounts.map((a) => `<tr><td>${e(a.account)}</td><td class="num">${a.items}</td><td class="num">${min(a.dwell)}</td><td>${tagButtons('account', a.account, a.valued)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No feed items yet.</td></tr>'}
+</tbody></table></div></section></div>`;
+  return { title: 'Sources', body };
+}
+
+function goalsPage(settings: Settings, p: WeekPanels | null) {
+  const targets = JSON.stringify(settings.goals.targets, null, 2);
+  const progress = p
+    ? p.goals.targets.map((t) => `<div class="goal"><div>${e(t.label)}</div><div class="gs">${t.actual === null ? '–' : t.unit === 'share' ? pct(t.actual) : `${e(String(t.actual))} ${e(t.unit)}`}${t.days_met !== undefined ? ` · ${t.days_met}/${t.days} days` : ''}</div></div>`).join('')
+    : '';
+  const body = `<h1>Goals</h1><p class="lede">Everything here is yours to define. Actual values are shown next to every target from the first week.</p>
+<div class="grid"><section class="card"><h2>This week so far</h2>${progress || '<p class="empty">No targets yet.</p>'}</section>
+<section class="card"><h2>Edit</h2><form data-form="settings">
+<label for="more">More of <span class="hint">topics, one per line</span></label><textarea id="more" data-path="goals.more_of" data-type="lines">${e(settings.goals.more_of.join('\n'))}</textarea>
+<label for="less">Less of <span class="hint">topics, one per line</span></label><textarea id="less" data-path="goals.less_of" data-type="lines">${e(settings.goals.less_of.join('\n'))}</textarea>
+<label for="targets">Targets <span class="hint">JSON list; kinds: category_minutes_per_day, domain_minutes_per_day, long_reads_per_week, chosen_share, checks_per_day, no_feeds_before</span></label>
+<textarea id="targets" data-path="goals.targets" data-type="json" style="min-height:14rem">${e(targets)}</textarea>
+<p class="hint">Topics come from this list (Settings → Topics): ${e(settings.topics.join(', '))}</p>
+<button type="submit" class="primary">Save goals</button></form></section></div>
+<script type="application/json" id="settings-json">${JSON.stringify(settings).replace(/</g, '\\u003c')}</script>`;
+  return { title: 'Goals', body };
+}
+
+async function devicesPage(env: Env, settings: Settings, email: string) {
+  const tz = settings.home_tz;
+  const tokens = await listMachineTokens(env);
+  const { results: devices } = await env.DB
+    .prepare('SELECT device_id, token_id, source, collector_version, tz, first_seen_at, last_seen_at FROM device ORDER BY last_seen_at DESC')
+    .all<{ device_id: string; token_id: string | null; source: string | null; collector_version: string; tz: string; first_seen_at: number; last_seen_at: number }>();
+  let grants: { id: string; clientId: string; createdAt: number; scope: string[]; name: string }[] = [];
+  try {
+    const list = await env.OAUTH_PROVIDER.listUserGrants(email);
+    grants = await Promise.all(
+      list.items.map(async (g) => ({ id: g.id, clientId: g.clientId, createdAt: g.createdAt, scope: g.scope, name: (await env.OAUTH_PROVIDER.lookupClient(g.clientId))?.clientName ?? g.clientId }))
+    );
+  } catch {
+    grants = [];
+  }
+  const tokenName = new Map(tokens.map((t) => [t.id, t.reported_name && t.reported_name !== t.name ? `${t.name} (${t.reported_name})` : t.name]));
+  const body = `<h1>Devices and access</h1><p class="lede">Devices hold send-only tokens: they can upload records and read settings, never your data. Apps that read (Claude, via MCP) sign in with OAuth.</p>
+<div class="grid">
+<section class="card"><h2>Pair a device</h2><label for="pair-name">Device name</label><input id="pair-name" type="text" placeholder="e.g. Pixel, Brave desktop" autocomplete="off">
+<p><button class="primary" data-action="pair">Get a pairing code</button></p><div id="pair-out" hidden><p class="code" aria-live="polite"></p><p class="exp hint"></p><p class="hint">Enter it in the extension or in Quiet Feed's settings with this server's address.</p></div></section>
+<section class="card"><h2>Send-only token for a script</h2><label for="token-name">Name</label><input id="token-name" type="text" autocomplete="off">
+<p><button data-action="token">Create token</button></p><div id="token-out" hidden><p class="hint">Shown once. Copy it now.</p><p><code style="word-break:break-all"></code></p></div></section>
+<section class="card wide"><h2>Devices</h2><div class="tablewrap"><table><thead><tr><th>Device</th><th>Source</th><th>Collector</th><th>Time zone</th><th>Last sync</th></tr></thead><tbody>
+${devices.map((d) => `<tr><td>${e((d.token_id && tokenName.get(d.token_id)) || d.device_id.slice(-8))}</td><td>${e(d.source ?? '–')}</td><td>${e(d.collector_version)}</td><td>${e(d.tz)}</td><td>${dateTime(d.last_seen_at, tz)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No device has synced yet.</td></tr>'}
+</tbody></table></div></section>
+<section class="card wide"><h2>Tokens</h2><div class="tablewrap"><table><thead><tr><th>Name</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead><tbody>
+${tokens.map((t) => `<tr><td>${e(t.name)}${t.reported_name && t.reported_name !== t.name ? ` <span class="hint">(reports “${e(t.reported_name)}”)</span>` : ''}</td><td>${dateTime(t.created_at, tz)}</td><td>${dateTime(t.last_used_at, tz)}</td><td>${t.revoked_at ? `revoked ${dateTime(t.revoked_at, tz)}` : 'active'}</td><td>${t.revoked_at ? '' : `<button class="small danger" data-action="revoke-token" data-id="${e(t.id)}">Revoke</button>`}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No tokens yet.</td></tr>'}
+</tbody></table></div></section>
+<section class="card wide"><h2>Connected apps (OAuth)</h2><p class="hint">Full read access. A connection unused for 30 days lapses on its own.</p><div class="tablewrap"><table><thead><tr><th>App</th><th>Connected</th><th>Scope</th><th></th></tr></thead><tbody>
+${grants.map((g) => `<tr><td>${e(g.name)}</td><td>${dateTime(g.createdAt * 1000, tz)}</td><td>${e(g.scope.join(' '))}</td><td><button class="small danger" data-action="revoke-grant" data-id="${e(g.id)}">Disconnect</button></td></tr>`).join('') || '<tr><td colspan="4" class="empty">No apps connected. Add <code>/mcp</code> on this server as a connector in Claude.</td></tr>'}
+</tbody></table></div></section></div>`;
+  return { title: 'Devices', body };
+}
+
+function settingsPage(settings: Settings) {
+  const s = settings;
+  const num = (path: string, label: string, value: number, hint = '', step = 'any') =>
+    `<div><label for="${path}">${e(label)}${hint ? ` <span class="hint">${e(hint)}</span>` : ''}</label><input id="${path}" type="number" step="${step}" data-path="${path}" data-type="num" value="${value}"></div>`;
+  const th = s.thresholds;
+  const body = `<h1>Settings</h1><p class="lede">Devices pick up exclusions, text policies, caps and thresholds within 6 hours.</p>
+<form data-form="settings">
+<fieldset><legend>Time and email</legend><div class="row">
+<div><label for="tz">Home time zone</label><select id="tz" data-path="home_tz" data-type="str" data-tz-select data-value="${e(s.home_tz)}"><option value="${e(s.home_tz)}">${e(s.home_tz)}</option></select></div>
+${num('schedule.email_hour', 'Weekly email (Monday, hour)', s.schedule.email_hour, '0–23', '1')}
+${num('schedule.label_hour', 'Nightly labeling (hour)', s.schedule.label_hour, '0–23', '1')}
+${num('schedule.daily_hour', 'Daily health check (hour)', s.schedule.daily_hour, '0–23', '1')}
+</div><label class="check"><input type="checkbox" data-path="schedule.email_enabled" data-type="bool"${s.schedule.email_enabled ? ' checked' : ''}> Send the weekly email</label>
+<p><button type="button" data-action="test-email">Send a test email</button></p></fieldset>
+
+<fieldset><legend>AI labeling and narrative</legend>
+<label class="check"><input type="checkbox" data-path="ai.enabled" data-type="bool"${s.ai.enabled ? ' checked' : ''}> Use the Claude API (your own key)</label>
+<div class="row">${num('ai.monthly_budget_usd', 'Monthly budget (USD)', s.ai.monthly_budget_usd, 'hard cap')}
+<div><label for="lm">Labeling model</label><input id="lm" type="text" data-path="ai.label_model" data-type="str" value="${e(s.ai.label_model)}"></div>
+<div><label for="nm">Narrative model</label><input id="nm" type="text" data-path="ai.narrative_model" data-type="str" value="${e(s.ai.narrative_model)}"></div>
+<div><label for="le">Labeling effort</label><select id="le" data-path="ai.label_effort" data-type="str">${['low', 'medium', 'high'].map((x) => `<option${x === s.ai.label_effort ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
+<div><label for="ne">Narrative effort</label><select id="ne" data-path="ai.narrative_effort" data-type="str">${['low', 'medium', 'high'].map((x) => `<option${x === s.ai.narrative_effort ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
+${num('ai.max_chars_per_target', 'Max characters sent per item', s.ai.max_chars_per_target, '', '1')}</div>
+<label>Never send these categories to the Claude API</label><div class="row">${CATEGORIES.map((c) => `<label class="check"><input type="checkbox" data-group="ai.categories_off" value="${c}"${s.ai.categories_off.includes(c) ? ' checked' : ''}> ${c}</label>`).join('')}</div>
+<input type="hidden" data-path="ai.categories_off" data-type="checks">
+<p class="hint">Never sent, whatever you choose here: excluded and private pages, domains with text policy “none”, and items Quiet Feed blocked. Text already sent to Anthropic can't be recalled by deleting it here.</p></fieldset>
+
+<fieldset><legend>Exclusions and text</legend><div class="row">
+<div><label for="ex">Never record these sites <span class="hint">one per line</span></label><textarea id="ex" data-path="exclusions.extra_hosts" data-type="lines">${e(s.exclusions.extra_hosts.join('\n'))}</textarea></div>
+<div><label for="al">Record these default-excluded sites anyway <span class="hint">one per line</span></label><textarea id="al" data-path="exclusions.allowed_hosts" data-type="lines">${e(s.exclusions.allowed_hosts.join('\n'))}</textarea></div>
+</div><div class="row"><div><label for="tpd">Default text policy</label><select id="tpd" data-path="text_policy.default" data-type="str">${['full', 'title_only', 'none'].map((x) => `<option${x === s.text_policy.default ? ' selected' : ''}>${x}</option>`).join('')}</select></div></div>
+<label for="tp">Per-site text policy <span class="hint">“domain = full | title_only | none”, one per line</span></label><textarea id="tp" data-path="text_policy.domains" data-type="policies">${e(Object.entries(s.text_policy.domains).map(([k, v]) => `${k} = ${v}`).join('\n'))}</textarea>
+<div class="row">${num('caps.title', 'Title cap', s.caps.title, 'max 300', '1')}${num('caps.excerpt', 'Excerpt cap', s.caps.excerpt, 'max 500', '1')}${num('caps.item_text', 'Feed item text cap', s.caps.item_text, 'max 4,000', '1')}</div></fieldset>
+
+<fieldset><legend>Classification</legend>
+<label for="rules">Rules <span class="hint">“domain category [topic, topic]”, one per line; subdomains match</span></label><textarea id="rules" data-path="rules" data-type="rules" style="min-height:10rem">${e(s.rules.map((r) => `${r.domain} ${r.category}${r.topics?.length ? ` ${r.topics.join(', ')}` : ''}`).join('\n'))}</textarea>
+<label for="topics">Topics <span class="hint">the vocabulary for labels and goals, one per line</span></label><textarea id="topics" data-path="topics" data-type="lines">${e(s.topics.join('\n'))}</textarea></fieldset>
+
+<fieldset><legend>Thresholds</legend><div class="row">
+${num('thresholds.idle_ms', 'Idle cut-off (ms)', th.idle_ms)}${num('thresholds.idle_article_ms', 'Idle cut-off on articles (ms)', th.idle_article_ms)}${num('thresholds.wpm', 'Reading speed (wpm)', th.wpm)}
+${num('thresholds.read_time_frac', 'Read: share of expected time', th.read_time_frac)}${num('thresholds.read_scroll_pct', 'Read: scroll %', th.read_scroll_pct)}
+${num('thresholds.partial_time_frac', 'Partly read: share of time', th.partial_time_frac)}${num('thresholds.partial_scroll_pct', 'Partly read: scroll %', th.partial_scroll_pct)}
+${num('thresholds.seen_visible_frac', 'Seen: visible share', th.seen_visible_frac)}${num('thresholds.seen_after_ms', 'Seen after (ms)', th.seen_after_ms)}
+${num('thresholds.visit_close_ms', 'Close a visit after (ms)', th.visit_close_ms)}${num('thresholds.check_gap_ms', 'Check gap (ms)', th.check_gap_ms)}${num('thresholds.session_gap_ms', 'Session gap (ms)', th.session_gap_ms)}
+${num('thresholds.long_read_words', 'Long read (words)', th.long_read_words)}${num('thresholds.late_night_start_hour', 'Late night from (hour)', th.late_night_start_hour)}${num('thresholds.late_night_end_hour', 'Late night until (hour)', th.late_night_end_hour)}
+${num('thresholds.stretch_min_ms', 'Long focused stretch (ms)', th.stretch_min_ms)}
+</div></fieldset>
+
+<fieldset><legend>Limits and health</legend><div class="row">
+${num('quotas.records_per_day', 'Records per token per day', s.quotas.records_per_day, '', '1')}${num('quotas.bytes_per_day', 'Bytes per token per day', s.quotas.bytes_per_day, '', '1')}
+${num('canary.drop_frac', 'Canary: alert on a drop of', s.canary.drop_frac, '0.5 = 50%')}${num('canary.window_days', 'Canary window (days)', s.canary.window_days, '', '1')}${num('canary.min_engaged_min', 'Canary: min feed minutes a day', s.canary.min_engaged_min)}
+</div></fieldset>
+<p><button type="submit" class="primary">Save settings</button></p></form>
+<details><summary>Edit as JSON (model prices, everything)</summary><form data-form="raw-settings"><textarea aria-label="Settings JSON" style="min-height:24rem">${e(JSON.stringify(s, null, 2))}</textarea><p><button type="submit">Save JSON</button></p></form></details>
+<script type="application/json" id="settings-json">${JSON.stringify(s).replace(/</g, '\\u003c')}</script>`;
+  return { title: 'Settings', body };
+}
+
+async function healthPage(env: Env, settings: Settings) {
+  const h = await healthData(env);
+  const tz = settings.home_tz;
+  const b = h.budget;
+  const platforms = [...new Set((h.canary_days as { platform: string }[]).map((d) => d.platform))];
+  const openAlerts = (h.canary_alerts as { platform: string; day: string; metric: string; value: number; median: number; resolved_at: number | null; emailed_at: number | null }[]).filter((a) => !a.resolved_at);
+  const canaryRows = platforms
+    .map((pl) => {
+      const days = (h.canary_days as { platform: string; day: string; items: number; engaged_feed_ms: number; visits: number; unknown_surface_visits: number }[]).filter((d) => d.platform === pl).slice(-14);
+      const last = days[days.length - 1];
+      const rate = (d: (typeof days)[number]) => (d.engaged_feed_ms > 0 ? d.items / (d.engaged_feed_ms / 60000) : 0);
+      const alert = openAlerts.some((a) => a.platform === pl);
+      return `<tr><td>${e(pl)} ${alert ? '<span class="pill alert">check adapter</span>' : '<span class="pill">ok</span>'}</td><td class="num">${last ? n1(rate(last)) : '–'}</td><td class="num">${last ? Math.round(last.engaged_feed_ms / 60000) : '–'}</td><td class="num">${last && last.visits ? pct(1 - last.unknown_surface_visits / last.visits) : '–'}</td><td>${days.map((d) => n1(rate(d))).join(' · ')}</td></tr>`;
+    })
+    .join('');
+  const labelRows = h.labels as { target_type: string; state: string; n: number }[];
+  const labelSummary = ['url', 'item', 'domain'].map((t) => {
+    const rows = labelRows.filter((r) => r.target_type === t);
+    const total = rows.reduce((a, r) => a + r.n, 0);
+    const done = rows.find((r) => r.state === 'done')?.n ?? 0;
+    return { t, total, done, rows };
+  });
+  const body = `<h1>Health</h1><p class="lede">Sync, adapters, labeling and spend.</p>
+${openAlerts.length ? `<p class="banner">${openAlerts.map((a) => `${e(a.platform)}: ${a.metric === 'items_per_feed_minute' ? 'items per feed minute' : 'share of feed visits with a known surface'} fell to ${a.value.toFixed(2)} on ${e(a.day)} (14-day median ${a.median.toFixed(2)})${a.emailed_at ? ', emailed' : ''}.`).join('<br>')} The site may have changed its layout: fix and publish its definition.</p>` : ''}
+<div class="grid">
+<section class="card"><h2>AI spend, ${e(b.month)}</h2>${stacked([
+    { label: 'Spent', value: b.spent, cls: 'k1', text: `$${b.spent.toFixed(2)}` },
+    { label: 'Running batches (estimate)', value: b.reserved, cls: 'k3', text: `$${b.reserved.toFixed(2)}` },
+    { label: 'Left', value: Math.max(0, b.cap - b.spent - b.reserved), cls: 'k5', text: `$${Math.max(0, b.cap - b.spent - b.reserved).toFixed(2)}` },
+  ], 'AI spend against the monthly budget')}
+<p>${b.reached ? '<strong>Budget reached: labeling is paused until next month.</strong>' : `Budget $${b.cap.toFixed(2)} a month.`} ${h.ai_configured ? '' : 'AI is off or no API key is set.'}</p>
+<p><button class="small" data-action="job" data-job="label-submit">Submit labels now</button> <button class="small" data-action="job" data-job="label-poll">Check batches</button></p></section>
+<section class="card"><h2>Label coverage</h2>${labelSummary.map((l) => `<h3>${l.t === 'url' ? 'Pages' : l.t === 'item' ? 'Feed items' : 'Sites'}</h3><p>${l.done} of ${l.total} labeled${l.rows.filter((r) => r.state !== 'done').map((r) => ` · ${r.n} ${e(r.state)}`).join('')}</p>`).join('')}</section>
+<section class="card wide"><h2>Adapters</h2><p class="hint">Items per feed minute, daily. An alert fires when a day falls below ${pct(1 - settings.canary.drop_frac)} of the ${settings.canary.window_days}-day median.</p><div class="tablewrap"><table><thead><tr><th>Site</th><th class="num">Items/min</th><th class="num">Feed min</th><th class="num">Surface known</th><th>Last 14 days</th></tr></thead><tbody>${canaryRows || '<tr><td colspan="5" class="empty">No data yet; the check runs daily.</td></tr>'}</tbody></table></div>
+<p><button class="small" data-action="job" data-job="daily">Run the daily check now</button></p></section>
+<section class="card wide"><h2>Devices</h2><div class="tablewrap"><table><thead><tr><th>Device</th><th>Collector</th><th>Last sync</th></tr></thead><tbody>${(h.devices as { device_id: string; token_name: string | null; collector_version: string; last_seen_at: number; revoked_at: number | null }[]).map((d) => `<tr><td>${e(d.token_name ?? d.device_id.slice(-8))}${d.revoked_at ? ' (revoked)' : ''}</td><td>${e(d.collector_version)}</td><td>${dateTime(d.last_seen_at, tz)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">No device has synced yet.</td></tr>'}</tbody></table></div></section>
+<section class="card"><h2>Ingest errors, 7 days</h2>${(h.ingest_errors as { reason: string; count: number; last_at: number }[]).length ? `<table><tbody>${(h.ingest_errors as { reason: string; count: number; last_at: number }[]).map((r) => `<tr><td>${e(r.reason)}</td><td class="num">${r.count}</td><td>${dateTime(r.last_at, tz)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">None.</p>'}</section>
+<section class="card"><h2>Label batches</h2>${(h.batches as { id: number; status: string; request_count: number; submitted_at: number; succeeded: number; errored: number; expired: number; refused: number; cost_usd: number; kind: string; error: string | null }[]).length ? `<div class="tablewrap"><table><thead><tr><th>Submitted</th><th>Status</th><th class="num">Requests</th><th class="num">Cost</th></tr></thead><tbody>${(h.batches as { id: number; status: string; request_count: number; submitted_at: number; succeeded: number; errored: number; expired: number; refused: number; cost_usd: number; kind: string; error: string | null }[]).map((x) => `<tr><td>${dateTime(x.submitted_at, tz)}${x.kind === 'retry' ? ' (retry)' : ''}</td><td>${e(x.status)}${x.status === 'ended' ? ` · ${x.succeeded} ok, ${x.errored} errored, ${x.expired} expired, ${x.refused} declined` : ''}${x.error ? ` · ${e(x.error)}` : ''}</td><td class="num">${x.request_count}</td><td class="num">$${x.cost_usd.toFixed(2)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">None yet.</p>'}</section>
+<section class="card wide"><h2>Scheduled jobs</h2><div class="tablewrap"><table><thead><tr><th>Job</th><th>Period</th><th>Finished</th><th>Result</th></tr></thead><tbody>${(h.jobs as { job: string; period: string; finished_at: number | null; result: string | null }[]).map((j) => `<tr><td>${e(j.job)}</td><td>${e(j.period)}</td><td>${dateTime(j.finished_at, tz)}</td><td><code style="font-size:.75rem;word-break:break-all">${e((j.result ?? '').slice(0, 160))}</code></td></tr>`).join('') || '<tr><td colspan="4" class="empty">No runs yet.</td></tr>'}</tbody></table></div></section>
+</div>`;
+  return { title: 'Health', body };
+}
+
+async function dataPage(env: Env, settings: Settings) {
+  const { results: deletions } = await env.DB.prepare('SELECT target_type, target, at FROM deletion ORDER BY id DESC LIMIT 20').all<{ target_type: string; target: string; at: number }>();
+  const lists = await env.DB.prepare('SELECT source, count(*) AS n FROM list_entry GROUP BY source').all<{ source: string; n: number }>();
+  const body = `<h1>Your data</h1><p class="lede">Everything is kept until you delete it. Export it any time.</p>
+<div class="grid">
+<section class="card"><h2>Export</h2><p><a class="btn primary" href="/api/export?format=json" download>Everything (JSON)</a></p>
+<p>CSV, one table per file:</p><p>${EXPORT_TABLES.map((t) => `<a class="btn" href="/api/export?format=csv&amp;table=${t}" download>${t.replace(/_/g, ' ')}</a>`).join(' ')}</p></section>
+<section class="card"><h2>Forget</h2><form data-form="forget">
+<label for="ft">What</label><select id="ft" name="target_type"><option value="domain">A site (and its subdomains)</option><option value="account">A feed account (platform:name, e.g. x:someone)</option><option value="day">A day (YYYY-MM-DD)</option><option value="visit">One visit (id)</option><option value="all">Everything</option></select>
+<label for="fv">Which</label><input id="fv" name="target" type="text" autocomplete="off" placeholder="example.com">
+<label class="check"><input type="checkbox" name="sure"> I understand this deletes the records, their labels, aggregates and search index, and tells my devices to drop anything still buffered.</label>
+<p class="hint">Text already sent to the Claude API for labeling can't be recalled by deleting it here (Anthropic's data retention applies).</p>
+<p><button type="submit" class="danger">Forget</button></p></form>
+${deletions.length ? `<details><summary>Recent deletions</summary><table><tbody>${deletions.map((d) => `<tr><td>${e(d.target_type)}</td><td>${e(d.target)}</td><td>${dateTime(d.at, settings.home_tz)}</td></tr>`).join('')}</tbody></table></details>` : ''}</section>
+<section class="card"><h2>Quality lists</h2><p class="hint">Import domain ratings (for example Lin et al.'s news-domain quality scores) as CSV: <code>domain,quality[,lean]</code>, quality 0–1 or 0–100. Lists rank below your rules and tags, above AI labels.</p>
+<p>${lists.results.map((l) => `${e(l.source)}: ${l.n} domains`).join('<br>') || 'No list imported.'}</p>
+<form data-form="list"><label for="ls">Source name</label><input id="ls" name="source" type="text" value="lin-2023"><label for="lc">CSV</label><textarea id="lc" name="csv" placeholder="nytimes.com,0.85"></textarea><p><button type="submit">Import</button></p></form></section>
+<section class="card"><h2>Weekly email</h2><p><a class="btn" href="/app/email">Preview last week's email</a></p><p><button class="small" data-action="job" data-job="weekly">Send last week's summary now</button></p></section>
+</div>`;
+  return { title: 'Your data', body };
+}
+
+async function searchPage(env: Env, url: URL) {
+  const q = (url.searchParams.get('q') ?? '').slice(0, 200);
+  const r = q ? await search(env.DB, q, null, 50) : null;
+  const body = `<h1>Search</h1><form method="get" action="/app/search" role="search"><label for="q">Titles, excerpts and feed item text</label><input id="q" type="search" name="q" value="${e(q)}" autofocus></form>
+${r ? `<div class="grid" style="margin-top:1rem"><section class="card"><h2>Pages (${r.visits.length})</h2>${(r.visits as { url: string; title: string; domain: string; snippet: string; started_at: string }[]).map((v) => `<p><a href="${e(v.url)}" rel="noreferrer noopener" target="_blank">${e(v.title || v.url)}</a><br><span class="hint">${e(v.domain)} · ${e(v.started_at.slice(0, 10))}</span><br>${e(v.snippet)}</p>`).join('') || '<p class="empty">No pages.</p>'}</section>
+<section class="card"><h2>Feed items (${r.items.length})</h2>${(r.items as { platform: string; author: string | null; snippet: string; first_seen_at: string; kind: string }[]).map((i) => `<p><strong>${e(i.platform)}:${e(i.author ?? '?')}</strong> <span class="hint">${e(i.kind)} · ${e(i.first_seen_at.slice(0, 10))}</span><br>${e(i.snippet)}</p>`).join('') || '<p class="empty">No feed items.</p>'}</section></div>` : ''}`;
+  return { title: 'Search', body };
+}
+
+// ------------------------------------------------------------------------------------------- entry
+
+export async function handleDashboard(request: Request, env: Env, path: string): Promise<Response> {
+  const identity = await getIdentity(request, env);
+  if (!identity) {
+    // Fail closed: reaching here without a valid Access JWT means Access is missing or misconfigured.
+    return new Response('Not signed in. This page must be reached through Cloudflare Access.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  }
+  const url = new URL(request.url);
+  const settings = await loadSettings(env.DB);
+  const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+  let page: { title: string; body: string };
+  switch (path) {
+    case '/app':
+    case '/app/':
+      page = await weekPage(env, settings, url);
+      return layout(page.title, '/app', page.body, nonce);
+    case '/app/sources':
+      page = await sourcesPage(env, settings, url);
+      break;
+    case '/app/goals':
+      page = goalsPage(settings, await computeWeek(env.DB, settings));
+      break;
+    case '/app/devices':
+      page = await devicesPage(env, settings, identity.email);
+      break;
+    case '/app/settings':
+      page = settingsPage(settings);
+      break;
+    case '/app/health':
+      page = await healthPage(env, settings);
+      break;
+    case '/app/data':
+      page = await dataPage(env, settings);
+      break;
+    case '/app/search':
+      page = await searchPage(env, url);
+      break;
+    case '/app/email': {
+      const ws = addDays(weekStartOf(Date.now(), settings.home_tz), -7);
+      const p = await computeWeek(env.DB, settings, ws);
+      const stored = await getStoredSummary(env.DB, ws);
+      const mail = renderWeeklyEmail(env.PUBLIC_ORIGIN, p, { narrative: stored?.narrative ?? null, question: stored?.question ?? null, note: stored?.narrative_note ?? 'The narrative is written on Monday morning.' });
+      return new Response(mail.html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'", 'Cache-Control': 'no-store' } });
+    }
+    default:
+      return new Response('Not found', { status: 404 });
+  }
+  return layout(page.title, path, page.body, nonce);
+}
