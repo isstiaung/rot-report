@@ -56,7 +56,7 @@ export async function syncOnce(d: SyncDeps, opts: { force?: boolean } = {}): Pro
     const res = await d.fetch(apiUrl(config!, '/ingest'), {
       method: 'POST',
       headers: authHeaders(config!, { 'content-type': 'application/json' }),
-      body: JSON.stringify({ records }),
+      body: JSON.stringify({ records, sent_at: d.now() }), // device clock, so the server can correct skew > 2 min
     });
     if (res.status === 401) throw new Unauthorized();
     if (res.status === 413) {

@@ -8,7 +8,7 @@ Base URL: the user's server, e.g. `https://rotreport.example.com`. All bodies ar
 - Errors: `400 {"error":"invalid_or_expired_code"}`, `429 {"error":"too_many_attempts"}` (5 failures per IP / 20 global per 10 min).
 
 ## Ingest
-`POST /ingest` `{ "records": CaptureRecord[] }` (≤ 1 MB, ≤ 500 records)
+`POST /ingest` `{ "records": CaptureRecord[], "sent_at"?: number }` (≤ 1 MB, ≤ 500 records). `sent_at` is the device clock (ms) at send time; the server shifts the batch's timestamps when the device clock is more than 2 minutes off (PRD §11.2).
 → `200 { "accepted": n, "rejected": [{ "id": "…", "reason": "…" }] }`
 - Upsert per `records.md`. Idempotent: resending a batch is safe.
 - `401` bad token → stop and show "re-pair". `413` → split the batch. `429`/`5xx` → retry with backoff (30 s, doubling, max 30 min), keep the buffer.
