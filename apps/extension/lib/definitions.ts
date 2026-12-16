@@ -59,8 +59,8 @@ export interface DefsDeps {
   fetch: Fetch;
   config: Config;
   now: () => number;
-  /** Raw 32-byte Ed25519 public key, base64. Empty → remote updates are off for this build. */
-  publicKey: string;
+  /** Raw 32-byte Ed25519 public key(s), base64: current, then next. Empty → remote updates are off for this build. */
+  publicKey: string | readonly string[];
   bundled: readonly SiteDefinition[];
   coreVersion: string;
 }
@@ -80,7 +80,7 @@ export async function updateDefinitions(d: DefsDeps): Promise<DefsOutcome> {
     await d.db.kvPut(DEFS_KEY, s);
     return { kind: 'error', error, state: s };
   };
-  if (!d.publicKey) return fail('This build has no definitions public key (sites/definitions-public-key.txt), so remote updates are off; using bundled definitions.');
+  if (!d.publicKey.length) return fail('This build has no definitions public key (sites/definitions-public-key.txt), so remote updates are off; using bundled definitions.');
 
   const get = async (path: string): Promise<Response> => {
     const res = await d.fetch(apiUrl(d.config, path), { headers: authHeaders(d.config) });

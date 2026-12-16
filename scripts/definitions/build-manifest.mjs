@@ -4,8 +4,8 @@
 // Writes <out>/manifest.json and <out>/<id>.json (default out: dist/definitions, gitignored).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_KEY_PATH, PUBLIC_KEY_FILE, PLACEHOLDER, REPO, buildManifest, publicFromPrivatePem, readPrivateKey } from './lib.mjs';
-import { readFileSync } from 'node:fs';
+import { DEFAULT_KEY_PATH, NEXT_PUBLIC_KEY_FILE, PUBLIC_KEY_FILE, PLACEHOLDER, REPO, buildManifest, publicFromPrivatePem, readPrivateKey } from './lib.mjs';
+import { existsSync, readFileSync } from 'node:fs';
 
 export function run(argv = process.argv.slice(2)) {
   const opt = (name, fallback) => {
@@ -15,7 +15,9 @@ export function run(argv = process.argv.slice(2)) {
   const privatePem = readPrivateKey(opt('--key', DEFAULT_KEY_PATH));
   const pub = publicFromPrivatePem(privatePem);
   const bundled = readFileSync(PUBLIC_KEY_FILE, 'utf8').trim();
-  if (bundled !== pub) {
+  const standby = existsSync(NEXT_PUBLIC_KEY_FILE) ? readFileSync(NEXT_PUBLIC_KEY_FILE, 'utf8').trim() : '';
+  if (pub === standby) console.warn('note: signing with the NEXT key (sites/definitions-public-key-next.txt). Devices accept it; see spec/signing.md, rotation.');
+  else if (bundled !== pub) {
     const why = bundled === PLACEHOLDER ? 'still holds the placeholder' : `holds a different key (${bundled})`;
     console.warn(`warning: sites/definitions-public-key.txt ${why}; devices built from this repo will reject this manifest.`);
   }

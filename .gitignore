@@ -4,3 +4,8 @@ node_modules/
 .wxt/
 dist/
 .dev.vars
+
+# Signing keys never belong in the repo (spec/signing.md, key custody)
+*.key
+*.pem
+*.p8

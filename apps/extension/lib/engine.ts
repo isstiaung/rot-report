@@ -4,7 +4,7 @@
 import { browser } from 'wxt/browser';
 import { exclusionReason, SCHEMA_VERSION, ulid, type CaptureRecord, type FocusSpanRecord } from '@info-diet/core';
 import { RecordBuffer } from './buffer';
-import { BUNDLED_DEFINITIONS, CORE_VERSION, PUBLIC_KEY } from './bundled';
+import { BUNDLED_DEFINITIONS, CORE_VERSION, PUBLIC_KEYS } from './bundled';
 import { effectiveDefinitions, loadDefsState, updateDefinitions } from './definitions';
 import { apiUrl, authHeaders, errorFrom, errStr, normalizeServerUrl } from './http';
 import { Db } from './idb';
@@ -259,7 +259,7 @@ export class Engine {
       fetch: (...a) => fetch(...a),
       config,
       now: Date.now,
-      publicKey: PUBLIC_KEY,
+      publicKey: PUBLIC_KEYS,
       bundled: BUNDLED_DEFINITIONS,
       coreVersion: CORE_VERSION,
     });

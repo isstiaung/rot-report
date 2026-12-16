@@ -4,14 +4,15 @@ import { build } from 'esbuild';
 import { readFileSync, writeFileSync, statSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readPublicKeys, writePublicKeyTs } from './public-keys.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const core = resolve(here, '..');
 const keyFile = resolve(core, '../../sites/definitions-public-key.txt');
 const keyTs = resolve(core, 'src/definitions-public-key.ts');
 
-const key = readFileSync(keyFile, 'utf8').trim();
-const placeholder = !key || key === 'REPLACE_WITH_PUBLIC_KEY';
+const keys = readPublicKeys();
+const placeholder = keys.placeholder;
 if (placeholder && process.env.RELEASE === '1') {
   console.error(`
 ERROR: sites/definitions-public-key.txt still holds the placeholder.
@@ -26,16 +27,12 @@ A release build must bundle the real definitions public key, or remote site upda
   process.exit(1);
 }
 if (placeholder) console.warn('warning: definitions public key is the placeholder (dev build; remote definitions will be rejected)');
-if (!placeholder && !/^[A-Za-z0-9+/]{43}=$/.test(key)) {
-  console.error('ERROR: sites/definitions-public-key.txt is not a base64 raw Ed25519 public key (44 chars).');
+if (keys.bad.length) {
+  console.error(`ERROR: not a base64 raw Ed25519 public key (44 chars): ${keys.bad.join(', ')}`);
   process.exit(1);
 }
-
-const ts = `// Generated from sites/definitions-public-key.txt by \`npm run build -w @info-diet/core\`
-// (and by scripts/definitions/keys-create.mjs). Do not edit by hand.
-export const DEFINITIONS_PUBLIC_KEY = '${key}';
-`;
-if (readFileSync(keyTs, 'utf8') !== ts) writeFileSync(keyTs, ts);
+if (!placeholder && !keys.next && process.env.RELEASE === '1') console.warn('warning: no next key (sites/definitions-public-key-next.txt); losing the signing key would need a reinstall everywhere. npm run keys:create -- --next');
+writePublicKeyTs(keys);
 
 mkdirSync(resolve(core, 'dist'), { recursive: true });
 const outfile = resolve(core, 'dist/collector.iife.js');

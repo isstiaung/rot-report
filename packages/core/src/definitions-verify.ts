@@ -55,8 +55,18 @@ export function isPlaceholderPublicKey(key: string): boolean {
   return !key || key.trim() === '' || key.trim() === 'REPLACE_WITH_PUBLIC_KEY';
 }
 
-/** Step 1: the manifest's `sites` signed with the bundled public key (raw 32 bytes, base64). */
-export async function verifyManifestSignature(manifest: DefinitionsManifest, publicKeyB64: string): Promise<boolean> {
+/**
+ * Step 1: the manifest's `sites` signed with a bundled public key (raw 32 bytes, base64). Builds carry the current
+ * key and the next one (spec/signing.md, key custody), so a list is accepted: any one valid signature passes.
+ */
+export async function verifyManifestSignature(manifest: DefinitionsManifest, publicKeys: string | readonly string[]): Promise<boolean> {
+  for (const k of typeof publicKeys === 'string' ? [publicKeys] : publicKeys) {
+    if (await verifyWithKey(manifest, k)) return true;
+  }
+  return false;
+}
+
+async function verifyWithKey(manifest: DefinitionsManifest, publicKeyB64: string): Promise<boolean> {
   if (isPlaceholderPublicKey(publicKeyB64)) return false;
   if (!manifest || !Array.isArray(manifest.sites) || typeof manifest.signature !== 'string') return false;
   try {
@@ -83,8 +93,8 @@ export function privacyFloorOk(candidate: SiteDefinition, bundled: SiteDefinitio
 
 export interface VerifyUpdateOptions {
   manifest: DefinitionsManifest;
-  /** Bundled public key, raw 32 bytes base64. */
-  publicKey: string;
+  /** Bundled public key(s), raw 32 bytes base64: the current key and, when present, the next one. */
+  publicKey: string | readonly string[];
   /** Fetch `/definitions/<id>.json`, returning the exact bytes (or text). */
   fetchFile: (id: string) => Promise<Uint8Array | ArrayBuffer | string>;
   /** Versions the device already has (last-good or bundled), by site id. */

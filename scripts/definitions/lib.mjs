@@ -10,8 +10,11 @@ import { validateDefinition } from '../../packages/core/src/adapter/validate.ts'
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const SITES_DIR = join(REPO, 'sites');
 export const PUBLIC_KEY_FILE = join(SITES_DIR, 'definitions-public-key.txt');
+export const NEXT_PUBLIC_KEY_FILE = join(SITES_DIR, 'definitions-public-key-next.txt');
 export const PLACEHOLDER = 'REPLACE_WITH_PUBLIC_KEY';
 export const DEFAULT_KEY_PATH = process.env.ROTREPORT_SIGNING_KEY || join(homedir(), '.config', 'rotreport', 'definitions-signing.key');
+/** The standby key: its public half ships in every build, so it can take over without a reinstall. */
+export const NEXT_KEY_PATH = process.env.ROTREPORT_SIGNING_KEY_NEXT || join(homedir(), '.config', 'rotreport', 'definitions-signing-next.key');
 
 /** Keys sorted at every level, no whitespace (identical to core's canonicalJson). */
 export function canonicalJson(value) {

@@ -38,7 +38,10 @@ for (const id of ['hn', 'x', 'instagram']) {
   const raw = fs.readFileSync(path.join(REPO, 'sites', id, 'site.json'), 'utf8');
   fs.writeFileSync(path.join(sitesTmp, id, 'site.json'), id === 'hn' ? raw.replace(/"version":\s*"(\d{4}\.\d{2}\.\d{2})-\d+"/, '"version": "$1-99"') : raw);
 }
-const privatePem = fs.readFileSync(path.join(os.homedir(), '.config/rotreport/definitions-signing.key'), 'utf8');
+// SIGN_WITH=next signs with the standby key instead, proving builds accept it (spec/signing.md, rotation).
+const keyName = process.env.SIGN_WITH === 'next' ? 'definitions-signing-next.key' : 'definitions-signing.key';
+console.log(`signing with ${keyName}`);
+const privatePem = fs.readFileSync(path.join(os.homedir(), '.config/rotreport', keyName), 'utf8');
 const built = buildManifest({ sitesDir: sitesTmp, privatePem });
 const sqlFile = path.join(sitesTmp, 'publish.sql');
 fs.writeFileSync(sqlFile, publishSql(built));
