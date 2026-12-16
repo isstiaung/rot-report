@@ -40,7 +40,7 @@ function createServer() {
       inputSchema: {
         since: when,
         until: when,
-        platform: z.string().optional().describe('Site id, e.g. x, ig, hn'),
+        platform: z.string().optional().describe('Site id: x, instagram or hn'),
         kind: z.string().optional().describe('Item kind, e.g. post, repost, ad, reel'),
         full_text: z.boolean().optional().describe('Return item text uncut (default: cut at 1,000 characters)'),
         ...page,

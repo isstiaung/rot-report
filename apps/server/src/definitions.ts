@@ -21,7 +21,7 @@ function json404() {
 /** Built-in host map for the v1 adapters, used until definitions are published. */
 export const DEFAULT_PLATFORM_HOSTS: Record<string, string[]> = {
   x: ['x.com', 'twitter.com', 'mobile.x.com', 'mobile.twitter.com'],
-  ig: ['instagram.com'],
+  instagram: ['instagram.com'], // = the site definition id (platform in item records)
   hn: ['news.ycombinator.com'],
 };
 
