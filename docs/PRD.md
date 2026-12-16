@@ -349,7 +349,7 @@ Each week also gets a short Opus-written narrative and **one reflection question
 ### 10.3 Surfaces
 - **Dashboard:** served by the Worker, protected by Cloudflare Access **and** checked in code (§12). Full drill-down, plus settings, goals, devices, tokens, deletion, health and spend.
 - **Weekly email:** headline numbers, the narrative, and a link. It is sent through Cloudflare's `send_email` to a verified destination address on the user's zone (spike 4). It contains no tracking pixel.
-- **Extension popup:** today and this week so far, controls to tag the current source, and sync and health status.
+- **Extension popup:** today and this week so far **for this device**, computed locally (device tokens can't read; the all-devices view is the dashboard, one tap away), controls to tag the current source (`POST /tags`, write-only), and sync and health status.
 
 ```mermaid
 sequenceDiagram

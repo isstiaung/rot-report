@@ -1,0 +1,80 @@
+# Site definitions (`site.json`)
+
+A site adapter is **data**: everything that changes when a site changes its layout lives in `site.json`, which can be updated remotely (signed, `signing.md`). `hooks.ts` is only for logic JSON can't express, ships with a build, and should usually be empty.
+
+## Folder layout
+```
+sites/<id>/
+  site.json        # the definition (validated by spec/site-definition.schema.json)
+  hooks.ts         # optional; exports Partial<SiteHooks> (packages/core/src/adapter/hooks.ts)
+  fixtures/        # <layout>-<name>.html + .expected.json (spec/fixtures.md)
+  site.test.ts     # runs the adapter over every fixture (shared harness)
+  README.md        # coverage, known gaps, date last verified live
+```
+
+## Shape
+```jsonc
+{
+  "id": "x",                                  // = platform in item records; [a-z0-9_]+
+  "name": "X",
+  "version": "2026.12.17-1",                  // YYYY.MM.DD-n, compared as a string
+  "min_core": "0.1.0",                        // semver of @info-diet/core this needs
+  "hosts": ["x.com", "mobile.x.com", "twitter.com"],
+  "keep_params": [{ "path": "^/search$", "params": ["q"] }],     // URL normalization allow-list
+  "layouts": [{ "id": "mobile", "max_width": 699 }, { "id": "desktop", "min_width": 700 }],
+  "page_types": [{ "when": { "path": "^/[^/]+/status/\\d+" }, "type": "feed" }],   // first match; default "feed"
+  "surfaces": [                                // first match wins; none = surface unknown
+    { "id": "x:following", "arrival": "chosen", "when": { "path": "^/home$", "selector_exists": "[role=tab][aria-selected=true][href='/home'] ..." } },
+    { "id": "x:for_you",   "arrival": "served", "when": { "path": "^/home$" } }
+  ],
+  "private_surfaces": [                        // any match → record nothing on this page, close the visit
+    { "path": "^/messages" }, { "path": "^/i/chat" }, { "selector_exists": "[data-testid='DMDrawer'] [aria-expanded='true']" }
+  ],
+  "items": {
+    "selector": "article[data-testid='tweet']",         // each match is one item element
+    "id":   { "selector": "a[href*='/status/'] time", "closest": "a", "attr": "href", "regex": "/status/(\\d+)" },
+    "fields": {
+      "author":     { "selector": "[data-testid='User-Name'] a[href^='/']", "attr": "href", "regex": "^/([^/?#]+)" },
+      "text":       { "selector": "[data-testid='tweetText']", "text": true },
+      "media_type": [ { "if": { "selector_exists": "video" }, "value": "video" },
+                      { "if": { "selector_exists": "[data-testid='tweetPhoto']" }, "value": "image" } ]
+    },
+    "kinds": [                                           // first match; else default_kind
+      { "if": { "text_matches": { "selector": "[data-testid='placementTracking'], span", "regex": "^(Ad|Promoted)$" } }, "kind": "ad" },
+      { "if": { "selector_exists": "[data-testid='socialContext']" }, "kind": "repost" }
+    ],
+    "default_kind": "post",
+    "actions": [                                         // a click inside the item on a match → item.action
+      { "selector": "[data-testid='like']", "action": "like" },
+      { "selector": "[data-testid='bookmark']", "action": "save" },
+      { "selector": "[data-testid='reply']", "action": "reply" },
+      { "selector": "a[href]", "action": "open" }
+    ]
+  },
+  "overlays": ["[role='dialog'][aria-modal='true']"]   // while any is present, item dwell pauses
+}
+```
+
+## Conditions (`when`, `if`)
+An object; **all** keys present must hold:
+- `path`: regex tested against `location.pathname` (page-level only).
+- `selector_exists` / `selector_absent`: CSS selector, relative to the item element inside `items`, else to `document`.
+- `text_matches`: `{ "selector"?: css, "regex": string }` — any matched element's trimmed `textContent` matches.
+- `attr_matches`: `{ "selector"?: css, "attr": name, "regex": string }`.
+- `any`: Condition[] (at least one), `all`: Condition[], `not`: Condition.
+- `layout`: `"mobile"` | `"desktop"`.
+
+## Extractors (`id`, field values)
+`{ "from"?: "item" | "next_sibling" | "previous_sibling" | "parent" | "document", "selector"?: css, "closest"?: css, "attr"?: name, "text"?: true, "regex"?: string }`
+1. Start at the item element (`from` moves it first: e.g. HN's author row is the item's `next_sibling` element).
+2. `selector` → first matching descendant (omit = the start element itself). `closest` → then walk up to the nearest ancestor matching it.
+3. Read `attr` or, with `text: true`, the trimmed `textContent` (whitespace collapsed).
+4. `regex` → first capture group if any, else the whole match; no match → empty.
+Empty `id` → the element is not an item.
+A field may instead be a **constant list** `[{ "if": Condition, "value": string }]` (first match wins).
+
+## Regexes
+JavaScript syntax, no flags except that they're compiled with `u`. Must not use lookbehind (Android WebView compatibility margin).
+
+## Validation
+`spec/site-definition.schema.json` (JSON Schema 2020-12). Core rejects any definition that fails it.
