@@ -106,6 +106,7 @@ async function run(ctx: { isInvalid: boolean; onInvalidated(cb: () => void): voi
   browser.runtime.onMessage.addListener((raw: unknown) => {
     const m = raw as ToContent;
     if (m?.type === 'hints') collector?.setHints(m.hints);
+    if (m?.type === 'route') collector?.flush('route');
     else if (m?.type === 'settings') collector?.updateSettings(m.settings);
     else if (m?.type === 'definitions') collector?.updateDefinitions(m.definitions);
     else if (m?.type === 'stop') stop();

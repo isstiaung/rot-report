@@ -96,7 +96,8 @@ export type ToContent =
   | { type: 'hints'; hints: Hints }
   | { type: 'settings'; settings: DeviceSettings }
   | { type: 'definitions'; definitions: SiteDefinition[] }
-  | { type: 'stop' };
+  | { type: 'stop' }
+  | { type: 'route' };
 
 export interface ActionResult {
   ok: boolean;

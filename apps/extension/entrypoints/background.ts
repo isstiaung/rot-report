@@ -78,6 +78,14 @@ export default defineBackground({
     guard(() => b.tabs.onRemoved.addListener((tabId: number) => void engine.onTabRemoved(tabId)));
     guard(() => b.webNavigation.onCommitted.addListener((d: any) => void engine.onCommitted(d)));
     guard(() => b.webNavigation.onCreatedNavigationTarget.addListener((d: any) => void engine.onCreatedNavigationTarget(d)));
+    // SPA route changes: the content script's isolated world can't see the page's history.pushState calls,
+    // so nudge it the moment the browser reports one (its own Navigation API listener + 1 s poll stay as fallback).
+    guard(() =>
+      b.webNavigation.onHistoryStateUpdated.addListener((d: { tabId: number; frameId: number }) => {
+        if (d.frameId !== 0) return;
+        void Promise.resolve(b.tabs.sendMessage(d.tabId, { type: 'route' })).catch(() => {});
+      }),
+    );
     guard(() => {
       b.idle.setDetectionInterval(60);
       b.idle.onStateChanged.addListener((state: string) => void engine.onIdleState(state));
