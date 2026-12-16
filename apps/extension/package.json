@@ -1,0 +1,23 @@
+{
+  "name": "rot-report-extension",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Rot Report (info-diet) browser extension: measures what you read and sends it to your own server",
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "compile": "tsc --noEmit",
+    "test": "vitest run",
+    "verify": "npm run build && node verify/verify.mjs",
+    "postinstall": "wxt prepare"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.2.9",
+    "playwright": "1.65.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "wxt": "^0.21.5"
+  }
+}

@@ -1,0 +1,275 @@
+// End-to-end check: loads the built extension into Chromium (new headless) against a local mock
+// server, pairs through the options page, browses Hacker News, and checks what arrives.
+// Usage (from apps/extension): npm run build && node verify/verify.mjs      (npm run verify does both)
+// Env: HEADED=1 to watch it.
+import { chromium } from 'playwright';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PAIR_CODE, startMockServer } from './mock-server.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ext = path.resolve(here, '../.output/chrome-mv3');
+const out = path.resolve(here, 'out');
+const profile = path.resolve(here, '.profile');
+const EXPECTED_ID = 'nhcejipnkmlobheepoiljoggjffamkjp';
+const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
+if (!fs.existsSync(path.join(ext, 'manifest.json'))) {
+  console.error(`No build at ${ext}. Run npm run build first.`);
+  process.exit(2);
+}
+fs.rmSync(profile, { recursive: true, force: true });
+fs.mkdirSync(out, { recursive: true });
+
+const checks = [];
+const check = (name, ok, detail = '', soft = false) => {
+  checks.push({ name, ok: !!ok, detail: String(detail), soft });
+  console.log(`${ok ? 'PASS' : soft ? 'WARN' : 'FAIL'}  ${name}${detail !== '' ? `  -- ${detail}` : ''}`);
+};
+const soft = (name, ok, detail = '') => check(name, ok, detail, true);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, timeout = 20000, step = 250) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) return v;
+    await sleep(step);
+  }
+}
+
+const server = await startMockServer();
+console.log(`mock server ${server.url}`);
+const ctx = await chromium.launchPersistentContext(profile, {
+  channel: 'chromium', // full Chromium in new headless mode; headless-shell can't load extensions
+  headless: !process.env.HEADED,
+  viewport: { width: 1200, height: 900 },
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+});
+
+try {
+  let [sw] = ctx.serviceWorkers();
+  if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 15000 });
+  const id = new URL(sw.url()).host;
+  check('service worker running', !!sw, sw.url());
+  check('extension id pinned by manifest key', id === EXPECTED_ID, id);
+  const base = `chrome-extension://${id}`;
+  const manifest = JSON.parse(fs.readFileSync(path.join(ext, 'manifest.json'), 'utf8'));
+  check('manifest: permissions are the documented set', JSON.stringify([...manifest.permissions].sort()) === JSON.stringify(['alarms', 'idle', 'storage', 'tabs', 'webNavigation']), manifest.permissions);
+  check('manifest: no downloads, host <all_urls>, version 0.1.0', !manifest.permissions.includes('downloads') && manifest.host_permissions?.[0] === '<all_urls>' && manifest.version === '0.1.0');
+
+  // 1. Popup before pairing.
+  const popup0 = await ctx.newPage();
+  await popup0.goto(`${base}/popup.html`);
+  await popup0.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+  check('popup (unpaired) shows the connect prompt', await popup0.isVisible('#unpaired'));
+  await popup0.close();
+
+  // 2. Pair through the options page.
+  const options = await ctx.newPage();
+  await options.goto(`${base}/options.html`);
+  await options.waitForSelector('body[data-ready="1"]');
+  await options.fill('#serverUrl', server.url);
+  await options.fill('#code', 'abcde12345'); // lower case, no dash: accepted
+  await options.fill('#deviceName', 'Playwright Chromium');
+  await options.click('#pair');
+  await options.waitForFunction(() => /Connected|Not connected/.test(document.querySelector('#pairMsg')?.textContent ?? ''), null, { timeout: 15000 });
+  const pairMsg = await options.textContent('#pairMsg');
+  check('pairing via POST /pair', /Connected as Playwright Chromium/.test(pairMsg), pairMsg);
+  const store = await options.evaluate(() => chrome.storage.local.get(null));
+  check('token stored in storage.local', store.config?.token?.startsWith('idt_') && store.config.serverUrl === server.url);
+  check('device id is a ULID', ULID.test(store.deviceId ?? ''), store.deviceId);
+  check('capabilities: full mode on desktop Chromium', store.capabilities?.mode === 'full', JSON.stringify(store.capabilities));
+  await until(() => server.state.calls.some((c) => c.path === '/settings'), 10000);
+  const settingsCall = server.state.calls.find((c) => c.path === '/settings');
+  check('GET /settings with the bearer token after pairing', settingsCall?.auth === `Bearer ${store.config.token}`);
+  await options.reload();
+  await options.waitForSelector('body[data-ready="1"]');
+  const defsMeta = await options.textContent('#defsMeta');
+  const manifestFetched = server.state.calls.some((c) => c.path === '/definitions/manifest.json');
+  if (/no definitions public key/.test(defsMeta)) check('definitions: build has the placeholder key, so remote updates are off and said so', !manifestFetched, defsMeta);
+  else check('definitions: manifest fetched, failure reported, bundled kept', manifestFetched && /manifest/.test(defsMeta), defsMeta);
+  const defsTable = await options.textContent('#defs');
+  check('options: definitions listed with their source (bundled fallback)', /hn/.test(defsTable) && /bundled/.test(defsTable), defsTable.replace(/\s+/g, ' ').trim());
+  check('options: exclusions from settings shown', /example\.org/.test(await options.textContent('#exExtra')));
+
+  // 3. Browse Hacker News.
+  const hn = await ctx.newPage();
+  await hn.goto('https://news.ycombinator.com/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await hn.bringToFront();
+  await sleep(500);
+  for (let i = 0; i < 10; i++) {
+    await hn.mouse.move(300 + i * 10, 300);
+    await hn.mouse.wheel(0, 250);
+    await sleep(900);
+  }
+  // Click a story title that leaves HN: the new page should inherit the item's arrival
+  // (hn:front is a served surface), not just "chosen" from a link transition.
+  let openedHost = null;
+  // Prefer a destination that reliably loads headless; any https story otherwise.
+  const hrefs = await hn.$$eval('tr.athing .titleline > a[href^="https://"]', (as) => as.map((a) => a.getAttribute('href'))).catch(() => []);
+  const reliable = /(^|\.)(github\.com|wikipedia\.org|arxiv\.org|substack\.com|medium\.com|nytimes\.com|bbc\.co\.uk|theguardian\.com|arstechnica\.com|theverge\.com|wired\.com|bloomberg\.com|reuters\.com|apnews\.com|quantamagazine\.org|lwn\.net|nature\.com)$/;
+  const storyHref = hrefs.find((h) => reliable.test(new URL(h).hostname)) ?? hrefs[0] ?? null;
+  if (storyHref) {
+    openedHost = new URL(storyHref).hostname.replace(/^www\./, '');
+    await hn.click(`tr.athing .titleline > a[href="${storyHref}"]`, { noWaitAfter: true }).catch(() => {});
+    await hn.waitForURL((u) => !u.hostname.endsWith('ycombinator.com'), { timeout: 20000, waitUntil: 'domcontentloaded' }).catch(() => {});
+    for (let i = 0; i < 6; i++) {
+      await hn.mouse.move(500, 300 + i * 7).catch(() => {});
+      await hn.mouse.wheel(0, 200).catch(() => {});
+      await sleep(800);
+    }
+    await hn.goto('https://news.ycombinator.com/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await sleep(1500);
+  }
+  // Same-tab navigation to a story's comments page (an SPA-less site: a new page load).
+  const itemHref = await hn.getAttribute('tr.athing + tr .subline a[href^="item?id="]', 'href').catch(() => null);
+  if (itemHref) {
+    await hn.click(`a[href="${itemHref}"] >> nth=0`).catch(() => {});
+    await hn.waitForLoadState('domcontentloaded');
+    for (let i = 0; i < 5; i++) {
+      await hn.mouse.move(400, 300 + i * 5);
+      await hn.mouse.wheel(0, 200);
+      await sleep(800);
+    }
+  }
+  // Leave for an excluded host (extra_hosts from the mock's settings) in the same tab: pagehide ends
+  // the comments visit, and nothing may be recorded on example.org.
+  await hn.goto('https://example.org/', { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
+  await hn.mouse.wheel(0, 100).catch(() => {});
+  await sleep(1500);
+  await options.bringToFront();
+  await options.click('#sync');
+  await options.waitForFunction(() => /Uploaded|Nothing|Not synced/.test(document.querySelector('#syncMsg')?.textContent ?? ''), null, { timeout: 20000 });
+  const syncMsg = await options.textContent('#syncMsg');
+  check('Sync now from the options page', /Uploaded|Nothing waiting/.test(syncMsg), syncMsg);
+  await until(() => [...server.state.records.values()].some((r) => r.type === 'visit' && r.url.includes('/item')), 15000);
+  check('uploaded without a click too (activity-triggered sync)', server.state.batches >= 1, `${server.state.batches} batches`);
+
+  const recs = [...server.state.records.values()];
+  fs.writeFileSync(path.join(out, 'records.json'), JSON.stringify(recs, null, 2));
+  const visits = recs.filter((r) => r.type === 'visit');
+  const items = recs.filter((r) => r.type === 'item');
+  const spans = recs.filter((r) => r.type === 'focus_span');
+  console.log(`received: ${visits.length} visits, ${items.length} items, ${spans.length} focus spans in ${server.state.batches} batches`);
+  const hnVisits = visits.filter((v) => v.domain === 'news.ycombinator.com');
+  const front = hnVisits.find((v) => new URL(v.url).pathname === '/');
+  check('visit record for the HN front page', !!front, front ? `${front.url} surface=${front.surface} arrival=${front.arrival}` : JSON.stringify(visits.map((v) => v.url)));
+  if (front) {
+    check('visit: common fields', front.schema_version === 1 && ULID.test(front.id) && front.device_id === store.deviceId && front.source === 'extension' && typeof front.tz === 'string' && Number.isInteger(front.utc_offset_min) && /^\d+\.\d+\.\d+$/.test(front.collector_version), JSON.stringify({ v: front.collector_version, tz: front.tz }));
+    check('visit: url normalized (no query/fragment)', !/[?#]/.test(front.url), front.url);
+    check('visit: engaged time recorded', front.engaged_ms > 0 && front.engaged_ms <= front.open_ms + 1000, `engaged ${front.engaged_ms} ms of ${front.open_ms} open`);
+    check('visit: timestamps sane', front.started_at <= front.last_heartbeat_at && Math.abs(Date.now() - front.started_at) < 10 * 60_000);
+    check('visit: page_type and arrival set', !!front.page_type && ['chosen', 'served', 'unknown', 'redirect_blocked'].includes(front.arrival), `${front.page_type} / ${front.arrival}`);
+    check('visit: title within 300 chars', typeof front.title === 'string' && front.title.length <= 300, front.title);
+  }
+  const hnItems = items.filter((i) => i.platform === 'hn');
+  check('item records from the HN adapter', hnItems.length >= 5, `${hnItems.length} items`);
+  const it0 = hnItems[0];
+  if (it0) {
+    const visitIds = new Set(visits.map((v) => v.id));
+    check('items: link to a received visit', hnItems.every((i) => visitIds.has(i.visit_id)));
+    check('items: ids, kinds and dwell look right', hnItems.every((i) => /^\d+$/.test(i.platform_item_id) && typeof i.kind === 'string' && i.dwell_ms >= 0 && i.max_visible_pct <= 100 && ULID.test(i.id)), JSON.stringify({ kind: it0.kind, dwell: it0.dwell_ms, vis: it0.max_visible_pct, author: it0.author }));
+    check('items: some were seen ≥ 1 s', hnItems.some((i) => i.dwell_ms >= 1000), Math.max(...hnItems.map((i) => i.dwell_ms)));
+    check('items: text within the 4,000-char cap', hnItems.every((i) => !i.text || i.text.length <= 4000));
+  }
+  const commentsVisit = itemHref && hnVisits.find((v) => new URL(v.url).pathname === '/item');
+  if (itemHref) {
+    check('second page load recorded as its own visit (keeps id= via keep_params)', !!commentsVisit, commentsVisit?.url ?? hnVisits.map((v) => v.url).join(', '));
+    soft('comments page arrival from the link click (transition hint)', commentsVisit && commentsVisit.arrival !== 'unknown', commentsVisit?.arrival);
+  }
+  if (openedHost) {
+    const opened = visits.find((v) => v.domain === openedHost || v.domain.endsWith(`.${openedHost}`));
+    soft('page opened from a front-page item inherits its arrival (served)', opened?.arrival === 'served', opened ? `${opened.url} arrival=${opened.arrival}` : `no visit for ${openedHost} (excluded or did not load)`);
+  }
+  check('excluded host (example.org from settings) recorded nothing', !visits.some((v) => v.domain === 'example.org'));
+  check('no records for the mock server or extension pages', !visits.some((v) => /127\.0\.0\.1|chrome-extension/.test(v.url)));
+  soft('focus spans arrive once closed', spans.length > 0, `${spans.length} spans`);
+
+  // 4. Popup after browsing: local rollup for this device, tag the current source.
+  await hn.goto('https://news.ycombinator.com/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await hn.bringToFront();
+  await sleep(300);
+  const popup = await ctx.newPage();
+  await popup.goto(`${base}/popup.html`);
+  await popup.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+  const engaged = await popup.textContent('#engaged');
+  const pages = Number(await popup.textContent('#visits'));
+  check('popup renders today for this device', pages >= 1 && engaged !== '—', `engaged ${engaged}, pages ${pages}, checks ${await popup.textContent('#checks')}`);
+  check('popup: top sources include HN', /news\.ycombinator\.com/.test(await popup.textContent('#topDomains')));
+  check('popup: items line', /Feed items: \d+ seen/.test(await popup.textContent('#itemsLine')), await popup.textContent('#itemsLine'));
+  const target = await popup.textContent('#tagTarget');
+  check('popup: tag target is the last web page', target === 'news.ycombinator.com', target);
+  await popup.click('#tagValued');
+  await until(() => server.state.tags.length > 0, 5000);
+  check('POST /tags from the popup', server.state.tags[0]?.target === 'news.ycombinator.com' && server.state.tags[0]?.valued === true && server.state.tags[0]?.target_type === 'domain', JSON.stringify(server.state.tags[0]));
+  await popup.waitForFunction(() => document.querySelector('#tagValued')?.getAttribute('aria-pressed') === 'true', null, { timeout: 5000 }).catch(() => {});
+  check('popup remembers the tag locally', (await popup.getAttribute('#tagValued', 'aria-pressed')) === 'true');
+  await popup.click('#tabWeek');
+  check('popup: week view', (await popup.getAttribute('#tabWeek', 'aria-pressed')) === 'true');
+  await popup.screenshot({ path: path.join(out, 'popup.png'), fullPage: true });
+  const phone = await ctx.newPage();
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await phone.goto(`${base}/popup.html`);
+  await phone.waitForSelector('body[data-ready="1"]');
+  await phone.screenshot({ path: path.join(out, 'popup-phone.png'), fullPage: true });
+  await phone.goto(`${base}/options.html`);
+  await phone.waitForSelector('body[data-ready="1"]');
+  await phone.screenshot({ path: path.join(out, 'options-phone.png'), fullPage: true });
+  const overflow = await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+  check('options page fits a 390 px phone screen', !overflow);
+  await phone.close();
+
+  // 4b. Content-script-only fallback (PRD §14), forced from the options page: records still flow.
+  await options.bringToFront();
+  await options.check('#forceContentOnly');
+  await until(async () => (await options.evaluate(() => chrome.storage.local.get('capabilities'))).capabilities?.mode === 'content-only', 5000);
+  await options.waitForFunction(() => /Content-script only/.test(document.querySelector('#sMode')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {});
+  check('options shows content-script-only mode when switched on', /Content-script only/.test(await options.textContent('#sMode')));
+  const before = server.state.batches;
+  const fb = await ctx.newPage();
+  await fb.goto('https://news.ycombinator.com/newest', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await fb.bringToFront();
+  for (let i = 0; i < 6; i++) {
+    await fb.mouse.move(300, 300 + i * 9);
+    await fb.mouse.wheel(0, 250);
+    await sleep(800);
+  }
+  await fb.goto('https://example.org/', { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
+  // No "Sync now" here: the upload must be triggered by the page activity itself.
+  const fbVisit = await until(() => [...server.state.records.values()].find((r) => r.type === 'visit' && r.url.endsWith('/newest')), 20000);
+  check('content-only mode: visit + items uploaded after page activity (no alarm, no click)', fbVisit && fbVisit.engaged_ms > 0 && server.state.batches > before, fbVisit ? `engaged ${fbVisit.engaged_ms} ms, arrival ${fbVisit.arrival}` : 'no visit');
+  await fb.close();
+  await options.uncheck('#forceContentOnly');
+  await until(async () => (await options.evaluate(() => chrome.storage.local.get('capabilities'))).capabilities?.mode === 'full', 5000);
+
+  // 5. Revoked token → 401 → re-pair shown, uploads stop.
+  server.state.revoked = true;
+  await options.bringToFront();
+  await options.click('#sync');
+  await until(async () => (await options.evaluate(() => chrome.storage.local.get('status'))).status?.needsRepair, 10000);
+  const st = (await options.evaluate(() => chrome.storage.local.get('status'))).status;
+  check('401 → needsRepair, last error explains it', st?.needsRepair === true && /401/.test(st.lastError ?? ''), st?.lastError);
+  await popup.reload();
+  await popup.waitForSelector('body[data-ready="1"]');
+  check('popup shows "re-pair needed"', (await popup.textContent('#health')) === 're-pair needed' && (await popup.isVisible('#repair')));
+
+  // 6. Disconnect forgets token + buffer.
+  options.once('dialog', (d) => d.accept());
+  await options.click('#disconnect');
+  await until(async () => !(await options.evaluate(() => chrome.storage.local.get('config'))).config, 5000);
+  const after = await options.evaluate(() => chrome.storage.local.get(null));
+  check('disconnect forgets the token and status, keeps the device id', !after.config && !after.status && after.deviceId === store.deviceId);
+  await options.screenshot({ path: path.join(out, 'options.png'), fullPage: true });
+} catch (e) {
+  check('verify script ran to completion', false, e?.stack ?? String(e));
+} finally {
+  fs.writeFileSync(path.join(out, 'checks.json'), JSON.stringify(checks, null, 2));
+  await ctx.close();
+  await server.close();
+  const failed = checks.filter((c) => !c.ok && !c.soft).length;
+  const warned = checks.filter((c) => !c.ok && c.soft).length;
+  console.log(`\n${checks.length - failed - warned}/${checks.length} passed, ${failed} failed, ${warned} warnings`);
+  process.exit(failed ? 1 : 0);
+}

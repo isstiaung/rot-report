@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rot Report</title>
+    <style>
+      body { min-width: 320px; max-width: 460px; margin: 0 auto; }
+    </style>
+  </head>
+  <body>
+    <header class="spread">
+      <h1>Rot Report</h1>
+      <span id="health" class="pill">…</span>
+    </header>
+
+    <section id="unpaired" class="card hidden">
+      <p>This browser isn't connected to your Rot Report server yet. Nothing is being recorded.</p>
+      <button id="connect" class="primary">Connect to your server</button>
+    </section>
+
+    <div id="repair" class="banner hidden">
+      The server rejected this device's token. Nothing is uploaded until you pair again.
+      <button id="repairBtn">Pair again</button>
+    </div>
+
+    <main id="paired" class="hidden">
+      <div class="spread" style="margin-top: 10px">
+        <div class="seg" role="tablist">
+          <button id="tabToday" role="tab" aria-pressed="true">Today</button>
+          <button id="tabWeek" role="tab" aria-pressed="false">This week</button>
+        </div>
+        <span class="muted">this device only</span>
+      </div>
+
+      <section class="card">
+        <div class="grid3">
+          <div class="stat"><div class="label">Engaged</div><div class="value" id="engaged">—</div></div>
+          <div class="stat"><div class="label">Pages</div><div class="value" id="visits">—</div></div>
+          <div class="stat"><div class="label">Feed checks</div><div class="value" id="checks">—</div></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Chosen vs served</h2>
+        <div class="muted" id="itemsLine">Feed items seen</div>
+        <div class="bar" id="itemsBar"></div>
+        <div class="legend" id="itemsLegend"></div>
+        <div class="muted" style="margin-top: 8px">Engaged time by arrival</div>
+        <div class="bar" id="timeBar"></div>
+        <div class="legend" id="timeLegend"></div>
+      </section>
+
+      <section class="card">
+        <h2>Reading</h2>
+        <div id="reads" class="num">—</div>
+        <div class="muted" id="media"></div>
+      </section>
+
+      <section class="card">
+        <h2>Top sources</h2>
+        <ul class="list" id="topDomains"></ul>
+        <ul class="list" id="topAccounts" style="margin-top: 6px"></ul>
+      </section>
+
+      <section class="card" id="tagCard">
+        <h2>This page's source</h2>
+        <div class="spread"><span id="tagTarget" class="mono">—</span><span id="tagState" class="muted"></span></div>
+        <div class="row" style="margin-top: 6px">
+          <button id="tagValued" aria-pressed="false">Valued</button>
+          <button id="tagLow" aria-pressed="false">Low value</button>
+          <button id="tagClear">Clear</button>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="row" style="margin-top: 6px">
+        <button id="sync">Sync now</button>
+        <button id="dashboard" class="hidden">All devices ↗</button>
+        <button id="options">Settings</button>
+      </div>
+      <p class="muted" id="syncLine"></p>
+    </footer>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

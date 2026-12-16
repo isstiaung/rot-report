@@ -1,0 +1,132 @@
+import { browser } from 'wxt/browser';
+import { CORE_VERSION } from '../../lib/bundled';
+import { loadDefsState } from '../../lib/definitions';
+import { Db } from '../../lib/idb';
+import { $, ask, bufferedCount, esc, fmtAgo, fmtWhen, openUrl, syncNow } from '../../lib/page';
+import { loadSettings } from '../../lib/settings';
+import { getCapabilities, getConfig, getStatus } from '../../lib/store';
+import { K, type ActionResult, type ActiveDefinition } from '../../lib/types';
+
+const db = new Db();
+
+async function render() {
+  const [config, st, caps, n, settings, defsState, local] = await Promise.all([
+    getConfig(),
+    getStatus(),
+    getCapabilities(),
+    bufferedCount(),
+    loadSettings(db).catch(() => undefined),
+    loadDefsState(db).catch(() => undefined),
+    browser.storage.local.get([K.deviceId, K.activeDefinitions, K.forceContentOnly]),
+  ]);
+
+  const h = $('#health');
+  if (!config) [h.textContent, h.className] = ['not connected', 'pill'];
+  else if (st.needsRepair) [h.textContent, h.className] = ['re-pair needed', 'pill bad'];
+  else if (st.failures > 0) [h.textContent, h.className] = ['retrying', 'pill warn'];
+  else [h.textContent, h.className] = [st.lastSyncAt ? 'synced' : 'waiting', 'pill ok'];
+
+  $('#repair').classList.toggle('hidden', !(config && st.needsRepair));
+  $('#pairCard').classList.toggle('hidden', !!config && !st.needsRepair);
+  $('#connCard').classList.toggle('hidden', !config);
+  if (config) {
+    $('#cServer').textContent = config.serverUrl;
+    $('#cDevice').textContent = config.deviceName ?? '(unnamed)';
+    $('#cPaired').textContent = fmtWhen(config.pairedAt);
+    const su = $('#serverUrl') as HTMLInputElement;
+    if (!su.value) su.value = config.serverUrl;
+  }
+
+  const why = caps?.missing.length ? `missing ${esc(caps.missing.join(', '))}` : 'switched on below';
+  $('#sMode').innerHTML = !caps
+    ? '…'
+    : caps.mode === 'full'
+      ? 'Full (tabs, windows, navigation and alarms available)'
+      : `<b>Content-script only</b> (${why}). Engaged time and feed items still work; arrival is mostly “unknown”, focus comes from page visibility, and uploads run after page activity or “Sync now”.`;
+  ($('#forceContentOnly') as HTMLInputElement).checked = !!local[K.forceContentOnly];
+  $('#sLastSync').textContent = `${fmtAgo(st.lastSyncAt)}${st.lastAccepted ? ` (${st.lastAccepted} records accepted)` : ''}`;
+  $('#sLastAttempt').textContent = fmtAgo(st.lastAttemptAt);
+  $('#sNext').textContent = st.nextAttemptAt && st.nextAttemptAt > Date.now() ? `${fmtWhen(st.nextAttemptAt)} (failure ${st.failures})` : '—';
+  $('#sBuffered').textContent = String(n);
+  $('#sError').textContent = st.lastError ? `${st.lastError} (${fmtAgo(st.lastErrorAt)})` : '—';
+  $('#sRejected').textContent = st.rejectedTotal
+    ? `${st.rejectedTotal} total; last: ${(st.lastRejected ?? []).slice(0, 3).map((r) => r.reason).join(', ')}`
+    : '0';
+  $('#sSettings').textContent = settings ? `${fmtAgo(settings.fetchedAt)} (version ${settings.settings.version ?? '?'})` : 'not yet';
+  $('#sDevice').textContent = (local[K.deviceId] as string) ?? '—';
+  $('#sVersion').textContent = `extension ${browser.runtime.getManifest().version}, collector ${CORE_VERSION}`;
+
+  const active = (local[K.activeDefinitions] as ActiveDefinition[] | undefined) ?? [];
+  const label = { remote: 'server (verified)', 'last-good': 'last good from server', bundled: 'bundled with this build' } as const;
+  $('#defs').innerHTML =
+    active.map((d) => `<tr><td>${esc(d.id)}</td><td class="mono">${esc(d.version)}</td><td>${label[d.source]}</td></tr>`).join('') ||
+    '<tr><td colspan="3" class="muted">No site definitions in this build yet.</td></tr>';
+  const rejected = Object.entries(defsState?.rejected ?? {});
+  $('#defsMeta').textContent = [
+    `Checked ${fmtAgo(defsState?.checkedAt)}.`,
+    defsState?.error ? `Last check: ${defsState.error}` : '',
+    rejected.length ? `Rejected: ${rejected.map(([id, why]) => `${id} (${why})`).join('; ')}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const s = settings?.settings;
+  $('#exExtra').textContent = s?.exclusions?.extra_hosts?.join(', ') || 'none';
+  $('#exAllowed').textContent = s?.exclusions?.allowed_hosts?.join(', ') || 'none';
+  const domains = Object.entries(s?.text_policy?.domains ?? {});
+  $('#exPolicy').textContent = `default ${s?.text_policy?.default ?? 'title_only'} (full on supported sites and articles)${domains.length ? `; ${domains.map(([d, p]) => `${d}: ${p}`).join(', ')}` : ''}`;
+  document.body.dataset.ready = '1';
+}
+
+async function main() {
+  $('#pairForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#pair') as HTMLButtonElement;
+    btn.disabled = true;
+    $('#pairMsg').textContent = 'Connecting…';
+    const r = await ask({
+      type: 'pair',
+      serverUrl: ($('#serverUrl') as HTMLInputElement).value,
+      code: ($('#code') as HTMLInputElement).value,
+      deviceName: ($('#deviceName') as HTMLInputElement).value,
+    }).catch((err): ActionResult => ({ ok: false, error: String(err) }));
+    btn.disabled = false;
+    $('#pairMsg').textContent = r.ok ? `Connected${r.deviceName ? ` as ${r.deviceName}` : ''}. Pages you open from now on are recorded.` : `Not connected: ${r.error}`;
+    if (r.ok) ($('#code') as HTMLInputElement).value = '';
+    await render();
+  });
+  $('#disconnect').onclick = async () => {
+    const n = await bufferedCount();
+    if (!confirm(`Disconnect this browser? This deletes the token${n ? `, ${n} records that haven't been uploaded yet,` : ''} and this device's local summary. Data already on your server stays there.`)) return;
+    await ask({ type: 'disconnect' });
+    await render();
+  };
+  $('#dashboard').onclick = async () => {
+    const c = await getConfig();
+    if (c) await openUrl(`${c.serverUrl}/app`);
+  };
+  $('#sync').onclick = async () => {
+    $('#syncMsg').textContent = 'Syncing…';
+    const r = await syncNow().catch((e): ActionResult => ({ ok: false, error: String(e) }));
+    const o = r.outcome as { kind?: string; accepted?: number; error?: string; reason?: string } | undefined;
+    $('#syncMsg').textContent = r.ok
+      ? o?.kind === 'ok'
+        ? `Uploaded (${o.accepted ?? 0} accepted).`
+        : 'Nothing waiting to upload.'
+      : `Not synced: ${o?.error ?? o?.reason ?? o?.kind ?? r.error ?? 'unknown'}`;
+    await render();
+  };
+  $('#refresh').onclick = async () => {
+    $('#syncMsg').textContent = 'Refreshing…';
+    await ask({ type: 'refresh' }).catch(() => {});
+    $('#syncMsg').textContent = 'Refreshed.';
+    await render();
+  };
+  $('#forceContentOnly').addEventListener('change', async (e) => {
+    await browser.storage.local.set({ [K.forceContentOnly]: (e.target as HTMLInputElement).checked });
+  });
+  browser.storage.onChanged.addListener((_c, area) => area === 'local' && void render());
+  await render();
+}
+
+void main();

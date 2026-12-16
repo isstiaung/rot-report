@@ -1,0 +1,129 @@
+// Upload: POST /ingest in batches (spec/api.md "Ingest").
+//   200 → drop what was sent (accepted and per-record rejected alike: rejected ones would fail forever)
+//   401 → stop and ask the user to pair again
+//   413 → split the batch; a single record that is still too large is dropped
+//   429 / 5xx / network → keep the buffer, back off 30 s doubling to 30 min
+import type { CaptureRecord } from '@info-diet/core';
+import type { RecordBuffer } from './buffer';
+import { apiUrl, authHeaders, errorFrom, errStr, HttpError, type Fetch } from './http';
+import type { Config, SyncStatus } from './types';
+
+export const BACKOFF_BASE_MS = 30_000;
+export const BACKOFF_MAX_MS = 30 * 60_000;
+/** Batches per sync run, so one run can't hold the service worker forever. */
+const MAX_BATCHES_PER_RUN = 20;
+
+export function backoffMs(failures: number): number {
+  if (failures <= 0) return 0;
+  return Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** (failures - 1));
+}
+
+export interface SyncDeps {
+  buffer: RecordBuffer;
+  fetch: Fetch;
+  getConfig: () => Promise<Config | undefined>;
+  getStatus: () => Promise<SyncStatus>;
+  setStatus: (patch: Partial<SyncStatus>) => Promise<void>;
+  now: () => number;
+}
+
+export type SyncOutcome =
+  | { kind: 'skipped'; reason: 'unpaired' | 'needs-repair' | 'backoff' | 'empty' }
+  | { kind: 'ok'; accepted: number; rejected: number; dropped413: number; remaining: boolean }
+  | { kind: 'unauthorized' }
+  | { kind: 'error'; error: string; retryInMs: number };
+
+class Unauthorized extends Error {}
+
+interface IngestResponse {
+  accepted?: number;
+  rejected?: { id: string; reason: string }[];
+}
+
+export async function syncOnce(d: SyncDeps, opts: { force?: boolean } = {}): Promise<SyncOutcome> {
+  const config = await d.getConfig();
+  if (!config?.token) return { kind: 'skipped', reason: 'unpaired' };
+  const status = await d.getStatus();
+  if (status.needsRepair) return { kind: 'skipped', reason: 'needs-repair' };
+  const now = d.now();
+  if (!opts.force && status.nextAttemptAt && status.nextAttemptAt > now) return { kind: 'skipped', reason: 'backoff' };
+
+  let accepted = 0;
+  let dropped413 = 0;
+  const rejected: { id: string; reason: string }[] = [];
+
+  async function send(records: CaptureRecord[], sent: { key: string; rev: number }[]): Promise<void> {
+    const res = await d.fetch(apiUrl(config!, '/ingest'), {
+      method: 'POST',
+      headers: authHeaders(config!, { 'content-type': 'application/json' }),
+      body: JSON.stringify({ records }),
+    });
+    if (res.status === 401) throw new Unauthorized();
+    if (res.status === 413) {
+      if (records.length <= 1) {
+        dropped413 += records.length;
+        await d.buffer.ack(sent);
+        return;
+      }
+      const mid = Math.ceil(records.length / 2);
+      await send(records.slice(0, mid), sent.slice(0, mid));
+      await send(records.slice(mid), sent.slice(mid));
+      return;
+    }
+    if (!res.ok) throw await errorFrom(res);
+    let body: IngestResponse = {};
+    try {
+      body = (await res.json()) as IngestResponse;
+    } catch {
+      /* tolerate an empty body */
+    }
+    accepted += body.accepted ?? records.length - (body.rejected?.length ?? 0);
+    if (body.rejected?.length) rejected.push(...body.rejected);
+    await d.buffer.ack(sent);
+  }
+
+  await d.setStatus({ lastAttemptAt: now });
+  let remaining = false;
+  try {
+    let batches = 0;
+    for (;;) {
+      const batch = await d.buffer.takeBatch();
+      if (!batch.records.length) break;
+      if (batches++ >= MAX_BATCHES_PER_RUN) {
+        remaining = true;
+        break;
+      }
+      await send(batch.records, batch.sent);
+    }
+    if (batches === 0) {
+      await d.setStatus({ failures: 0, nextAttemptAt: undefined, lastSyncAt: d.now() });
+      return { kind: 'skipped', reason: 'empty' };
+    }
+  } catch (e) {
+    if (e instanceof Unauthorized) {
+      await d.setStatus({
+        needsRepair: true,
+        lastError: 'The server rejected this device’s token (401). Pair the device again.',
+        lastErrorAt: d.now(),
+      });
+      return { kind: 'unauthorized' };
+    }
+    const failures = (status.failures ?? 0) + 1;
+    const wait = backoffMs(failures);
+    const msg = e instanceof HttpError ? e.message : `Network error: ${errStr(e)}`;
+    await d.setStatus({ failures, nextAttemptAt: d.now() + wait, lastError: msg, lastErrorAt: d.now(), ...partial() });
+    return { kind: 'error', error: msg, retryInMs: wait };
+  }
+  await d.setStatus({ failures: 0, nextAttemptAt: undefined, lastSyncAt: d.now(), lastError: undefined, ...partial() });
+  return { kind: 'ok', accepted, rejected: rejected.length, dropped413, remaining };
+
+  function partial(): Partial<SyncStatus> {
+    const p: Partial<SyncStatus> = {};
+    if (accepted) p.lastAccepted = accepted;
+    if (rejected.length) {
+      p.rejectedTotal = (status.rejectedTotal ?? 0) + rejected.length;
+      p.lastRejected = rejected.slice(0, 20);
+    }
+    return p;
+  }
+}

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="manifest.open_in_tab" content="true" />
+    <title>Rot Report settings</title>
+    <style>
+      body { max-width: 720px; margin: 0 auto; }
+    </style>
+  </head>
+  <body>
+    <header class="spread">
+      <h1>Rot Report</h1>
+      <span id="health" class="pill">…</span>
+    </header>
+
+    <div id="repair" class="banner hidden">The server rejected this device's token (it was revoked or is wrong). Pair this device again below.</div>
+
+    <section class="card" id="pairCard">
+      <h2>Connect to your server</h2>
+      <p class="muted">On your dashboard, open Devices → Pair a device to get a code. It works once and expires after 10 minutes.</p>
+      <form id="pairForm">
+        <label><span>Server URL</span><input id="serverUrl" type="url" placeholder="https://rotreport.example.com" autocomplete="url" required /></label>
+        <label><span>Pairing code</span><input id="code" type="text" placeholder="ABCDE-12345" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required /></label>
+        <label><span>Device name (optional)</span><input id="deviceName" type="text" placeholder="Brave on laptop" /></label>
+        <button id="pair" class="primary" type="submit">Connect</button>
+      </form>
+      <p id="pairMsg" class="muted"></p>
+    </section>
+
+    <section class="card hidden" id="connCard">
+      <h2>Connection</h2>
+      <dl>
+        <dt>Server</dt><dd id="cServer" class="mono"></dd>
+        <dt>Device</dt><dd id="cDevice"></dd>
+        <dt>Paired</dt><dd id="cPaired"></dd>
+      </dl>
+      <div class="row" style="margin-top: 8px">
+        <button id="dashboard">Open dashboard ↗</button>
+        <button id="disconnect" class="danger">Disconnect</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Status</h2>
+      <dl>
+        <dt>Mode</dt><dd id="sMode"></dd>
+        <dt></dt><dd><label style="margin: 0"><input id="forceContentOnly" type="checkbox" /> Content-script-only mode (use it if engaged time looks wrong on this browser: it stops relying on tab, window and timer APIs)</label></dd>
+        <dt>Last sync</dt><dd id="sLastSync"></dd>
+        <dt>Last attempt</dt><dd id="sLastAttempt"></dd>
+        <dt>Next retry</dt><dd id="sNext"></dd>
+        <dt>Waiting to upload</dt><dd id="sBuffered" class="num"></dd>
+        <dt>Last error</dt><dd id="sError"></dd>
+        <dt>Rejected by server</dt><dd id="sRejected"></dd>
+        <dt>Settings fetched</dt><dd id="sSettings"></dd>
+        <dt>Device id</dt><dd id="sDevice" class="mono"></dd>
+        <dt>Version</dt><dd id="sVersion"></dd>
+      </dl>
+      <div class="row" style="margin-top: 8px">
+        <button id="sync">Sync now</button>
+        <button id="refresh">Refresh settings + definitions</button>
+      </div>
+      <p id="syncMsg" class="muted"></p>
+    </section>
+
+    <section class="card">
+      <h2>Site definitions</h2>
+      <table>
+        <thead><tr><th>Site</th><th>Version</th><th>From</th></tr></thead>
+        <tbody id="defs"></tbody>
+      </table>
+      <p class="muted" id="defsMeta"></p>
+    </section>
+
+    <section class="card">
+      <h2>Exclusions</h2>
+      <p class="muted">Never recorded: incognito windows; banking, health and payment pages; webmail and chat; document editors; password managers, sign-in and SSO pages; localhost, private IPs and intranet hosts; private surfaces on supported sites (X and Instagram DMs).</p>
+      <dl>
+        <dt>Your extra hosts</dt><dd id="exExtra"></dd>
+        <dt>Allowed defaults</dt><dd id="exAllowed"></dd>
+        <dt>Text policy</dt><dd id="exPolicy"></dd>
+      </dl>
+      <p class="muted">Edit these on the dashboard (Settings). This device picks changes up within 6 hours, or now with "Refresh".</p>
+    </section>
+
+    <section class="card">
+      <h2>Privacy</h2>
+      <p class="muted">
+        Records go only to the server above, and only with this device's send-only token: it can't read anything back.
+        URLs lose their query strings and fragments before anything is stored. Text is capped (titles 300, excerpts 500, feed items 4,000 characters)
+        and follows your text policy. Disconnect deletes the token, everything waiting to upload, and this device's local summary.
+      </p>
+    </section>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
