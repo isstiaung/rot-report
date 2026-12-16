@@ -1,0 +1,905 @@
+/**
+ * The page-side collector (spec/collector-api.md). Touches only the page: no storage, no network, no extension
+ * APIs. Emits capture records to the host's sink.
+ */
+import type { HooksMap, SurfaceMatch } from './adapter/hooks';
+import { Adapter, adapterFor, type PageEnv } from './adapter/runtime';
+import { SERVED_KINDS, type LayoutId, type SiteDefinition } from './adapter/types';
+import { validateDefinition } from './adapter/validate';
+import { EngagedClock } from './engaged-clock';
+import { ItemTracker, type TrackedItem } from './item-tracker';
+import { analyzePage, mainContent, scrollPct } from './page';
+import { readState } from './read-state';
+import { resolveSettings, textPolicyFor, type DeviceSettings, type ResolvedSettings } from './settings';
+import { applyItemPolicy, applyPagePolicy, type TextPolicy } from './text';
+import {
+  SCHEMA_VERSION,
+  type Arrival,
+  type CaptureRecord,
+  type FeedMode,
+  type FocusSpanRecord,
+  type ItemAction,
+  type ItemRecord,
+  type PageType,
+  type RecordBase,
+  type Sink,
+  type Source,
+  type VisitRecord,
+} from './types';
+import { ulid } from './ulid';
+import { domainOf, exclusionReason, normalizeUrl, type ExclusionReason } from './url';
+import { COLLECTOR_VERSION } from './version';
+
+export type Transition = 'typed' | 'link' | 'bookmark' | 'generated' | 'reload' | 'auto' | 'other';
+
+export interface CollectorHints {
+  /** Host's knowledge of OS/browser window focus. */
+  windowFocused?: boolean;
+  /** webNavigation transition for this page load. */
+  transition?: Transition;
+  /** The feed item this page was opened from (its arrival is inherited). */
+  openerItem?: { platform: string; platform_item_id: string; arrival: Arrival };
+}
+
+export interface CollectorOptions {
+  source: Source;
+  deviceId: string;
+  sink: Sink;
+  /** spec/api.md DeviceSettings; may be partial, core fills defaults. */
+  settings?: Partial<DeviceSettings>;
+  /** Site definitions; each is validated again and dropped if invalid (see `debug().rejectedDefinitions`). */
+  definitions?: readonly unknown[];
+  hints?: CollectorHints;
+  now?: () => number;
+  /** Build-time site hooks keyed by site id (sites/<id>/hooks.ts). */
+  hooks?: HooksMap;
+  /** The window to observe. Default: the global window. */
+  window?: Window;
+}
+
+export type ExcludedReason = ExclusionReason | 'private';
+
+export interface CollectorDebug {
+  visit: VisitRecord | null;
+  items: ItemRecord[];
+  excluded: boolean;
+  reason: ExcludedReason | null;
+  surface: string | null;
+  layout: LayoutId | null;
+  adapter: string | null;
+  page_type: PageType | null;
+  rejected_definitions: Array<{ id: string; errors: string[] }>;
+}
+
+export interface Collector {
+  start(): void;
+  setHints(hints: Partial<CollectorHints>): void;
+  updateSettings(settings: Partial<DeviceSettings>): void;
+  updateDefinitions(definitions: readonly unknown[]): void;
+  flush(reason?: string): void;
+  stop(): void;
+  debug(): CollectorDebug;
+  /** The tracked feed item containing `el` (e.g. a clicked link), for opener-item inheritance. */
+  itemFor(el: Element): { platform: string; platform_item_id: string; arrival: Arrival } | null;
+}
+
+/** Heartbeat interval while engaged (collector-api.md). */
+export const HEARTBEAT_MS = 15_000;
+/** Route poll fallback (also drives heartbeat timing). */
+export const TICK_MS = 1_000;
+/** A click within this long before a route change counts as the cause of the navigation. */
+const CLICK_NAV_MS = 2_000;
+/** Mutation batches are processed this long after the last one. */
+const MUTATION_DEBOUNCE_MS = 150;
+/** IntersectionObserver thresholds: fine near 0 so the "50% of viewport" rule works for very tall items. */
+export const IO_THRESHOLDS = [0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.125, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1];
+
+const MARKER_ATTRS = ['data-ind-hidden', 'data-ind-action', 'data-ind-redirected-from', 'data-ind-feed-mode', 'data-ind-kind', 'aria-selected', 'aria-expanded', 'aria-modal'];
+const ACTIONS: readonly ItemAction[] = ['open', 'like', 'save', 'skip', 'reply'];
+
+type ArrivalSource = 'marker' | 'surface' | 'opener' | 'nav' | 'inherit' | 'none';
+
+interface ItemState {
+  recordId: string;
+  kind: string;
+  author?: string;
+  text?: string;
+  media_type?: string;
+  action: ItemAction;
+  /** Value of the item's data-ind-action when last read (a change = a new action). */
+  markerAction?: string;
+  /** Clicked (acted on) before the tracker called it seen. */
+  forcedSeenAt?: number;
+  blockedAt?: number;
+  blockedKind?: string;
+  lastSent?: string;
+}
+
+interface Visit {
+  id: string;
+  key: string;
+  url: string;
+  domain: string;
+  startedAt: number;
+  adapter: Adapter | null;
+  surface: SurfaceMatch | null;
+  layout: LayoutId | null;
+  pageType: PageType;
+  arrival: Arrival;
+  arrivalSource: ArrivalSource;
+  cause: 'load' | 'route' | 'resume';
+  clock: EngagedClock;
+  tracker: ItemTracker;
+  items: Map<string, ItemState>;
+  elId: Map<Element, string>;
+  title: string;
+  excerpt: string;
+  wordCount: number;
+  publishedAt?: string;
+  maxScroll: number;
+  blockerActive: boolean;
+  feedMode: FeedMode;
+  emitted: boolean;
+  lastHeartbeatAt?: number;
+  lastActiveAt: number;
+  lastEngagedMs: number;
+  lastScrollSent: number;
+  ended?: number;
+}
+
+function stripUndefined<T extends object>(o: T): T {
+  for (const k of Object.keys(o) as Array<keyof T>) if (o[k] === undefined) delete o[k];
+  return o;
+}
+
+function timeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+export function createCollector(opts: CollectorOptions): Collector {
+  const win: Window = opts.window ?? (globalThis as unknown as Window);
+  const doc = win.document;
+  const now = opts.now ?? (() => Date.now());
+  let settings: ResolvedSettings = resolveSettings(opts.settings);
+  let hints: CollectorHints = { ...opts.hints };
+  const hooks: HooksMap = opts.hooks ?? {};
+  let adapters: Adapter[] = [];
+  let rejected: Array<{ id: string; errors: string[] }> = [];
+
+  let started = false;
+  let visit: Visit | null = null;
+  let excludedReason: ExcludedReason | null = null;
+  let currentKey = '';
+  let docFocused = typeof doc.hasFocus === 'function' ? doc.hasFocus() : true;
+  let lastHref = '';
+  let lastBeatAt = 0;
+  let lastClick: { at: number; itemId?: string; arrival?: Arrival; action: ItemAction | null; link: boolean } | null = null;
+  let firstLoad = true;
+  let io: IntersectionObserver | null = null;
+  let mo: MutationObserver | null = null;
+  let ticker: ReturnType<typeof setInterval> | null = null;
+  let mutationTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastScrollMeasure = 0;
+  let lastPointerMove = 0;
+  const cleanups: Array<() => void> = [];
+
+  setDefinitions(opts.definitions ?? []);
+
+  // ── helpers ──
+
+  function setDefinitions(defs: readonly unknown[]): void {
+    adapters = [];
+    rejected = [];
+    for (const d of defs) {
+      const r = validateDefinition(d);
+      if (r.ok) adapters.push(new Adapter(r.def, hooks[r.def.id] ?? {}));
+      else rejected.push({ id: String((d as { id?: unknown })?.id ?? '?'), errors: r.errors });
+    }
+  }
+
+  function base(): RecordBase {
+    return {
+      schema_version: SCHEMA_VERSION,
+      collector_version: COLLECTOR_VERSION,
+      device_id: opts.deviceId,
+      tz: timeZone(),
+      utc_offset_min: -new Date(now()).getTimezoneOffset(),
+    };
+  }
+
+  function emit(r: CaptureRecord): void {
+    try {
+      opts.sink(r);
+    } catch {
+      /* the host's problem; never break the page */
+    }
+  }
+
+  function env(): PageEnv {
+    return { doc, path: win.location.pathname, width: win.innerWidth || doc.documentElement.clientWidth || 0 };
+  }
+
+  const visible = (): boolean => doc.visibilityState !== 'hidden';
+  const focused = (): boolean => docFocused && hints.windowFocused !== false;
+
+  function overlayOpen(v: Visit): boolean {
+    return !!v.adapter?.overlayOpen(doc);
+  }
+
+  function updatePause(t: number): void {
+    if (!visit) return;
+    visit.tracker.setPaused(!visible() || !focused() || overlayOpen(visit), t);
+  }
+
+  function markers(): { redirected: boolean; paged: boolean; hidden: boolean } {
+    const html = doc.documentElement;
+    return {
+      redirected: html.hasAttribute('data-ind-redirected-from'),
+      paged: html.getAttribute('data-ind-feed-mode') === 'paged',
+      hidden: !!doc.querySelector('[data-ind-hidden]'),
+    };
+  }
+
+  function readMarkers(v: Visit): void {
+    const m = markers();
+    if (m.hidden || m.redirected || m.paged) v.blockerActive = true;
+    if (m.paged) v.feedMode = 'paged';
+    if (m.redirected && v.arrival !== 'redirect_blocked') {
+      v.arrival = 'redirect_blocked';
+      v.arrivalSource = 'marker';
+    }
+  }
+
+  // ── page identity ──
+
+  interface PageState {
+    key: string;
+    excluded: ExcludedReason | null;
+    adapter: Adapter | null;
+    surface: SurfaceMatch | null;
+    url: string;
+  }
+
+  function pageState(): PageState {
+    const href = win.location.href;
+    const ex = exclusionReason(href, settings.exclusions);
+    if (ex) return { key: `excluded:${ex}:${href}`, excluded: ex, adapter: null, surface: null, url: '' };
+    let host = '';
+    try {
+      host = new URL(href).hostname;
+    } catch {
+      /* exclusionReason already caught invalid URLs */
+    }
+    const adapter = adapterFor(adapters, host);
+    const e = env();
+    if (adapter?.isPrivate(e)) return { key: `private:${adapter.id}:${e.path}`, excluded: 'private', adapter, surface: null, url: '' };
+    const url = normalizeUrl(href, adapter?.keepParams(e.path) ?? []);
+    const surface = adapter?.surface(e) ?? null;
+    return { key: `${url}|${adapter ? `${adapter.id}@${adapter.def.version}` : ''}|${surface?.id ?? ''}`, excluded: null, adapter, surface, url };
+  }
+
+  function arrivalFor(ps: PageState, cause: Visit['cause'], t: number, prev: Visit | null): { arrival: Arrival; source: ArrivalSource } {
+    if (markers().redirected) return { arrival: 'redirect_blocked', source: 'marker' };
+    if (ps.surface) return { arrival: ps.surface.arrival, source: 'surface' };
+    if (cause === 'resume' && prev) return { arrival: prev.arrival, source: 'inherit' };
+    if (cause === 'load') {
+      const o = hints.openerItem;
+      if (o && o.arrival && o.arrival !== 'unknown') return { arrival: o.arrival, source: 'opener' };
+      const tr = hints.transition;
+      if (tr === 'typed' || tr === 'bookmark' || tr === 'generated' || tr === 'link') return { arrival: 'chosen', source: 'nav' };
+      return { arrival: 'unknown', source: 'none' };
+    }
+    if (lastClick && lastClick.link && t - lastClick.at <= CLICK_NAV_MS) {
+      if (lastClick.arrival && lastClick.arrival !== 'unknown') return { arrival: lastClick.arrival, source: 'opener' };
+      return { arrival: 'chosen', source: 'nav' };
+    }
+    return { arrival: 'unknown', source: 'none' };
+  }
+
+  // ── visit lifecycle ──
+
+  function refreshPageInfo(v: Visit): void {
+    if (v.adapter) {
+      v.title = doc.title;
+      const e = env();
+      v.layout = v.adapter.layout(e.width);
+      const pt = v.adapter.pageType(e);
+      setPageType(v, pt);
+      return;
+    }
+    let url: URL;
+    try {
+      url = new URL(win.location.href);
+    } catch {
+      return;
+    }
+    const info = analyzePage(doc, url, settings.caps.excerpt);
+    v.title = info.title;
+    v.excerpt = info.excerpt;
+    v.wordCount = info.wordCount;
+    v.publishedAt = info.publishedAt;
+    setPageType(v, info.pageType);
+  }
+
+  function setPageType(v: Visit, pt: PageType): void {
+    if (pt === v.pageType) return;
+    v.pageType = pt;
+    v.clock.setIdleCutoff(pt === 'article' ? settings.thresholds.idle_article_ms : settings.thresholds.idle_ms, now());
+  }
+
+  function measureScroll(v: Visit): void {
+    const target = !v.adapter && v.pageType === 'article' ? mainContent(doc) : null;
+    v.maxScroll = Math.max(v.maxScroll, scrollPct(win, doc, target));
+  }
+
+  function openVisit(ps: PageState, cause: Visit['cause'], t: number, prev: Visit | null = null): void {
+    const a = arrivalFor(ps, cause, t, prev);
+    const v: Visit = {
+      id: ulid(t),
+      key: ps.key,
+      url: ps.url,
+      domain: domainOf(ps.url),
+      startedAt: t,
+      adapter: ps.adapter,
+      surface: ps.surface,
+      layout: ps.adapter ? ps.adapter.layout(env().width) : null,
+      pageType: 'other',
+      arrival: a.arrival,
+      arrivalSource: a.source,
+      cause,
+      clock: new EngagedClock(t, { idleCutoffMs: settings.thresholds.idle_ms }),
+      tracker: new ItemTracker(settings.item),
+      items: new Map(),
+      elId: new Map(),
+      title: '',
+      excerpt: '',
+      wordCount: 0,
+      maxScroll: 0,
+      blockerActive: false,
+      feedMode: 'normal',
+      emitted: false,
+      lastActiveAt: t,
+      lastEngagedMs: 0,
+      lastScrollSent: 0,
+    };
+    visit = v;
+    v.clock.setVisible(visible(), t);
+    v.clock.setFocused(focused(), t);
+    // Opening a page or route is itself user activity.
+    if (visible() && focused()) v.clock.input(t);
+    refreshPageInfo(v);
+    readMarkers(v);
+    measureScroll(v);
+    updatePause(t);
+    scanItems(t);
+    lastBeatAt = t;
+  }
+
+  /** Close the visit: final heartbeat with ended_at, unless it was a sub-second bounce nobody saw. */
+  function endVisit(t: number, endAt = t): void {
+    const v = visit;
+    if (!v) return;
+    for (const el of v.elId.keys()) io?.unobserve(el);
+    // Settle the clock and items at `t`, then stop the clock so the open span closes.
+    v.tracker.setPaused(true, t);
+    v.clock.setVisible(false, t);
+    v.ended = endAt;
+    const engaged = v.clock.engagedMs(t);
+    const anyItem = v.tracker.snapshot(t).some((i) => i.phase === 'seen' || i.phase === 'blocked') || [...v.items.values()].some((s) => s.forcedSeenAt !== undefined);
+    const bounce = !v.emitted && endAt - v.startedAt < 1000 && engaged === 0 && !anyItem;
+    if (!bounce) heartbeat(t, true);
+    visit = null;
+  }
+
+  function visitRecord(v: Visit, t: number): VisitRecord {
+    const end = v.ended ?? t;
+    const engaged = v.clock.engagedMs(t);
+    const policy: TextPolicy = textPolicyFor(settings, v.domain, { adapter: !!v.adapter, article: v.pageType === 'article' });
+    const text = applyPagePolicy(policy, v.title, v.adapter ? '' : v.excerpt, settings.caps);
+    return stripUndefined({
+      type: 'visit' as const,
+      id: v.id,
+      ...base(),
+      source: opts.source,
+      url: v.url,
+      domain: v.domain,
+      title: text.title,
+      excerpt: text.excerpt,
+      word_count: v.wordCount,
+      published_at: v.publishedAt,
+      page_type: v.pageType,
+      arrival: v.arrival,
+      surface: v.surface?.id,
+      started_at: v.startedAt,
+      last_heartbeat_at: Math.min(t, end),
+      ended_at: v.ended,
+      open_ms: Math.max(0, end - v.startedAt),
+      engaged_ms: Math.round(engaged),
+      max_scroll_pct: Math.round(v.maxScroll),
+      read_state: readState({ pageType: v.pageType, wordCount: v.wordCount, engagedMs: engaged, maxScrollPct: v.maxScroll }, settings.read),
+      blocker_active: v.blockerActive,
+      feed_mode: v.feedMode,
+      text_truncated: text.truncated || undefined,
+    });
+  }
+
+  function itemArrival(v: Visit, kind: string): Arrival {
+    if (SERVED_KINDS.has(kind)) return 'served';
+    if (v.surface) return v.surface.arrival;
+    return v.arrival === 'chosen' || v.arrival === 'served' ? v.arrival : 'unknown';
+  }
+
+  function itemRecord(v: Visit, snap: TrackedItem, st: ItemState): ItemRecord | null {
+    const blocked = snap.phase === 'blocked';
+    const seen = snap.phase === 'seen' || (!blocked && st.forcedSeenAt !== undefined);
+    if (!blocked && !seen) return null;
+    const kind = blocked ? st.blockedKind || st.kind : st.kind;
+    const policy = textPolicyFor(settings, v.domain, { adapter: true, article: false });
+    const text = blocked ? { truncated: false } : applyItemPolicy(policy, st.text, settings.caps);
+    const firstSeen = blocked ? st.blockedAt ?? v.startedAt : Math.min(snap.firstSeenAt ?? Infinity, st.forcedSeenAt ?? Infinity);
+    return stripUndefined({
+      type: 'item' as const,
+      id: st.recordId,
+      ...base(),
+      visit_id: v.id,
+      platform: v.adapter?.id ?? '',
+      platform_item_id: snap.id,
+      kind,
+      surface: v.surface?.id,
+      author: st.author,
+      text: text.text,
+      media_type: blocked ? undefined : st.media_type,
+      first_seen_at: firstSeen,
+      dwell_ms: blocked ? 0 : Math.round(snap.dwellMs),
+      max_visible_pct: blocked ? 0 : snap.maxVisiblePct,
+      action: st.action,
+      arrival: itemArrival(v, kind),
+      blocked_by: blocked ? snap.blockedBy : undefined,
+      text_truncated: text.truncated || undefined,
+    });
+  }
+
+  function itemKey(r: ItemRecord): string {
+    return [r.kind, r.author, r.text, r.media_type, r.dwell_ms, r.max_visible_pct, r.action, r.blocked_by, r.arrival].join('\u0001');
+  }
+
+  function emitItems(v: Visit, t: number, only?: string): void {
+    for (const snap of v.tracker.snapshot(t)) {
+      if (only !== undefined && snap.id !== only) continue;
+      const st = v.items.get(snap.id);
+      if (!st) continue;
+      const r = itemRecord(v, snap, st);
+      if (!r) continue;
+      const k = itemKey(r);
+      if (k === st.lastSent) continue;
+      st.lastSent = k;
+      emit(r);
+    }
+  }
+
+  function emitSpans(v: Visit, t: number): void {
+    for (const s of v.clock.drainClosedSpans(t)) {
+      const r: FocusSpanRecord = { type: 'focus_span', id: ulid(s.start), ...base(), visit_id: v.id, started_at: s.start, ended_at: s.end, kind: 'focused' };
+      emit(r);
+    }
+  }
+
+  /** Emit the visit, changed items and closed focus spans. */
+  function heartbeat(t: number, force: boolean): void {
+    const v = visit;
+    if (!v) return;
+    lastBeatAt = t;
+    if (!v.ended) {
+      refreshPageInfo(v);
+      readMarkers(v);
+      measureScroll(v);
+      scanItems(t);
+    }
+    const engaged = v.clock.engagedMs(t);
+    const changed = engaged > v.lastEngagedMs || v.maxScroll > v.lastScrollSent || !v.emitted;
+    if (force || changed) {
+      v.lastEngagedMs = engaged;
+      v.lastScrollSent = v.maxScroll;
+      v.lastHeartbeatAt = t;
+      v.emitted = true;
+      emit(visitRecord(v, t));
+    }
+    if (v.adapter) emitItems(v, t);
+    emitSpans(v, t);
+  }
+
+  /** Re-evaluate exclusion, privacy, adapter, surface and URL; open/close visits as needed. */
+  function checkPage(t: number, cause: 'route' | 'mutation' | 'settings' | 'definitions' | 'load'): void {
+    const ps = pageState();
+    lastHref = win.location.href;
+    if (ps.key === currentKey) {
+      if (visit) {
+        readMarkers(visit);
+        updatePause(t);
+        scanItems(t);
+      }
+      return;
+    }
+    const prev = visit;
+    // The surface (e.g. X's For you / Following tab) settled before anything was sent: fix the visit in place.
+    if (prev && !prev.emitted && !ps.excluded && ps.url === prev.url && ps.adapter === prev.adapter) {
+      currentKey = ps.key;
+      prev.key = ps.key;
+      prev.surface = ps.surface;
+      if (prev.arrivalSource !== 'marker') {
+        const a = arrivalFor(ps, prev.cause, t, null);
+        prev.arrival = a.arrival;
+        prev.arrivalSource = a.source;
+      }
+      scanItems(t);
+      return;
+    }
+    if (prev && lastClick?.itemId && lastClick.action === null && t - lastClick.at <= CLICK_NAV_MS && (cause === 'route' || cause === 'mutation')) {
+      setAction(prev, lastClick.itemId, 'open', t, false);
+    }
+    endVisit(t);
+    currentKey = ps.key;
+    excludedReason = ps.excluded;
+    const visitCause = cause === 'load' && firstLoad ? 'load' : 'route';
+    firstLoad = false;
+    if (ps.excluded) return;
+    openVisit(ps, visitCause, t);
+  }
+
+  // ── items ──
+
+  function scanItems(t: number): void {
+    const v = visit;
+    if (!v?.adapter || v.ended) return;
+    const e = env();
+    const found = v.adapter.extractItems(e);
+    const current = new Set<Element>();
+    for (const m of found) {
+      current.add(m.el);
+      const prevId = v.elId.get(m.el);
+      if (prevId !== undefined && prevId !== m.id) v.tracker.hide(prevId, t);
+      let st = v.items.get(m.id);
+      if (!st) {
+        st = { recordId: ulid(t), kind: m.kind, action: 'none' };
+        v.items.set(m.id, st);
+      }
+      st.kind = m.kind || st.kind;
+      if (m.author) st.author = m.author;
+      if (m.text) st.text = m.text;
+      if (m.media_type) st.media_type = m.media_type;
+      if (prevId !== m.id) {
+        v.elId.set(m.el, m.id);
+        v.tracker.mount(m.id, { kind: st.kind, author: st.author, text: st.text, mediaType: st.media_type });
+        io?.observe(m.el);
+      }
+      // Quiet Feed: blocked iff the item or an ancestor carries data-ind-hidden.
+      const hiddenBy = m.el.closest('[data-ind-hidden]');
+      if (hiddenBy) {
+        const snap = v.tracker.get(m.id);
+        if (snap && snap.phase !== 'seen' && snap.phase !== 'blocked') {
+          v.tracker.block(m.id, hiddenBy.getAttribute('data-ind-hidden') || 'unknown', { kind: st.kind, author: st.author }, t);
+          if (v.tracker.get(m.id)?.phase === 'blocked') {
+            st.blockedAt = t;
+            st.blockedKind = hiddenBy.getAttribute('data-ind-kind') || undefined;
+          }
+        }
+      }
+      const actEl = m.el.closest('[data-ind-action]');
+      const act = actEl?.getAttribute('data-ind-action') ?? undefined;
+      if (act !== st.markerAction) {
+        st.markerAction = act;
+        if (act && (ACTIONS as readonly string[]).includes(act)) setAction(v, m.id, act as ItemAction, t, true);
+      }
+    }
+    for (const [el, id] of v.elId) {
+      if (current.has(el)) continue;
+      io?.unobserve(el);
+      v.elId.delete(el);
+      let stillMounted = false;
+      for (const other of v.elId.values()) if (other === id) stillMounted = true;
+      if (!stillMounted) v.tracker.hide(id, t);
+    }
+  }
+
+  function setAction(v: Visit, id: string, action: ItemAction, t: number, emitNow: boolean): void {
+    const st = v.items.get(id);
+    if (!st) return;
+    st.action = action;
+    const snap = v.tracker.get(id);
+    if (snap && snap.phase !== 'seen' && snap.phase !== 'blocked' && st.forcedSeenAt === undefined) st.forcedSeenAt = t;
+    if (emitNow && visit === v) emitItems(v, t, id);
+  }
+
+  function onIntersect(entries: IntersectionObserverEntry[]): void {
+    const v = visit;
+    if (!v) return;
+    const t = now();
+    const vpFallback = (win.innerWidth || 0) * (win.innerHeight || 0);
+    for (const e of entries) {
+      const id = v.elId.get(e.target);
+      if (id === undefined) continue;
+      const ir = e.intersectionRect;
+      const br = e.boundingClientRect;
+      const rb = e.rootBounds;
+      v.tracker.observe(
+        id,
+        {
+          visibleArea: e.isIntersecting ? ir.width * ir.height : 0,
+          itemArea: br.width * br.height,
+          viewportArea: rb ? rb.width * rb.height : vpFallback,
+        },
+        t,
+      );
+    }
+  }
+
+  // ── events ──
+
+  function activity(t: number): void {
+    const v = visit;
+    if (v && v.emitted && t - Math.max(v.lastActiveAt, v.lastHeartbeatAt ?? 0) > settings.thresholds.visit_close_ms) {
+      // The server closed this visit after 30 min of silence; start a fresh one for the same page.
+      const ps = pageState();
+      endVisit(t, Math.max(v.lastActiveAt, v.lastHeartbeatAt ?? v.startedAt));
+      if (!ps.excluded) openVisit(ps, 'resume', t, v);
+      return;
+    }
+    if (v) {
+      v.clock.input(t);
+      if (visible() && focused()) v.lastActiveAt = t;
+    }
+  }
+
+  function onInput(ev: Event): void {
+    const t = now();
+    if (ev.type === 'pointermove') {
+      if (t - lastPointerMove < 1000) return;
+      lastPointerMove = t;
+    }
+    activity(t);
+    if ((ev.type === 'scroll' || ev.type === 'wheel' || ev.type === 'touchmove' || ev.type === 'keydown') && visit && t - lastScrollMeasure > 250) {
+      lastScrollMeasure = t;
+      measureScroll(visit);
+    }
+  }
+
+  function onVisibility(): void {
+    const t = now();
+    if (visible()) activity(t);
+    if (!visit) return;
+    visit.clock.setVisible(visible(), t);
+    if (visible() && focused()) visit.clock.input(t);
+    updatePause(t);
+    if (!visible()) heartbeat(t, true);
+  }
+
+  function setFocus(f: boolean): void {
+    const t = now();
+    docFocused = f;
+    if (focused()) activity(t);
+    if (!visit) return;
+    visit.clock.setFocused(focused(), t);
+    if (focused() && visible()) visit.clock.input(t);
+    updatePause(t);
+  }
+
+  function itemElementFor(target: Element): [Element, string] | null {
+    const v = visit;
+    if (!v) return null;
+    for (let n: Element | null = target; n; n = n.parentElement) {
+      const id = v.elId.get(n);
+      if (id !== undefined) return [n, id];
+    }
+    return null;
+  }
+
+  function onClick(ev: Event): void {
+    const t = now();
+    let target = ev.target as Node | null;
+    if (target && target.nodeType !== 1) target = target.parentNode;
+    if (!target || target.nodeType !== 1) return;
+    const el = target as Element;
+    const link = !!el.closest('a[href]');
+    activity(t);
+    const v = visit;
+    const hit = v ? itemElementFor(el) : null;
+    if (!v || !hit) {
+      lastClick = { at: t, action: null, link };
+      return;
+    }
+    const [itemEl, id] = hit;
+    const action = v.adapter?.actionFor(el, itemEl) ?? null;
+    const st = v.items.get(id);
+    lastClick = { at: t, itemId: id, arrival: st ? itemArrival(v, st.kind) : undefined, action, link };
+    if (action) setAction(v, id, action, t, true);
+  }
+
+  function onRoute(): void {
+    if (!started) return;
+    if (win.location.href === lastHref) return;
+    checkPage(now(), 'route');
+  }
+
+  function onMutations(): void {
+    if (mutationTimer !== null) return;
+    mutationTimer = setTimeout(() => {
+      mutationTimer = null;
+      if (started) checkPage(now(), 'mutation');
+    }, MUTATION_DEBOUNCE_MS);
+  }
+
+  function onPageHide(): void {
+    const t = now();
+    endVisit(t);
+    currentKey = '';
+  }
+
+  function onPageShow(ev: Event): void {
+    if ((ev as PageTransitionEvent).persisted && !visit) {
+      firstLoad = false;
+      checkPage(now(), 'route');
+    }
+  }
+
+  function tick(): void {
+    if (!started) return;
+    const t = now();
+    if (win.location.href !== lastHref) checkPage(t, 'route');
+    if (t - lastBeatAt >= HEARTBEAT_MS) heartbeat(t, false);
+  }
+
+  function listen(target: EventTarget | undefined | null, type: string, fn: (e: Event) => void, options: AddEventListenerOptions = { capture: true, passive: true }): void {
+    if (!target) return;
+    target.addEventListener(type, fn, options);
+    cleanups.push(() => target.removeEventListener(type, fn, options));
+  }
+
+  function patchHistory(): void {
+    const h = win.history as History & Record<string, unknown>;
+    for (const name of ['pushState', 'replaceState'] as const) {
+      const orig = h[name] as (...a: unknown[]) => unknown;
+      if (typeof orig !== 'function') continue;
+      const wrapped = function (this: History, ...args: unknown[]) {
+        const r = orig.apply(this, args);
+        try {
+          onRoute();
+        } catch {
+          /* never break the page's navigation */
+        }
+        return r;
+      };
+      h[name] = wrapped;
+      cleanups.push(() => {
+        if (h[name] === wrapped) h[name] = orig;
+      });
+    }
+  }
+
+  // ── public API ──
+
+  return {
+    start() {
+      if (started) return;
+      started = true;
+      const t = now();
+      for (const type of ['scroll', 'wheel', 'keydown', 'pointerdown', 'pointermove', 'touchstart', 'touchmove', 'mousedown']) listen(doc, type, onInput);
+      listen(doc, 'visibilitychange', onVisibility, { capture: false, passive: true });
+      listen(win, 'focus', () => setFocus(true));
+      listen(win, 'blur', (e) => {
+        if (e.target === win || e.target === doc) setFocus(false);
+      });
+      listen(doc, 'click', onClick);
+      listen(doc, 'auxclick', onClick);
+      listen(win, 'popstate', onRoute, { capture: false, passive: true });
+      listen(win, 'hashchange', onRoute, { capture: false, passive: true });
+      listen(win, 'pagehide', onPageHide, { capture: false, passive: true });
+      listen(win, 'pageshow', onPageShow, { capture: false, passive: true });
+      listen((win as unknown as { navigation?: EventTarget }).navigation, 'currententrychange', onRoute, { capture: false, passive: true });
+      patchHistory();
+      const IO = (win as unknown as { IntersectionObserver?: typeof IntersectionObserver }).IntersectionObserver;
+      if (IO) io = new IO(onIntersect, { threshold: IO_THRESHOLDS });
+      const MO = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+      if (MO) {
+        mo = new MO(onMutations);
+        mo.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: MARKER_ATTRS, characterData: false });
+      }
+      ticker = setInterval(tick, TICK_MS);
+      checkPage(t, 'load');
+    },
+
+    setHints(h) {
+      const t = now();
+      const wasFocused = focused();
+      hints = { ...hints, ...h };
+      if (visit) {
+        if (focused() !== wasFocused) {
+          if (focused()) activity(t);
+          visit.clock.setFocused(focused(), t);
+          if (focused() && visible()) visit.clock.input(t);
+          updatePause(t);
+        }
+        // A late transition / opener hint can still improve a weak arrival on the first page load.
+        if (visit.cause === 'load' && (visit.arrivalSource === 'none' || visit.arrivalSource === 'nav') && ('openerItem' in h || 'transition' in h)) {
+          const a = arrivalFor(pageState(), 'load', t, null);
+          if (a.source === 'opener' || a.source === 'nav') {
+            visit.arrival = a.arrival;
+            visit.arrivalSource = a.source;
+          }
+        }
+      }
+    },
+
+    updateSettings(s) {
+      settings = resolveSettings(s);
+      if (!started) return;
+      const t = now();
+      if (visit) visit.clock.setIdleCutoff(visit.pageType === 'article' ? settings.thresholds.idle_article_ms : settings.thresholds.idle_ms, t);
+      checkPage(t, 'settings');
+    },
+
+    updateDefinitions(defs) {
+      setDefinitions(defs);
+      if (started) checkPage(now(), 'definitions');
+    },
+
+    flush() {
+      if (!started) return;
+      const t = now();
+      if (win.location.href !== lastHref) checkPage(t, 'route');
+      heartbeat(t, true);
+    },
+
+    stop() {
+      if (!started) return;
+      endVisit(now());
+      started = false;
+      for (const c of cleanups.splice(0)) c();
+      io?.disconnect();
+      mo?.disconnect();
+      io = null;
+      mo = null;
+      if (ticker !== null) clearInterval(ticker);
+      if (mutationTimer !== null) clearTimeout(mutationTimer);
+      ticker = null;
+      mutationTimer = null;
+      currentKey = '';
+    },
+
+    itemFor(el) {
+      const v = visit;
+      if (!v?.adapter || !el) return null;
+      const hit = itemElementFor(el);
+      if (!hit) return null;
+      const st = v.items.get(hit[1]);
+      return { platform: v.adapter.id, platform_item_id: hit[1], arrival: itemArrival(v, st?.kind ?? 'other') };
+    },
+
+    debug() {
+      const t = now();
+      const v = visit;
+      const items: ItemRecord[] = [];
+      if (v?.adapter) {
+        for (const snap of v.tracker.snapshot(t)) {
+          const st = v.items.get(snap.id);
+          const r = st ? itemRecord(v, snap, st) : null;
+          if (r) items.push(r);
+        }
+      }
+      return {
+        visit: v ? visitRecord(v, t) : null,
+        items,
+        excluded: excludedReason !== null,
+        reason: excludedReason,
+        surface: v?.surface?.id ?? null,
+        layout: v?.layout ?? null,
+        adapter: v?.adapter?.id ?? null,
+        page_type: v?.pageType ?? null,
+        rejected_definitions: rejected,
+      };
+    },
+  };
+}

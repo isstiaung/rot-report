@@ -1,9 +1,14 @@
 {
   "name": "info-diet",
   "private": true,
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "test": "npm test --workspaces --if-present",
-    "check": "npm run check --workspaces --if-present"
+    "check": "npm run check --workspaces --if-present",
+    "keys:create": "node scripts/definitions/keys-create.mjs",
+    "definitions:build": "node scripts/definitions/build-manifest.mjs",
+    "definitions:publish": "node scripts/definitions/publish.mjs"
   }
 }

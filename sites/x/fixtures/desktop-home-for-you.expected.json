@@ -1,0 +1,67 @@
+{
+  "layout": "desktop",
+  "surface": "x:for_you",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "1868000000000000101",
+      "kind": "post",
+      "author": "someuser1",
+      "text_prefix": "xxxxxxx xxx xxxx",
+      "media_type": "image"
+    },
+    {
+      "platform_item_id": "1868000000000000102",
+      "kind": "repost",
+      "author": "otheruser2",
+      "text_prefix": "x xxxxxx xxxxx x",
+      "media_type": "text"
+    },
+    {
+      "platform_item_id": "1868000000000000103",
+      "kind": "ad",
+      "author": "brandco",
+      "text_prefix": "xxx xxx xxx xxxx",
+      "media_type": "image"
+    },
+    {
+      "platform_item_id": "celeb_acct",
+      "kind": "suggested_account",
+      "author": "celeb_acct"
+    },
+    {
+      "platform_item_id": "news_acct",
+      "kind": "suggested_account",
+      "author": "news_acct"
+    },
+    {
+      "platform_item_id": "1868000000000000104",
+      "kind": "post",
+      "author": "videomaker",
+      "text_prefix": "xxxxx xxxx",
+      "media_type": "video"
+    },
+    {
+      "platform_item_id": "1868000000000000105",
+      "kind": "quote",
+      "author": "quoter",
+      "text_prefix": "xxxx xx xx xxxx",
+      "media_type": "text"
+    },
+    {
+      "platform_item_id": "1868000000000000106",
+      "kind": "suggested_post",
+      "author": "stranger9",
+      "text_prefix": "xxx xxxx xxxxxxx",
+      "media_type": "text"
+    },
+    {
+      "platform_item_id": "1868000000000000107",
+      "kind": "post",
+      "author": "linkposter",
+      "text_prefix": "xxxx xxxx",
+      "media_type": "link"
+    }
+  ]
+}

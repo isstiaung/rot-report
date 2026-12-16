@@ -1,0 +1,22 @@
+{
+  "layout": "mobile",
+  "surface": "x:for_you",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "1868000000000000101",
+      "kind": "post",
+      "author": "someuser1",
+      "text_prefix": "xxxxxxx xxx xxxx",
+      "media_type": "image"
+    },
+    {
+      "platform_item_id": "1868000000000000103",
+      "kind": "ad",
+      "author": "brandco",
+      "text_prefix": "xxx xxx xxx xxxx",
+      "media_type": "image"
+    }
+  ]
+}

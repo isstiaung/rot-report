@@ -1,0 +1,15 @@
+{
+  "layout": "desktop",
+  "surface": "x:notifications",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "1868000000000000701",
+      "kind": "post",
+      "author": "mentioner",
+      "text_prefix": "@xxxxxx0 xxxx xx",
+      "media_type": "text"
+    }
+  ]
+}

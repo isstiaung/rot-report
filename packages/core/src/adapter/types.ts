@@ -1,0 +1,63 @@
+/** `site.json` shape (spec/site-definition.md, spec/site-definition.schema.json). */
+
+export type LayoutId = 'mobile' | 'desktop';
+export type DefPageType = 'article' | 'feed' | 'reference' | 'video' | 'search' | 'other';
+export type Kind =
+  | 'post' | 'reply' | 'quote' | 'repost' | 'suggested_post' | 'suggested_account' | 'ad'
+  | 'reel' | 'story' | 'video' | 'link' | 'job' | 'comment' | 'other';
+export type DefAction = 'open' | 'like' | 'save' | 'skip' | 'reply';
+
+export const KINDS: readonly Kind[] = [
+  'post', 'reply', 'quote', 'repost', 'suggested_post', 'suggested_account', 'ad',
+  'reel', 'story', 'video', 'link', 'job', 'comment', 'other',
+];
+
+/** kinds.md: these are always `served`, whatever the surface. */
+export const SERVED_KINDS: ReadonlySet<string> = new Set(['repost', 'suggested_post', 'suggested_account', 'ad']);
+
+export interface Condition {
+  path?: string;
+  selector_exists?: string;
+  selector_absent?: string;
+  text_matches?: { selector?: string; regex: string };
+  attr_matches?: { selector?: string; attr: string; regex: string };
+  any?: Condition[];
+  all?: Condition[];
+  not?: Condition;
+  layout?: LayoutId;
+}
+
+export interface Extractor {
+  from?: 'item' | 'next_sibling' | 'previous_sibling' | 'parent' | 'document';
+  selector?: string;
+  closest?: string;
+  attr?: string;
+  text?: true;
+  regex?: string;
+}
+
+export type ConstantList = Array<{ if: Condition; value: string }>;
+export type FieldValue = Extractor | ConstantList;
+
+export interface SiteDefinition {
+  $schema?: string;
+  id: string;
+  name: string;
+  version: string;
+  min_core: string;
+  hosts: string[];
+  keep_params?: Array<{ path: string; params: string[] }>;
+  layouts?: Array<{ id: LayoutId; min_width?: number; max_width?: number }>;
+  page_types?: Array<{ when: Condition; type: DefPageType }>;
+  surfaces?: Array<{ id: string; arrival: 'chosen' | 'served'; when: Condition }>;
+  private_surfaces?: Condition[];
+  items: {
+    selector: string;
+    id: Extractor;
+    fields?: { author?: FieldValue; text?: FieldValue; media_type?: FieldValue };
+    kinds?: Array<{ if: Condition; kind: Kind }>;
+    default_kind?: Kind;
+    actions?: Array<{ selector: string; action: DefAction }>;
+  };
+  overlays?: string[];
+}

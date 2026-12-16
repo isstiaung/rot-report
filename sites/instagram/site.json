@@ -1,0 +1,89 @@
+{
+  "$schema": "../../spec/site-definition.schema.json",
+  "id": "instagram",
+  "name": "Instagram",
+  "version": "2026.12.17-1",
+  "min_core": "0.1.0",
+  "hosts": ["instagram.com"],
+  "keep_params": [
+    { "path": "^/$", "params": ["variant"] },
+    { "path": "^/explore/search/keyword/?$", "params": ["q"] }
+  ],
+  "layouts": [
+    { "id": "mobile", "max_width": 767 },
+    { "id": "desktop", "min_width": 768 }
+  ],
+  "page_types": [
+    { "when": { "path": "^/explore/search(?:/|$)" }, "type": "search" },
+    { "when": { "path": "^/stories/" }, "type": "video" },
+    { "when": { "path": "^/accounts/" }, "type": "other" }
+  ],
+  "surfaces": [
+    { "id": "ig:home", "arrival": "chosen", "when": { "path": "^/$" } },
+    { "id": "ig:search", "arrival": "chosen", "when": { "path": "^/explore/search(?:/|$)" } },
+    { "id": "ig:tag", "arrival": "chosen", "when": { "path": "^/explore/(?:tags|locations)/" } },
+    { "id": "ig:explore", "arrival": "served", "when": { "path": "^/explore(?:/|$)" } },
+    { "id": "ig:reels", "arrival": "served", "when": { "path": "^/reels(?:/|$)" } },
+    { "id": "ig:post", "arrival": "chosen", "when": { "path": "^/(?:[A-Za-z0-9._]{1,30}/)?(?:p|reel|tv)/[A-Za-z0-9_-]+" } },
+    { "id": "ig:stories", "arrival": "served", "when": { "path": "^/stories/" } },
+    {
+      "id": "ig:profile", "arrival": "chosen",
+      "when": { "path": "^/(?!(?:explore|reels?|direct|accounts|stories|p|tv|about|legal|developer|emails|challenge|session|web|api|graphql|nametag|lite|ar|create|privacy|terms|threads)(?:/|$))[A-Za-z0-9._]{1,30}(?:/(?:tagged|reels|saved|featured))?/?$" }
+    }
+  ],
+  "private_surfaces": [
+    { "path": "^/direct(?:/|$)" },
+    { "selector_exists": "[role='dialog'] a[href^='/direct/t/'], [aria-label='Direct messaging'], [aria-label='Messages'] a[href^='/direct/t/']" },
+    {
+      "all": [
+        { "path": "^/stories/" },
+        { "any": [
+          { "selector_exists": "svg[aria-label='Close Friends'], svg[aria-label='Close friends'], [aria-label='Close Friends'] , [aria-label='Close friends']" },
+          { "text_matches": { "selector": "section header span", "regex": "^Close [Ff]riends$" } }
+        ] }
+      ]
+    }
+  ],
+  "items": {
+    "selector": "article, main div:has(> a[href*='/p/'] img), main div:has(> a[href*='/reel/'] img)",
+    "id": {
+      "selector": "a[href*='/p/'], a[href*='/reel/'], a[href*='/tv/']",
+      "attr": "href",
+      "regex": "/(?:p|reel|tv)/([A-Za-z0-9_-]+)"
+    },
+    "fields": {
+      "author": {
+        "selector": "a[href^='/'][href$='/']:not([href*='/p/']):not([href*='/reel/']):not([href*='/tv/']):not([href^='/explore/']):not([href^='/stories/'])",
+        "attr": "href",
+        "regex": "^/([A-Za-z0-9._]{1,30})/$"
+      },
+      "text": { "selector": "h1[dir='auto'], span._aacu[dir='auto']", "text": true },
+      "media_type": [
+        { "if": { "selector_exists": "video, a[href*='/reel/']" }, "value": "video" },
+        { "if": { "selector_exists": "button[aria-label='Next'], [role='button'][aria-label='Next']" }, "value": "carousel" },
+        { "if": { "selector_exists": "img[src*='cdninstagram'], img[src*='fbcdn'], img[srcset]" }, "value": "image" }
+      ]
+    },
+    "kinds": [
+      {
+        "if": { "any": [
+          { "text_matches": { "selector": "span", "regex": "^(?:Sponsored|Publicidad|Patrocinado|Sponsorisé|Gesponsert|Sponsorizzato|Gesponsord|Sponsorlu|Sponsorowane|Bersponsor|Реклама|प्रायोजित)$" } },
+          { "selector_exists": "a[href*='/ads/about'], a[href^='https://www.facebook.com/ads/']" }
+        ] },
+        "kind": "ad"
+      },
+      { "if": { "text_matches": { "selector": "span", "regex": "^Suggested for you$" } }, "kind": "suggested_post" },
+      { "if": { "selector_exists": "a[href*='/reel/']" }, "kind": "reel" }
+    ],
+    "default_kind": "post",
+    "actions": [
+      { "selector": "[role='button']:has(svg[aria-label='Like']), button:has(svg[aria-label='Like'])", "action": "like" },
+      { "selector": "[role='button']:has(svg[aria-label='Save']), button:has(svg[aria-label='Save'])", "action": "save" },
+      { "selector": "[role='button']:has(svg[aria-label='Comment']), button:has(svg[aria-label='Comment'])", "action": "reply" },
+      { "selector": "a[href]", "action": "open" }
+    ]
+  },
+  "overlays": [
+    "div[role='dialog']:has(article, video, img[sizes])"
+  ]
+}

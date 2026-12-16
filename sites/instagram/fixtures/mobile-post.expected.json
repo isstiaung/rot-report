@@ -1,0 +1,15 @@
+{
+  "layout": "mobile",
+  "surface": "ig:post",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "DSdddddddd1",
+      "kind": "post",
+      "author": "friend_two",
+      "text_prefix": "xxxxxxxxx xx",
+      "media_type": "image"
+    }
+  ]
+}

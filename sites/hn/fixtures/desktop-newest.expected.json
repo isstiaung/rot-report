@@ -1,0 +1,188 @@
+{
+  "layout": "desktop",
+  "surface": "hn:newest",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "50925491",
+      "kind": "link",
+      "text_prefix": "The era of internet",
+      "author": "thm"
+    },
+    {
+      "platform_item_id": "50925479",
+      "kind": "link",
+      "text_prefix": "An Exodus to Decentr",
+      "author": "adriandavid"
+    },
+    {
+      "platform_item_id": "50925472",
+      "kind": "link",
+      "text_prefix": "Show HN: A portable",
+      "author": "ummonk"
+    },
+    {
+      "platform_item_id": "50925450",
+      "kind": "link",
+      "text_prefix": "Congress Passes Bill",
+      "author": "ghastmaster"
+    },
+    {
+      "platform_item_id": "50925412",
+      "kind": "link",
+      "text_prefix": "Show HN: Buy your AI",
+      "author": "rstureborg"
+    },
+    {
+      "platform_item_id": "50925396",
+      "kind": "link",
+      "text_prefix": "The first data pipel",
+      "author": "mikepk"
+    },
+    {
+      "platform_item_id": "50925382",
+      "kind": "link",
+      "text_prefix": "Sucree – A free plat",
+      "author": "I-dont-know"
+    },
+    {
+      "platform_item_id": "50925375",
+      "kind": "link",
+      "text_prefix": "New AI signs created",
+      "author": "yenniejun111"
+    },
+    {
+      "platform_item_id": "50925356",
+      "kind": "link",
+      "text_prefix": "Let users sign up an",
+      "author": "thm"
+    },
+    {
+      "platform_item_id": "50925332",
+      "kind": "link",
+      "text_prefix": "Caramel-2, a voice m",
+      "author": "luispa"
+    },
+    {
+      "platform_item_id": "50925327",
+      "kind": "link",
+      "text_prefix": "Why Is YouTube Buffe",
+      "author": "hebelehubele"
+    },
+    {
+      "platform_item_id": "50925298",
+      "kind": "link",
+      "text_prefix": "Gemini Live 1 and Ge",
+      "author": "acossta"
+    },
+    {
+      "platform_item_id": "50925247",
+      "kind": "link",
+      "text_prefix": "Show HN: Kiri, an op",
+      "author": "libracoder"
+    },
+    {
+      "platform_item_id": "50925225",
+      "kind": "link",
+      "text_prefix": "ICP is OUTPUT, not i",
+      "author": "dev1one1"
+    },
+    {
+      "platform_item_id": "50925221",
+      "kind": "link",
+      "text_prefix": "Applied mathematics,",
+      "author": "ColinWright"
+    },
+    {
+      "platform_item_id": "50925219",
+      "kind": "link",
+      "text_prefix": "Fentanyl crisis in S",
+      "author": "tosh"
+    },
+    {
+      "platform_item_id": "50925200",
+      "kind": "link",
+      "text_prefix": "Dune II 34 Years Lat",
+      "author": "Synaesthesia"
+    },
+    {
+      "platform_item_id": "50925186",
+      "kind": "link",
+      "text_prefix": "Execution in the Kin",
+      "author": "tosh"
+    },
+    {
+      "platform_item_id": "50925182",
+      "kind": "link",
+      "text_prefix": "Show HN: Jeeves, an",
+      "author": "olof_t"
+    },
+    {
+      "platform_item_id": "50925160",
+      "kind": "link",
+      "text_prefix": "The Maths Behind Fac",
+      "author": "todsacerdoti"
+    },
+    {
+      "platform_item_id": "50925154",
+      "kind": "link",
+      "text_prefix": "Own Your Phone Initi",
+      "author": "todsacerdoti"
+    },
+    {
+      "platform_item_id": "50925152",
+      "kind": "link",
+      "text_prefix": "AI-integrated digita",
+      "author": "sharpshadow"
+    },
+    {
+      "platform_item_id": "50925133",
+      "kind": "link",
+      "text_prefix": "Listen to Britain's",
+      "author": "thunderbong"
+    },
+    {
+      "platform_item_id": "50925120",
+      "kind": "link",
+      "text_prefix": "$200M worth of Nvidi",
+      "author": "shinryudbz"
+    },
+    {
+      "platform_item_id": "50925118",
+      "kind": "link",
+      "text_prefix": "Xorg-Server 26.1.0",
+      "author": "marmight"
+    },
+    {
+      "platform_item_id": "50925113",
+      "kind": "link",
+      "text_prefix": "Where AI Shines",
+      "author": "bensmallwood"
+    },
+    {
+      "platform_item_id": "50925095",
+      "kind": "link",
+      "text_prefix": "Helpful Agents Go Ha",
+      "author": "the_decider"
+    },
+    {
+      "platform_item_id": "50925086",
+      "kind": "link",
+      "text_prefix": "Microsoft extends Cl",
+      "author": "tech234a"
+    },
+    {
+      "platform_item_id": "50925080",
+      "kind": "link",
+      "text_prefix": "Openpilot 1.0: Relea",
+      "author": "gmays"
+    },
+    {
+      "platform_item_id": "50925067",
+      "kind": "link",
+      "text_prefix": "Your Authenticator C",
+      "author": "dzentota"
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "$schema": "../../spec/site-definition.schema.json",
+  "id": "x",
+  "name": "X",
+  "version": "2026.12.17-1",
+  "min_core": "0.1.0",
+  "hosts": ["x.com", "twitter.com"],
+  "keep_params": [
+    { "path": "^/search$", "params": ["q", "f"] }
+  ],
+  "layouts": [
+    { "id": "mobile", "max_width": 699 },
+    { "id": "desktop", "min_width": 700 }
+  ],
+  "page_types": [
+    { "when": { "path": "^/search$" }, "type": "search" },
+    { "when": { "path": "^/i/(?:broadcasts|spaces)/" }, "type": "video" },
+    { "when": { "path": "^/(?:settings|compose|i/flow|i/premium|i/verified|i/grok)(?:/|$)" }, "type": "other" }
+  ],
+  "surfaces": [
+    {
+      "id": "x:following", "arrival": "chosen",
+      "when": { "all": [
+        { "path": "^/home/?$" },
+        { "any": [
+          { "text_matches": { "selector": "[role='tablist'] [role='tab'][aria-selected='true']", "regex": "^Following$" } },
+          { "selector_exists": "[role='tablist'] > [role='presentation']:nth-child(2) [role='tab'][aria-selected='true']" }
+        ] }
+      ] }
+    },
+    {
+      "id": "x:list", "arrival": "chosen",
+      "when": { "all": [
+        { "path": "^/home/?$" },
+        { "selector_exists": "[role='tablist'] > [role='presentation']:nth-child(n+3) [role='tab'][aria-selected='true']" }
+      ] }
+    },
+    { "id": "x:for_you", "arrival": "served", "when": { "path": "^/home/?$" } },
+    { "id": "x:notifications", "arrival": "served", "when": { "path": "^/notifications(?:/|$)" } },
+    { "id": "x:explore", "arrival": "served", "when": { "path": "^/(?:explore|i/trends)(?:/|$)" } },
+    { "id": "x:search", "arrival": "chosen", "when": { "path": "^/search$" } },
+    { "id": "x:thread", "arrival": "chosen", "when": { "path": "^/[A-Za-z0-9_]{1,15}/status/\\d+" } },
+    { "id": "x:bookmarks", "arrival": "chosen", "when": { "path": "^/i/bookmarks(?:/|$)" } },
+    { "id": "x:list", "arrival": "chosen", "when": { "path": "^/i/lists/\\d+" } },
+    {
+      "id": "x:profile", "arrival": "chosen",
+      "when": { "path": "^/(?!(?:home|explore|notifications|messages|search|settings|compose|i|login|logout|signup|tos|privacy|jobs|about)(?:/|$))[A-Za-z0-9_]{1,15}(?:/(?:with_replies|media|likes|highlights|articles|superfollows))?/?$" }
+    }
+  ],
+  "private_surfaces": [
+    { "path": "^/messages(?:/|$)" },
+    { "path": "^/i/chat(?:/|$)" },
+    { "selector_exists": "[data-testid='DMDrawer'] [data-testid='DmScrollerContainer'], [data-testid='DMDrawer'] [data-testid='dmComposerTextInput'], [data-testid='DMDrawer'] [data-testid='conversation'], [data-testid='DMDrawer'] [data-testid='DmActivityContainer']" }
+  ],
+  "items": {
+    "selector": "[data-testid='cellInnerDiv']:has(article[data-testid='tweet']), [data-testid='cellInnerDiv']:has([data-testid='UserCell'])",
+    "id": {
+      "selector": "a[href*='/status/'], [data-testid='UserCell'] a[href^='/']",
+      "attr": "href",
+      "regex": "^/(?:[A-Za-z0-9_]+/status/)?([A-Za-z0-9_]+)(?:[/?#]|$)"
+    },
+    "fields": {
+      "author": {
+        "selector": "[data-testid='User-Name'] a[href^='/'], [data-testid='UserCell'] a[href^='/']",
+        "attr": "href",
+        "regex": "^/([A-Za-z0-9_]{1,15})(?:[/?#]|$)"
+      },
+      "text": { "selector": "[data-testid='tweetText']", "text": true },
+      "media_type": [
+        { "if": { "selector_exists": "[data-testid='videoPlayer'], [data-testid='videoComponent'], video" }, "value": "video" },
+        { "if": { "selector_exists": "[data-testid='tweetPhoto']" }, "value": "image" },
+        { "if": { "selector_exists": "[data-testid='card.wrapper']" }, "value": "link" },
+        { "if": { "selector_exists": "[data-testid='tweetText']" }, "value": "text" }
+      ]
+    },
+    "kinds": [
+      {
+        "if": { "any": [
+          { "selector_exists": "[data-testid='placementTracking'] article[data-testid='tweet']" },
+          { "text_matches": { "selector": "article[data-testid='tweet'] span", "regex": "^(?:Ad|Promoted)$" } }
+        ] },
+        "kind": "ad"
+      },
+      {
+        "if": { "all": [
+          { "selector_exists": "[data-testid='UserCell']" },
+          { "path": "^/[A-Za-z0-9_]{1,15}/(?:followers|following|verified_followers|followers_you_follow)" }
+        ] },
+        "kind": "other"
+      },
+      { "if": { "selector_exists": "[data-testid='UserCell']" }, "kind": "suggested_account" },
+      { "if": { "text_matches": { "selector": "[data-testid='socialContext']", "regex": "(?:[Rr]eposted|[Rr]etweeted)$" } }, "kind": "repost" },
+      {
+        "if": { "all": [
+          { "selector_exists": "[data-testid='socialContext']" },
+          { "not": { "text_matches": { "selector": "[data-testid='socialContext']", "regex": "^Pinned$" } } }
+        ] },
+        "kind": "suggested_post"
+      },
+      {
+        "if": { "all": [
+          { "path": "^/[A-Za-z0-9_]{1,15}/status/\\d+" },
+          { "selector_absent": "article[data-testid='tweet'][tabindex='-1']" }
+        ] },
+        "kind": "reply"
+      },
+      { "if": { "selector_exists": "article[data-testid='tweet'] div[role='link'] [data-testid='User-Name']" }, "kind": "quote" }
+    ],
+    "default_kind": "post",
+    "actions": [
+      { "selector": "[data-testid='like']", "action": "like" },
+      { "selector": "[data-testid='bookmark']", "action": "save" },
+      { "selector": "[data-testid='reply']", "action": "reply" },
+      { "selector": "a[href]", "action": "open" }
+    ]
+  },
+  "overlays": [
+    "[role='dialog'][aria-modal='true']",
+    "[data-testid='swipe-to-dismiss']"
+  ]
+}

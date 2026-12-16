@@ -1,0 +1,36 @@
+{
+  "layout": "mobile",
+  "surface": "x:following",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "1868000000000000201",
+      "kind": "post",
+      "author": "friend_a",
+      "text_prefix": "xxxxxx xxxx xxxx",
+      "media_type": "text"
+    },
+    {
+      "platform_item_id": "1868000000000000202",
+      "kind": "post",
+      "author": "friend_b",
+      "text_prefix": "xxx xxxx xxxx xx",
+      "media_type": "link"
+    },
+    {
+      "platform_item_id": "1868000000000000203",
+      "kind": "repost",
+      "author": "someone_else",
+      "text_prefix": "xxx xxxx xxx xxx",
+      "media_type": "image"
+    },
+    {
+      "platform_item_id": "1868000000000000204",
+      "kind": "post",
+      "author": "friend_c",
+      "text_prefix": "xxxx xxxx xxx xx",
+      "media_type": "video"
+    }
+  ]
+}

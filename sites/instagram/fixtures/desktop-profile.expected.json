@@ -1,0 +1,20 @@
+{
+  "layout": "desktop",
+  "surface": "ig:profile",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "DScccccccc1",
+      "kind": "post"
+    },
+    {
+      "platform_item_id": "DScccccccc2",
+      "kind": "reel"
+    },
+    {
+      "platform_item_id": "DScccccccc3",
+      "kind": "post"
+    }
+  ]
+}

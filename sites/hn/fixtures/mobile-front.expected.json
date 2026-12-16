@@ -1,0 +1,187 @@
+{
+  "layout": "mobile",
+  "surface": "hn:front",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "50924202",
+      "kind": "link",
+      "text_prefix": "The End of Anna's Ar",
+      "author": "jarboot"
+    },
+    {
+      "platform_item_id": "50924467",
+      "kind": "link",
+      "text_prefix": "Further theorems bey",
+      "author": "throwway262515"
+    },
+    {
+      "platform_item_id": "50923985",
+      "kind": "link",
+      "text_prefix": "Redis confirms breac",
+      "author": "wondersky"
+    },
+    {
+      "platform_item_id": "50924548",
+      "kind": "link",
+      "text_prefix": "Tapping Don't Allow",
+      "author": "MrFinch"
+    },
+    {
+      "platform_item_id": "50920167",
+      "kind": "link",
+      "text_prefix": "Micron and Apple exp",
+      "author": "frizlab"
+    },
+    {
+      "platform_item_id": "50921804",
+      "kind": "link",
+      "text_prefix": "AI undermines decade",
+      "author": "eigenBasis"
+    },
+    {
+      "platform_item_id": "50920909",
+      "kind": "link",
+      "text_prefix": "Opensky – Open-sourc",
+      "author": "alfanick"
+    },
+    {
+      "platform_item_id": "50921788",
+      "kind": "link",
+      "text_prefix": "Allstate has been at",
+      "author": "deroe"
+    },
+    {
+      "platform_item_id": "50921547",
+      "kind": "link",
+      "text_prefix": "Gemini Titanium",
+      "author": "acossta"
+    },
+    {
+      "platform_item_id": "50923155",
+      "kind": "link",
+      "text_prefix": "SDR32 – A Modern RTL",
+      "author": "zdw"
+    },
+    {
+      "platform_item_id": "50922922",
+      "kind": "link",
+      "text_prefix": "LoomNano: Three tiny",
+      "author": "kfrancesco1"
+    },
+    {
+      "platform_item_id": "50919789",
+      "kind": "link",
+      "text_prefix": "Decoupling the Unix",
+      "author": "mfrw"
+    },
+    {
+      "platform_item_id": "50922351",
+      "kind": "job",
+      "text_prefix": "Statular (YC S23) Is"
+    },
+    {
+      "platform_item_id": "50897442",
+      "kind": "link",
+      "text_prefix": "Neither snow nor rai",
+      "author": "xavdid"
+    },
+    {
+      "platform_item_id": "50921426",
+      "kind": "link",
+      "text_prefix": "Google to pay $1B, l",
+      "author": "malshe"
+    },
+    {
+      "platform_item_id": "50918356",
+      "kind": "link",
+      "text_prefix": "Ubiquiti Introduces",
+      "author": "reimertz"
+    },
+    {
+      "platform_item_id": "50925298",
+      "kind": "link",
+      "text_prefix": "Gemini Live 1 and Ge",
+      "author": "acossta"
+    },
+    {
+      "platform_item_id": "50917360",
+      "kind": "link",
+      "text_prefix": "Volumetric clouds in",
+      "author": "Ericuka"
+    },
+    {
+      "platform_item_id": "50923471",
+      "kind": "link",
+      "text_prefix": "Anthropic Economic I",
+      "author": "gmays"
+    },
+    {
+      "platform_item_id": "50924605",
+      "kind": "link",
+      "text_prefix": "Missouri governor de",
+      "author": "pgrote"
+    },
+    {
+      "platform_item_id": "50890854",
+      "kind": "link",
+      "text_prefix": "The visual culture o",
+      "author": "robtherobber"
+    },
+    {
+      "platform_item_id": "50922254",
+      "kind": "link",
+      "text_prefix": "New DeepSeek Flash b",
+      "author": "danvdb"
+    },
+    {
+      "platform_item_id": "50924255",
+      "kind": "link",
+      "text_prefix": "Show HN: A relief ma",
+      "author": "andyszy"
+    },
+    {
+      "platform_item_id": "50923141",
+      "kind": "link",
+      "text_prefix": "Toronto approves one",
+      "author": "hubraumhugo"
+    },
+    {
+      "platform_item_id": "50921838",
+      "kind": "link",
+      "text_prefix": "$799-a-month water h",
+      "author": "speckx"
+    },
+    {
+      "platform_item_id": "50925154",
+      "kind": "link",
+      "text_prefix": "Own Your Phone Initi",
+      "author": "todsacerdoti"
+    },
+    {
+      "platform_item_id": "50921576",
+      "kind": "link",
+      "text_prefix": "Some final thoughts",
+      "author": "eatonphil"
+    },
+    {
+      "platform_item_id": "50890734",
+      "kind": "link",
+      "text_prefix": "Wiki-numbers: Every",
+      "author": "helsinkiandrew"
+    },
+    {
+      "platform_item_id": "50914441",
+      "kind": "link",
+      "text_prefix": "AI attack tools are",
+      "author": "notfried"
+    },
+    {
+      "platform_item_id": "50919046",
+      "kind": "link",
+      "text_prefix": "Dynamic Weird Machin",
+      "author": "notfried"
+    }
+  ]
+}

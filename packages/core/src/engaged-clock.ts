@@ -31,16 +31,19 @@ export class EngagedClock {
   setIdleCutoff(ms: number, now: number): void {
     this.advance(now);
     this.opts = { ...this.opts, idleCutoffMs: ms };
+    this.closeIfInactive(now);
   }
 
   setVisible(visible: boolean, now: number): void {
     this.advance(now);
     this.visible = visible;
+    this.closeIfInactive(now);
   }
 
   setFocused(focused: boolean, now: number): void {
     this.advance(now);
     this.focused = focused;
+    this.closeIfInactive(now);
   }
 
   /** Scroll, key, pointer, touch (including scroll momentum on touch devices). */
@@ -95,6 +98,11 @@ export class EngagedClock {
     }
     this.accountedTo = now;
     if (!this.activeAt(now)) this.closeSpan();
+  }
+
+  /** A state change that stops accrual closes the open span right away, so it can be drained and emitted. */
+  private closeIfInactive(now: number): void {
+    if (now >= this.accountedTo && !this.activeAt(now)) this.closeSpan();
   }
 
   private closeSpan(): void {

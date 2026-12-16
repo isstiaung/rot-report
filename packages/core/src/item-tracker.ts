@@ -74,8 +74,9 @@ export class ItemTracker {
   }
 
   /** Quiet Feed hid it (`data-ind-hidden`). Only marker-hidden elements count as blocked. */
-  block(id: string, filterId: string, meta: ItemMeta): void {
+  block(id: string, filterId: string, meta: ItemMeta, now?: number): void {
     const it = this.items.get(id) ?? this.mount(id, meta);
+    if (now !== undefined) this.settle(it, now); // a 1 s hold that completed before the marker counts as seen
     if (it.phase === 'seen') return; // already seen before it was hidden: keep it as seen
     it.phase = 'blocked';
     it.blockedBy = filterId;

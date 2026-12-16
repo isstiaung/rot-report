@@ -1,0 +1,60 @@
+{
+  "$schema": "../../spec/site-definition.schema.json",
+  "id": "hn",
+  "name": "Hacker News",
+  "version": "2026.12.17-1",
+  "min_core": "0.1.0",
+  "hosts": ["news.ycombinator.com"],
+  "keep_params": [
+    { "path": "^/(?:item|user|submitted|threads|favorites)$", "params": ["id", "p"] },
+    { "path": "^/(?:news|newest|ask|show|jobs|best|active|front|newcomments|shownew|asknew|classic|launches)?$", "params": ["p", "day"] },
+    { "path": "^/from$", "params": ["site", "p"] }
+  ],
+  "layouts": [
+    { "id": "mobile", "max_width": 750 },
+    { "id": "desktop", "min_width": 751 }
+  ],
+  "page_types": [
+    { "when": { "path": "^/user$" }, "type": "reference" },
+    { "when": { "path": "^/(?:submit|reply|edit|changepw|hidden|upvoted)$" }, "type": "other" }
+  ],
+  "surfaces": [
+    { "id": "hn:front", "arrival": "served", "when": { "path": "^/(?:news)?$" } },
+    { "id": "hn:newest", "arrival": "served", "when": { "path": "^/newest$" } },
+    { "id": "hn:item", "arrival": "chosen", "when": { "path": "^/item$" } },
+    { "id": "hn:ask", "arrival": "served", "when": { "path": "^/(?:ask|asknew)$" } },
+    { "id": "hn:show", "arrival": "served", "when": { "path": "^/(?:show|shownew)$" } },
+    { "id": "hn:jobs", "arrival": "served", "when": { "path": "^/jobs$" } },
+    { "id": "hn:best", "arrival": "served", "when": { "path": "^/(?:best|active|classic)$" } },
+    { "id": "hn:past", "arrival": "chosen", "when": { "path": "^/front$" } },
+    { "id": "hn:comments", "arrival": "served", "when": { "path": "^/newcomments$" } },
+    { "id": "hn:user", "arrival": "chosen", "when": { "path": "^/(?:user|submitted|threads|favorites)$" } },
+    { "id": "hn:from", "arrival": "chosen", "when": { "path": "^/from$" } }
+  ],
+  "private_surfaces": [],
+  "items": {
+    "selector": "tr.athing",
+    "id": { "attr": "id", "regex": "^(\\d+)$" },
+    "fields": {
+      "author": { "selector": ".comhead a[href^='user?id=']", "attr": "href", "regex": "id=([^&#]+)" },
+      "text": { "selector": ".titleline > a, .commtext", "text": true },
+      "media_type": [
+        { "if": { "attr_matches": { "attr": "class", "regex": "\\bcomtr\\b" } }, "value": "text" },
+        { "if": { "selector_exists": ".titleline > a[href^='item?id=']" }, "value": "text" },
+        { "if": { "selector_exists": ".titleline" }, "value": "link" }
+      ]
+    },
+    "kinds": [
+      { "if": { "attr_matches": { "attr": "class", "regex": "\\bcomtr\\b" } }, "kind": "comment" },
+      { "if": { "selector_absent": "td.votelinks" }, "kind": "job" }
+    ],
+    "default_kind": "link",
+    "actions": [
+      { "selector": "a[id^='up_']", "action": "like" },
+      { "selector": "a[href^='reply?']", "action": "reply" },
+      { "selector": "a[href^='fave?']", "action": "save" },
+      { "selector": ".titleline > a, .commtext a[href]", "action": "open" }
+    ]
+  },
+  "overlays": []
+}

@@ -1,0 +1,22 @@
+{
+  "layout": "mobile",
+  "surface": "x:search",
+  "page_type": "search",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "1868000000000000501",
+      "kind": "post",
+      "author": "searcher_hit",
+      "text_prefix": "xxxx xxxxx xx xx",
+      "media_type": "text"
+    },
+    {
+      "platform_item_id": "1868000000000000502",
+      "kind": "post",
+      "author": "hit_two",
+      "text_prefix": "xxxx xxxxx xxxx ",
+      "media_type": "video"
+    }
+  ]
+}
