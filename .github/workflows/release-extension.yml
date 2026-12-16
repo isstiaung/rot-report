@@ -1,0 +1,55 @@
+# Builds a browser extension and publishes it as a GitHub release asset.
+# Tag format: <target>-v<version>, e.g. probe-v0.1.0 (spike 2 probe). The main extension will use ext-v<version>
+# once apps/extension exists. Install on Brave: download the zip from the release, unzip, Load unpacked.
+name: Release extension
+
+on:
+  push:
+    tags: ['probe-v*', 'ext-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick target
+        id: target
+        run: |
+          case "$GITHUB_REF_NAME" in
+            probe-v*) echo "dir=spikes/2-nightly-probe" >> "$GITHUB_OUTPUT"; echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            ext-v*)   echo "dir=apps/extension"        >> "$GITHUB_OUTPUT"; echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ steps.target.outputs.dir }}/package-lock.json
+
+      - name: Build and zip
+        working-directory: ${{ steps.target.outputs.dir }}
+        run: |
+          npm ci
+          npm run zip
+          ls -la .output
+
+      - name: Check tag matches package version
+        working-directory: ${{ steps.target.outputs.dir }}
+        run: |
+          want="${GITHUB_REF_NAME#*-v}"
+          have="$(node -p "require('./package.json').version")"
+          test "$want" = "$have" || { echo "Tag version $want != package.json version $have"; exit 1; }
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=""
+          [ "${{ steps.target.outputs.prerelease }}" = "true" ] && flags="--prerelease"
+          gh release create "$GITHUB_REF_NAME" ${{ steps.target.outputs.dir }}/.output/*.zip \
+            --title "$GITHUB_REF_NAME" $flags \
+            --notes "Unzip, then load the folder as an unpacked extension (Brave desktop: brave://extensions → Developer mode → Load unpacked; Brave Nightly Android: see the README in ${{ steps.target.outputs.dir }})."
