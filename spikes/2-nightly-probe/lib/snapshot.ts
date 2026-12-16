@@ -6,8 +6,31 @@ export const FAB_ID = 'info-diet-probe-fab';
 /** Attributes whose values are human text and get scrubbed. */
 const TEXT_ATTRS = ['alt', 'aria-label', 'aria-description', 'aria-valuetext', 'title', 'placeholder'];
 
-/** Letters -> 'x', digits -> '0'. Whitespace, punctuation, emoji kept; length kept (per code point). */
+/**
+ * Platform UI labels the adapters' kind/surface rules depend on ("Ad", "Following", "X reposted"). A text node or
+ * attribute made only of these words is kept as is; social-context lines keep their verb and lose the name.
+ */
+const LABEL_WORDS = new Set([
+  'ad', 'ads', 'promoted', 'sponsored', 'paid', 'partnership', 'suggested', 'for', 'you', 'following', 'follow',
+  'who', 'to', 'reposted', 'repost', 'quote', 'pinned', 'reels', 'reel', 'explore', 'home', 'trending', 'live',
+  'show', 'more', 'replies', 'reply', 'liked', 'new', 'posts', 'post', 'stories', 'story', 'close', 'friends',
+]);
+const SOCIAL_CONTEXT = /^(.*?)(\s+(?:reposted|liked|replied|follows?|is following))$/iu;
+
+function isLabel(s: string): boolean {
+  const words = s.trim().toLowerCase().split(/\s+/u).filter(Boolean);
+  return words.length > 0 && words.length <= 4 && words.every((w) => LABEL_WORDS.has(w.replace(/[^\p{L}]/gu, '')));
+}
+
+/** Letters -> 'x', digits -> '0'. Whitespace, punctuation, emoji kept; length kept (per code point). UI labels kept. */
 export function scrubText(s: string): string {
+  if (isLabel(s)) return s;
+  const social = SOCIAL_CONTEXT.exec(s);
+  if (social) return scrubRaw(social[1] ?? '') + social[2];
+  return scrubRaw(s);
+}
+
+function scrubRaw(s: string): string {
   return s.replace(/\p{L}/gu, 'x').replace(/\p{N}/gu, '0');
 }
 

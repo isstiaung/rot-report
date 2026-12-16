@@ -1,7 +1,7 @@
 {
   "name": "info-diet-nightly-probe",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Throwaway feasibility probe for Brave Nightly on Android (PRD spikes 2 and 3)",
   "type": "module",
   "scripts": {
