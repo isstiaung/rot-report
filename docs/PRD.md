@@ -424,10 +424,10 @@ flowchart LR
 
 - **Deployment hardening:** `workers_dev = false`, `preview_urls = false`. The Worker serves only the user's custom hostname. Dashboard routes verify `Cf-Access-Jwt-Assertion` in code, so a misconfigured Access policy fails closed.
 - **Scopes (D-13, signed off: no `aggregates` scope; data flows into info-diet, nothing is shared out to other apps):**
-  - `full`
+  - `full`: OAuth grants only (interactive sign-in). There are no read-capable bearer tokens (decided 2026-12-17).
   - `ingest`: write-only, plus read access to `/definitions/*` (§7.1)
 - **Interactive clients** (claude.ai, Claude Code): OAuth. The Worker is the authorization server through **Workers OAuth Provider v1**, with grants stored in KV. The user signs in through **Cloudflare Access**: a self-hosted Access application scoped to the paths `/authorize`, `/app` and `/api`, with the Access JWT verified in the Worker (team JWKS, AUD, issuer, email allow-list). No OIDC client or callback is needed (spike 1 finding; replaces Access for SaaS). A consent screen approves the grant (interactive clients always get `full`). Refresh tokens last up to 365 days but lapse after 30 days unused. `/` redirects to `/app`, because an Access path on `/` would cover the public paths too.
-- **Machine clients:** scoped bearer tokens, stored as hashes in D1. They don't expire but can be revoked. The dashboard lists every token and grant (D1 + KV) with its scope and when it was last used. (D-14, signed off)
+- **Machine clients:** send-only `ingest` bearer tokens (devices, Quiet Feed, scripts), stored as hashes in D1. They don't expire but can be revoked. Reading always goes through OAuth sign-in, whose grants lapse after 30 days unused. The dashboard lists every token and grant (D1 + KV) and when each was last used. (D-14, signed off)
 
 ```mermaid
 sequenceDiagram
@@ -517,7 +517,7 @@ flowchart LR
 
 ## 14. Spikes (do first)
 
-1. **OAuth + Access + MCP:** Workers OAuth Provider v1 with Access in front of `/authorize`, working end to end from **both** claude.ai and Claude Code, plus machine bearer tokens alongside. Local result: `spikes/1-oauth-mcp/RESULT.md`.
+1. **OAuth + Access + MCP:** Workers OAuth Provider v1 with Access in front of `/authorize`, working end to end from **both** claude.ai and Claude Code, plus send-only ingest tokens alongside. Local result: `spikes/1-oauth-mcp/RESULT.md`.
 2. **Brave Nightly on Android:** check that `tabs`, `windows.onFocusChanged`, `webNavigation`, `idle`, `alarms`, the popup and the options page work, and that the unpacked extension and the flag survive Nightly updates. **Fallback if APIs are missing:** a content-script-only mode (engaged time and items still work; arrival becomes mostly `unknown`; Focus comes from page visibility).
 3. **Mobile layouts:** capture X, Instagram and HN fixtures from mobile web in Brave on Android.
 4. **Email:** `send_email` from the user's zone to their verified address.
@@ -569,7 +569,7 @@ The first summary with a real baseline arrives around week 5 after M4.
 | D-11 | Workers Paid + domain on Cloudflare as requirements | **Signed off:** yes |
 | D-12 | Text retention | **Signed off:** forever; no automatic pruning |
 | D-13 | `aggregates` scope | **Signed off:** dropped. Only `full` and `ingest`; no app reads from info-diet except the user's own clients |
-| D-14 | Token expiry | **Signed off:** non-expiring, revocable from the dashboard |
+| D-14 | Token expiry | **Signed off:** ingest (send-only) tokens never expire, revocable from the dashboard. No read-capable tokens exist: reading is OAuth only (2026-12-17) |
 | D-15 | How site fixes reach devices | **Signed off:** remote, signed definition updates in v1, for all hosts (§7.1) |
 | D-16 | Brave Nightly on Android: supported target or best effort | **Signed off:** best effort, with a content-script-only fallback; v1 is not blocked on Nightly gaps |
 | D-17 | Public project name | **Signed off:** Rot Report. No app, extension or GitHub project by that name found on 2026-12-17; the "rot" space is crowded with blockers (Rot Dot, RotBlock, BlockRot, MindRot) |
