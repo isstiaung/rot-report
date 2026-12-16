@@ -6,7 +6,7 @@ A site adapter is **data**: everything that changes when a site changes its layo
 ```
 sites/<id>/
   site.json        # the definition (validated by spec/site-definition.schema.json)
-  hooks.ts         # optional; exports Partial<SiteHooks> (packages/core/src/adapter/hooks.ts)
+  hooks.ts         # optional (none of the bundled sites needs one); exports Partial<SiteHooks> (packages/core/src/adapter/hooks.ts)
   fixtures/        # <layout>-<name>.html + .expected.json (spec/fixtures.md)
   site.test.ts     # runs the adapter over every fixture (shared harness)
   README.md        # coverage, known gaps, date last verified live
@@ -71,7 +71,7 @@ An object; **all** keys present must hold:
 3. Read `attr` or, with `text: true`, the trimmed `textContent` (whitespace collapsed).
 4. `regex` → first capture group if any, else the whole match; no match → empty.
 Empty `id` → the element is not an item.
-A field may instead be a **constant list** `[{ "if": Condition, "value": string }]` (first match wins).
+A field may instead be a **constant list** `[{ "if": Condition, "value": string }]` (first match wins), or **`{ "first_of": [Extractor, …] }`**: each extractor is tried in order and the first non-empty result wins (e.g. Hacker News authors: inside a comment, else in the row after a story).
 
 ## Regexes
 JavaScript syntax, no flags except that they're compiled with `u`. Must not use lookbehind (Android WebView compatibility margin).

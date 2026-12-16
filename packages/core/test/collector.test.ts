@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IO_THRESHOLDS } from '../src/collector';
+import { COLLECTOR_VERSION } from '../src/version';
 import { cell, feedHtml, setup, T0, TEST_DEF } from './helpers/page';
 
 afterEach(() => {
@@ -17,7 +18,7 @@ describe('visits', () => {
     const v = h.lastVisit()!;
     expect(v.url).toBe('https://feed.example.com/search?q=cats');
     expect(v.domain).toBe('feed.example.com');
-    expect(v).toMatchObject({ type: 'visit', schema_version: 1, collector_version: '0.1.0', device_id: '01JDEVICE000000000000000000', source: 'extension', page_type: 'search', started_at: T0, read_state: 'n/a', feed_mode: 'normal', blocker_active: false });
+    expect(v).toMatchObject({ type: 'visit', schema_version: 1, collector_version: COLLECTOR_VERSION, device_id: '01JDEVICE000000000000000000', source: 'extension', page_type: 'search', started_at: T0, read_state: 'n/a', feed_mode: 'normal', blocker_active: false });
     expect(v.id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
     expect(typeof v.tz).toBe('string');
     expect(typeof v.utc_offset_min).toBe('number');

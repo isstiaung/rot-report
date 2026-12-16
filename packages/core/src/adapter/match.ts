@@ -141,5 +141,12 @@ export function fieldValue(f: FieldValue | undefined, item: Element, ctx: MatchC
     for (const c of f) if (evalCondition(c.if, ctx)) return c.value;
     return '';
   }
+  if ('first_of' in f) {
+    for (const x of f.first_of) {
+      const v = extract(x, item);
+      if (v) return v;
+    }
+    return '';
+  }
   return extract(f, item);
 }

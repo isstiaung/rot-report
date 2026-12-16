@@ -57,7 +57,7 @@ try {
   const base = `chrome-extension://${id}`;
   const manifest = JSON.parse(fs.readFileSync(path.join(ext, 'manifest.json'), 'utf8'));
   check('manifest: permissions are the documented set', JSON.stringify([...manifest.permissions].sort()) === JSON.stringify(['alarms', 'idle', 'storage', 'tabs', 'webNavigation']), manifest.permissions);
-  check('manifest: no downloads, host <all_urls>, version 0.1.0', !manifest.permissions.includes('downloads') && manifest.host_permissions?.[0] === '<all_urls>' && manifest.version === '0.1.0');
+  check('manifest: no downloads, host <all_urls>, version matches package.json', !manifest.permissions.includes('downloads') && manifest.host_permissions?.[0] === '<all_urls>' && manifest.version === JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
 
   // 1. Popup before pairing.
   const popup0 = await ctx.newPage();

@@ -37,7 +37,11 @@ export interface Extractor {
 }
 
 export type ConstantList = Array<{ if: Condition; value: string }>;
-export type FieldValue = Extractor | ConstantList;
+/** Several extractors; the first non-empty result wins. */
+export interface FirstOf {
+  first_of: Extractor[];
+}
+export type FieldValue = Extractor | ConstantList | FirstOf;
 
 export interface SiteDefinition {
   $schema?: string;

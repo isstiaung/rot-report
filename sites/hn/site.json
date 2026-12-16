@@ -2,8 +2,8 @@
   "$schema": "../../spec/site-definition.schema.json",
   "id": "hn",
   "name": "Hacker News",
-  "version": "2026.12.17-1",
-  "min_core": "0.1.0",
+  "version": "2026.12.17-2",
+  "min_core": "0.1.1",
   "hosts": ["news.ycombinator.com"],
   "keep_params": [
     { "path": "^/(?:item|user|submitted|threads|favorites)$", "params": ["id", "p"] },
@@ -36,7 +36,10 @@
     "selector": "tr.athing",
     "id": { "attr": "id", "regex": "^(\\d+)$" },
     "fields": {
-      "author": { "selector": ".comhead a[href^='user?id=']", "attr": "href", "regex": "id=([^&#]+)" },
+      "author": { "first_of": [
+        { "selector": ".comhead a[href^='user?id=']", "attr": "href", "regex": "id=([^&#]+)" },
+        { "from": "next_sibling", "selector": ".subtext a[href^='user?id=']", "attr": "href", "regex": "id=([^&#]+)" }
+      ] },
       "text": { "selector": ".titleline > a, .commtext", "text": true },
       "media_type": [
         { "if": { "attr_matches": { "attr": "class", "regex": "\\bcomtr\\b" } }, "value": "text" },

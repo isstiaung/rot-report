@@ -127,8 +127,8 @@ class V {
   };
 
   fieldValue = (v: unknown, path: string): boolean => {
-    // oneOf: extractor | constant list. An array is never an extractor and an object never a list, so exactly
-    // one branch can match.
+    // oneOf: extractor | constant list | { first_of: extractor[] }. An array is never an extractor, and first_of is
+    // not an extractor property, so exactly one branch can match.
     if (Array.isArray(v)) {
       return this.array(v, path, (item, p) => {
         if (!this.object(item, p, ['if', 'value'], ['if', 'value'])) return false;
@@ -137,6 +137,12 @@ class V {
         if ('value' in item && !this.string(item.value, `${p}/value`)) ok = false;
         return ok;
       });
+    }
+    if (v !== null && typeof v === 'object' && 'first_of' in (v as object)) {
+      if (!this.object(v, path, ['first_of'], ['first_of'])) return false;
+      const list = (v as { first_of: unknown }).first_of;
+      if (Array.isArray(list) && list.length === 0) return this.err(`${path}/first_of`, "must NOT have fewer than 1 items");
+      return this.array(list, `${path}/first_of`, (x, p) => this.extractor(x, p));
     }
     return this.extractor(v, path);
   };
