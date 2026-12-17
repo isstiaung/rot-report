@@ -40,6 +40,7 @@ export async function makeEnv(): Promise<TestEnv> {
   const env = {
     DB: proxy.env.DB,
     OAUTH_KV: proxy.env.OAUTH_KV,
+    BACKUPS: proxy.env.BACKUPS,
     PUBLIC_ORIGIN: 'http://localhost:8787',
     ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com',
     ACCESS_AUD: 'aud',

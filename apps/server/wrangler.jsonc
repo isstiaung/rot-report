@@ -22,6 +22,8 @@
   },
   // In production you may restrict with "allowed_destination_addresses": ["<your address>"].
   "send_email": [{ "name": "EMAIL" }],
+  // Weekly database backup (src/backup.ts). Remove this to turn backups off.
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "rotreport-backups" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
   "d1_databases": [
     { "binding": "DB", "database_name": "rotreport", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }

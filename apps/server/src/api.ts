@@ -14,6 +14,7 @@ import { addDays, localDay, parseInstant } from './time';
 import { createMachineToken, createPairingCode, listMachineTokens, revokeMachineToken } from './tokens';
 import { errorJson, json, notFound } from './util';
 import { getStoredSummary, runWeeklySummary } from './weekly';
+import { runBackup } from './backup';
 
 /** State-changing calls must be same-origin JSON: blocks CSRF through the Access cookie. */
 export function sameOriginJson(request: Request, origin: string): boolean {
@@ -205,6 +206,8 @@ export async function handleApi(request: Request, env: Env, path: string, ctx?: 
         return json(await runWeeklySummary(env, s, { now, force: true }));
       case 'rules':
         return json({ updated: await applyRulesAndLists(db, s) });
+      case 'backup':
+        return json(await runBackup(env, now));
     }
   }
   return notFound();

@@ -11,6 +11,7 @@ import { applyRulesAndLists } from './labels';
 import { loadSettings } from './settings';
 import { addDays, localDay, localParts, weekStartOf } from './time';
 import { runWeeklySummary } from './weekly';
+import { runBackup } from './backup';
 
 export const CRON_FREQUENT = '*/15 * * * *';
 export const CRON_HOURLY = '7 * * * *';
@@ -71,6 +72,9 @@ export async function runHourly(env: Env, now = Date.now()) {
       const findings = await runCanary(env, settings, yesterday, now);
       return { done: true, result: { canary: findings } };
     });
+  }
+  if (env.BACKUPS && local.hour >= settings.schedule.daily_hour) {
+    out.backup = await runOnce(db, 'backup', weekStartOf(now, tz), now, async () => ({ done: true, result: await runBackup(env, now) }));
   }
   if (local.weekday === 1 && local.hour >= settings.schedule.email_hour) {
     const week = addDays(weekStartOf(now, tz), -7);

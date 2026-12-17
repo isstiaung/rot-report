@@ -18,6 +18,8 @@ export interface Env {
   EMAIL_FROM: string;
   /** Newest released extension version (semver) and where to get it; sent to devices in /settings. Optional. */
   EXTENSION_LATEST?: string;
+  /** R2 bucket for the weekly database backup (src/backup.ts). Optional: no binding, no backups. */
+  BACKUPS?: R2Bucket;
   EXTENSION_RELEASES_URL?: string;
   /** Secret. Where the weekly email and canary alerts go. */
   EMAIL_TO: string;
