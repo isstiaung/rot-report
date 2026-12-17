@@ -52,3 +52,13 @@ Leave `ANTHROPIC_API_KEY` empty locally: labeling and the narrative stay off. Te
 7. Open `/app` → Settings → set the home time zone. Devices → pair the extension. Re-connect Claude (`/mcp`): grants from the spike's KV don't carry over.
 
 Site definitions are written by the publish script into the `definition` table (`name` = `manifest.json` or `<id>.json`, `body` = exact bytes, `sha256` optional, `updated_at`). The Worker only reads them.
+
+## Backups
+
+Once a week (`backup` job) the Worker writes a gzipped SQL dump of the whole database to the R2 bucket `rotreport-backups`, at `weekly/rotreport-YYYY-MM-DD.sql.gz`. The newest 12 are kept. To run it now: Dashboard → Health, or `POST /api/jobs/backup`. Restore steps: [docs/SELF-HOSTING.md](../../docs/SELF-HOSTING.md#backups-and-restore).
+
+## Extension releases
+
+After tagging `ext-v<version>`, set `vars.EXTENSION_LATEST` in `wrangler.jsonc` to that version and deploy. Devices then show "version … is available" in the popup.
+
+Demo data for a local look at the dashboard: `npm run dev`, then `node scripts/seed-demo.mjs`. It refuses any non-localhost server.
