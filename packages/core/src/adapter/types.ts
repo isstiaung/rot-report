@@ -64,4 +64,6 @@ export interface SiteDefinition {
     actions?: Array<{ selector: string; action: DefAction }>;
   };
   overlays?: string[];
+  /** Path regexes of routes that open on top of the current page (X's photo viewer): the visit continues. */
+  overlay_paths?: string[];
 }

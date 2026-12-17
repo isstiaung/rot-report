@@ -521,6 +521,14 @@ export function createCollector(opts: CollectorOptions): Collector {
   function checkPage(t: number, cause: 'route' | 'mutation' | 'settings' | 'definitions' | 'load'): void {
     const ps = pageState();
     lastHref = win.location.href;
+    // A route that opens over the current page (X's photo viewer): keep the visit; overlay selectors pause dwell.
+    if (
+      ps.key !== currentKey && visit && !visit.ended && !ps.excluded && ps.adapter &&
+      visit.adapter?.id === ps.adapter.id && ps.adapter.isOverlayPath(win.location.pathname)
+    ) {
+      updatePause(t);
+      return;
+    }
     if (ps.key === currentKey) {
       if (visit) {
         readMarkers(visit);

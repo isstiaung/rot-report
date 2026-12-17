@@ -235,6 +235,13 @@
       "items": {
         "type": "string"
       }
+    },
+    "overlay_paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Path regexes of routes that open on top of the current page (e.g. X's photo viewer). Navigating to one from a page of the same site continues that visit; item dwell pauses while an `overlays` selector is present."
     }
   },
   "$defs": {

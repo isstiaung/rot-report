@@ -151,7 +151,7 @@ class V {
 /** Validate an unknown value as a site definition. */
 export function validateDefinition(input: unknown, opts: ValidateOptions = {}): ValidationResult {
   const v = new V(opts.semantic !== false);
-  const top = ['$schema', 'id', 'name', 'version', 'min_core', 'hosts', 'keep_params', 'layouts', 'page_types', 'surfaces', 'private_surfaces', 'items', 'overlays'];
+  const top = ['$schema', 'id', 'name', 'version', 'min_core', 'hosts', 'keep_params', 'layouts', 'page_types', 'surfaces', 'private_surfaces', 'items', 'overlays', 'overlay_paths'];
   if (v.object(input, '', top, ['id', 'name', 'version', 'min_core', 'hosts', 'items'])) {
     const d = input as Record<string, unknown>;
     if ('$schema' in d) v.string(d.$schema, '/$schema');
@@ -198,6 +198,16 @@ export function validateDefinition(input: unknown, opts: ValidateOptions = {}): 
       });
     if ('private_surfaces' in d) v.array(d.private_surfaces, '/private_surfaces', v.condition);
     if ('overlays' in d) v.array(d.overlays, '/overlays', (s, p) => v.string(s, p));
+    if ('overlay_paths' in d)
+      v.array(d.overlay_paths, '/overlay_paths', (s, p) => {
+        if (!v.string(s, p)) return false;
+        try {
+          new RegExp(s as string, 'u');
+          return true;
+        } catch {
+          return v.err(p, 'must be a valid regex');
+        }
+      });
     if ('items' in d) {
       const it = d.items;
       if (v.object(it, '/items', ['selector', 'id', 'fields', 'kinds', 'default_kind', 'actions'], ['selector', 'id'])) {

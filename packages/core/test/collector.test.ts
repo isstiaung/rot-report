@@ -655,3 +655,29 @@ describe('sticky surfaces', () => {
     h.c.stop();
   });
 });
+
+describe('overlay routes', () => {
+  const def = { ...TEST_DEF, overlay_paths: ['^/p/\\w+/photo/\\d+$'] };
+  it('a photo viewer route over the feed keeps the feed visit; a real navigation still opens a new one', async () => {
+    const h = setup({ url: 'https://feed.example.com/', html: feedHtml(cell('a1')), defs: [def] });
+    h.advance(2000);
+    await h.navigate('/p/a1/photo/1');
+    h.advance(2000);
+    await h.navigate('/');
+    h.advance(2000);
+    h.c.flush('test');
+    expect(new Set(h.visits().map((v) => v.id)).size).toBe(1);
+    expect(h.lastVisit()!.surface).toBe('feedsite:for_you');
+    await h.navigate('/p/b2');
+    h.c.flush('test');
+    expect(new Set(h.visits().map((v) => v.id)).size).toBe(2);
+    h.c.stop();
+  });
+  it('landing directly on an overlay route still records a visit', () => {
+    const h = setup({ url: 'https://feed.example.com/p/a1/photo/1', html: feedHtml(cell('a1')), defs: [def] });
+    h.advance(2000);
+    h.c.flush('test');
+    expect(h.visits()).toHaveLength(1);
+    h.c.stop();
+  });
+});

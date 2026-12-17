@@ -53,7 +53,8 @@ sites/<id>/
       { "selector": "a[href]", "action": "open" }
     ]
   },
-  "overlays": ["[role='dialog'][aria-modal='true']"]   // while any is present, item dwell pauses
+  "overlays": ["[role='dialog'][aria-modal='true']"],  // while any is present, item dwell pauses
+  "overlay_paths": ["^/[^/]+/status/\\d+/photo/\\d+"]  // routes opened over the page: the visit continues
 }
 ```
 

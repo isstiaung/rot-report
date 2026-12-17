@@ -96,7 +96,7 @@ try {
   }
   const flat = defs.replace(/\s+/g, '');
   check(/hn\d{4}\.\d{2}\.\d{2}-99/.test(flat) && !/-99bundled/.test(flat), 'newer signed HN definition fetched from the server and adopted', defs.slice(0, 200));
-  check(/x\d{4}\.\d{2}\.\d{2}-1bundled/.test(flat), 'unchanged X definition stays bundled (not newer)');
+  check(/x\d{4}\.\d{2}\.\d{2}-\d+bundled/.test(flat), 'unchanged X definition stays bundled (not newer)');
 
   // 5. Browse live Hacker News like a person.
   const hn = await ctx.newPage();

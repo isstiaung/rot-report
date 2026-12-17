@@ -144,6 +144,11 @@ export class Adapter {
   overlayOpen(doc: Document): boolean {
     return (this.def.overlays ?? []).some((s) => !!qs(doc, s));
   }
+
+  /** The path is a route that opens over the current page (overlay_paths). */
+  isOverlayPath(path: string): boolean {
+    return (this.def.overlay_paths ?? []).some((p) => !!re(p)?.test(path));
+  }
 }
 
 /** First adapter whose hosts match. */
