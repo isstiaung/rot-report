@@ -198,6 +198,7 @@ try {
   const pages = Number(await popup.textContent('#visits'));
   check('popup renders today for this device', pages >= 1 && engaged !== '—', `engaged ${engaged}, pages ${pages}, checks ${await popup.textContent('#checks')}`);
   check('popup: top sources include HN', /news\.ycombinator\.com/.test(await popup.textContent('#topDomains')));
+  check('popup: says a newer release exists (server reports 9.9.9) and how to update safely', (await popup.isVisible('#update')) && (await popup.textContent('#updateVersion')) === '9.9.9' && /Don't remove/.test(await popup.textContent('#update')));
   check('popup: items line', /Feed items: \d+ seen/.test(await popup.textContent('#itemsLine')), await popup.textContent('#itemsLine'));
   const target = await popup.textContent('#tagTarget');
   check('popup: tag target is the last web page', target === 'news.ycombinator.com', target);

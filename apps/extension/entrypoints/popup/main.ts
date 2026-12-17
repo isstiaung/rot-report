@@ -1,8 +1,9 @@
 import { browser } from 'wxt/browser';
-import { domainOf } from '@info-diet/core';
+import { domainOf, semverLte } from '@info-diet/core';
 import { Db } from '../../lib/idb';
 import { $, ask, bufferedCount, esc, fmtAgo, fmtDuration, openOptions, openUrl, syncNow } from '../../lib/page';
 import { localSummaries, type Summary } from '../../lib/rollup';
+import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus, getTags } from '../../lib/store';
 import type { ActionResult, Config } from '../../lib/types';
 
@@ -89,6 +90,20 @@ async function renderStatus() {
   $('#syncLine').textContent = bits.join(' · ');
 }
 
+/** The server says which extension release is newest; an unpacked extension can't update itself, so say so. */
+async function renderUpdate(db: Db) {
+  const latest = (await loadSettings(db).catch(() => undefined))?.settings.client_updates?.extension;
+  const current = browser.runtime.getManifest().version;
+  const behind = !!latest?.latest && /^\d+\.\d+\.\d+$/.test(latest.latest) && !semverLte(latest.latest, current);
+  $('#update').classList.toggle('hidden', !behind);
+  if (!behind || !latest) return;
+  $('#updateVersion').textContent = latest.latest;
+  $('#updateCurrent').textContent = current;
+  const url = latest.url && /^https:\/\//.test(latest.url) ? latest.url : null;
+  ($('#updateBtn') as HTMLButtonElement).hidden = !url;
+  $('#updateBtn').onclick = () => url && void openUrl(url);
+}
+
 async function renderTag() {
   let cur: { url: string; title: string } | null = null;
   try {
@@ -143,7 +158,9 @@ async function main() {
 
   await renderStatus();
   if (config) {
-    summaries = await localSummaries(new Db());
+    const db = new Db();
+    await renderUpdate(db);
+    summaries = await localSummaries(db);
     render();
     await renderTag();
   }

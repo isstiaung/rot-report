@@ -16,6 +16,9 @@ export interface Env {
   DEV_IDENTITY?: string;
   EMAIL: SendEmail;
   EMAIL_FROM: string;
+  /** Newest released extension version (semver) and where to get it; sent to devices in /settings. Optional. */
+  EXTENSION_LATEST?: string;
+  EXTENSION_RELEASES_URL?: string;
   /** Secret. Where the weekly email and canary alerts go. */
   EMAIL_TO: string;
   /** Secret. The user's own Claude API key (BYOK). Missing = AI labeling and narrative are off. */

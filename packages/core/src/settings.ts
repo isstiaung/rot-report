@@ -30,6 +30,8 @@ export interface DeviceSettings {
   text_policy: { default?: TextPolicy; domains?: Record<string, TextPolicy> };
   caps: { item_text?: number; excerpt?: number; title?: number };
   tombstones: Tombstone[];
+  /** Newest client releases the server knows of, so a client that can't self-update can say so (spec/api.md). */
+  client_updates?: { extension?: { latest: string; url?: string } };
 }
 
 export const DEFAULT_THRESHOLDS: Thresholds = {

@@ -119,6 +119,18 @@ describe('device settings and quotas', () => {
     expect(((await c.json()) as { tombstones: unknown[] }).tombstones).toEqual([expect.objectContaining({ target_type: 'domain', target: 'old.example' })]);
   });
 
+  it('tells devices the newest extension release when configured (and changes the ETag)', async () => {
+    const { token } = await createMachineToken(t.env, 'u', 'ingest');
+    const plain = await handleRequest(req('/settings', { token }), t.env);
+    expect(((await plain.json()) as Record<string, unknown>).client_updates).toBeUndefined();
+    const env = { ...t.env, EXTENSION_LATEST: '0.2.0', EXTENSION_RELEASES_URL: 'https://example.com/releases' };
+    const r = await handleRequest(req('/settings', { token, headers: { 'If-None-Match': plain.headers.get('ETag')! } }), env);
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as Record<string, unknown>).client_updates).toEqual({ extension: { latest: '0.2.0', url: 'https://example.com/releases' } });
+    const bad = await handleRequest(req('/settings', { token }), { ...t.env, EXTENSION_LATEST: 'latest' });
+    expect(((await bad.json()) as Record<string, unknown>).client_updates).toBeUndefined();
+  });
+
   it('caps can never exceed the hard maxima', async () => {
     await handleRequest(apiReq('/api/settings', 'PUT', { caps: { item_text: 99999, excerpt: 10_000, title: 5 } }), t.env);
     const { token } = await createMachineToken(t.env, 'c', 'ingest');

@@ -102,3 +102,5 @@ dt { color: var(--muted); }
 dd { margin: 0; word-break: break-word; }
 .hidden { display: none !important; }
 .banner { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--bad); color: var(--bad); margin: 10px 0; }
+.banner.info { border-color: var(--line); color: var(--fg); background: var(--card); }
+.banner.info strong { color: var(--accent); }

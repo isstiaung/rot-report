@@ -430,8 +430,16 @@ export async function deviceSettings(db: D1Database) {
   };
 }
 
-export async function deviceSettingsResponse(db: D1Database, ifNoneMatch: string | null): Promise<Response> {
-  const body = JSON.stringify(await deviceSettings(db));
+export async function deviceSettingsResponse(
+  db: D1Database,
+  ifNoneMatch: string | null,
+  release?: { latest?: string; url?: string }
+): Promise<Response> {
+  const s: Record<string, unknown> = { ...(await deviceSettings(db)) };
+  if (release?.latest && /^\d+\.\d+\.\d+$/.test(release.latest)) {
+    s.client_updates = { extension: { latest: release.latest, ...(release.url ? { url: release.url } : {}) } };
+  }
+  const body = JSON.stringify(s);
   const etag = `"${(await sha256Hex(body)).slice(0, 32)}"`;
   const headers = { ETag: etag, 'Cache-Control': 'private, no-cache' };
   if (ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim().replace(/^W\//, '')).includes(etag)) {

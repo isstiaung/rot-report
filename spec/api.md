@@ -20,6 +20,8 @@ Base URL: the user's server, e.g. `https://rotreport.example.com`. All bodies ar
 ## Settings (device cache)
 `GET /settings` → `200 DeviceSettings` with `ETag`; send `If-None-Match` → `304` when unchanged. Devices fetch on start and every 6 hours.
 
+Optional `client_updates: { extension?: { latest: "x.y.z", url?: string } }`: the newest released extension, configured on the server (`EXTENSION_LATEST`, `EXTENSION_RELEASES_URL`). Clients that can't update themselves (an unpacked extension) compare it with their own version and tell the user. Clients ignore it otherwise.
+
 ```jsonc
 {
   "version": 12,

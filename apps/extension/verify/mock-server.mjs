@@ -21,6 +21,7 @@ export function startMockServer(port = 0) {
       text_policy: { default: 'title_only', domains: {} },
       caps: { item_text: 4000, excerpt: 500, title: 300 },
       tombstones: [],
+      client_updates: { extension: { latest: '9.9.9', url: 'https://example.com/releases' } },
     },
   };
   const etag = () => `"v${state.settings.version}"`;

@@ -77,7 +77,8 @@ export async function handleRequest(request: Request, env: Env, ctx?: ExecutionC
       return json({ ok: true });
     }
 
-    if (path === '/settings') return deviceSettingsResponse(env.DB, request.headers.get('If-None-Match'));
+    if (path === '/settings')
+      return deviceSettingsResponse(env.DB, request.headers.get('If-None-Match'), { latest: env.EXTENSION_LATEST, url: env.EXTENSION_RELEASES_URL });
 
     return serveDefinition(env.DB, path.slice('/definitions/'.length), request.headers.get('If-None-Match'));
   }
