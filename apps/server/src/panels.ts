@@ -3,7 +3,7 @@
  * Every classified share carries its coverage (principle 3).
  */
 import { ruleFor } from './labels';
-import type { Settings, Target } from './settings';
+import { NON_SOURCE_PLATFORMS, type Settings, type Target, isUserExcluded, textPolicyFor } from './settings';
 import { addDays, localDay, localMinuteOfDay, localParts, weekBounds, weekStartOf } from './time';
 import { median, sum } from './util';
 
@@ -132,7 +132,9 @@ export function computeSessions(spans: SpanRow[], gapMs: number): Session[] {
 
 /** Milliseconds of [start, end) that fall between local hours [fromHour, toHour) in `tz`. */
 export function msInLocalWindow(start: number, end: number, tz: string, fromHour: number, toHour: number): number {
-  if (end <= start || toHour <= fromHour) return 0;
+  if (end <= start || toHour === fromHour) return 0;
+  // A window that wraps midnight (e.g. 23 → 5) is two windows.
+  if (toHour < fromHour) return msInLocalWindow(start, end, tz, fromHour, 24) + msInLocalWindow(start, end, tz, 0, toHour);
   const m0 = localMinuteOfDay(start, tz) + localParts(start, tz).second / 60;
   const durMin = (end - start) / 60000;
   let total = 0;
@@ -150,8 +152,9 @@ export function msInLocalWindow(start: number, end: number, tz: string, fromHour
  * Checks: a feed or news visit that starts more than `gapMs` after the previous one on the same site ended
  * (all devices together). Returns the visits that count as checks.
  */
-export function computeChecks<T extends Pick<VisitRow, 'domain' | 'page_type' | 'category' | 'started_at' | 'end_at'>>(visits: T[], gapMs: number): T[] {
-  const candidates = visits.filter((v) => v.page_type === 'feed' || v.category === 'news').sort((a, b) => a.started_at - b.started_at);
+export function computeChecks<T extends Pick<VisitRow, 'domain' | 'page_type' | 'category' | 'started_at' | 'end_at' | 'engaged_ms'>>(visits: T[], gapMs: number): T[] {
+  // A tab that was never looked at (opened in the background, auto-refreshed) is not a check.
+  const candidates = visits.filter((v) => v.engaged_ms > 0 && (v.page_type === 'feed' || v.category === 'news')).sort((a, b) => a.started_at - b.started_at);
   const lastEnd = new Map<string, number>();
   const checks: T[] = [];
   for (const v of candidates) {
@@ -408,7 +411,7 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
   const domainMs = new Map<string, number>();
   const domainCat = new Map<string, string | null>();
   for (const v of visits) {
-    domainMs.set(v.domain, (domainMs.get(v.domain) ?? 0) + v.engaged_ms);
+    if (v.engaged_ms > 0) domainMs.set(v.domain, (domainMs.get(v.domain) ?? 0) + v.engaged_ms);
     if (!domainCat.get(v.domain)) domainCat.set(v.domain, v.category);
   }
   const topDomains = [...domainMs.entries()].sort((a, b) => b[1] - a[1]);
@@ -670,6 +673,7 @@ export async function loadWeekInput(db: D1Database, settings: Settings, weekStar
       `SELECT i.platform || ':' || i.author AS account, count(*) AS impressions, sum(i.dwell_ms) AS dwell_ms, l.valued AS valued
        FROM item i LEFT JOIN label l ON l.target_type = 'account' AND l.target = i.platform || ':' || i.author
        WHERE i.first_seen_at >= ? AND i.first_seen_at < ? AND i.author IS NOT NULL AND i.blocked_by IS NULL
+         AND i.platform NOT IN (${NON_SOURCE_PLATFORMS.map((p) => `'${p}'`).join(',')})
        GROUP BY 1 ORDER BY impressions DESC LIMIT 5000`
     )
     .bind(...range)
@@ -805,7 +809,10 @@ export function narrativeFacts(p: WeekPanels, settings: Settings) {
       : null,
     time_by_category_minutes: Object.fromEntries(p.intake.by_category.filter((c) => !off.has(c.category)).map((c) => [c.category, min(c.ms)])),
     category_coverage_pct: pct(p.intake.coverage.share),
-    top_sites: p.range.top_domains.filter((d) => !d.category || !off.has(d.category)).slice(0, 5).map((d) => d.domain),
+    top_sites: p.range.top_domains
+      .filter((d) => (!d.category || !off.has(d.category)) && !isUserExcluded(settings, d.domain) && textPolicyFor(settings, d.domain) !== 'none')
+      .slice(0, 5)
+      .map((d) => d.domain),
     goals: p.goals.targets.map((t) => ({ goal: t.label, actual: t.actual, met: t.met })),
     topics_wanted_more: p.goals.topics.filter((t) => t.intention === 'more').map((t) => ({ topic: t.topic, minutes: min(t.ms), items: t.items, neglected: t.neglected })),
     topics_wanted_less: p.goals.topics.filter((t) => t.intention === 'less').map((t) => ({ topic: t.topic, minutes: min(t.ms), items: t.items })),

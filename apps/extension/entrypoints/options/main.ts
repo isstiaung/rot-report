@@ -47,7 +47,9 @@ async function render() {
   $('#sLastSync').textContent = `${fmtAgo(st.lastSyncAt)}${st.lastAccepted ? ` (${st.lastAccepted} records accepted)` : ''}`;
   $('#sLastAttempt').textContent = fmtAgo(st.lastAttemptAt);
   $('#sNext').textContent = st.nextAttemptAt && st.nextAttemptAt > Date.now() ? `${fmtWhen(st.nextAttemptAt)} (failure ${st.failures})` : '—';
-  $('#sBuffered').textContent = String(n);
+  $('#sBuffered').textContent = st.bufferEvicted
+    ? `${n} (${st.bufferEvicted} older records were dropped: this browser keeps at most 50,000 waiting records, for up to 30 days)`
+    : String(n);
   $('#sError').textContent = st.lastError ? `${st.lastError} (${fmtAgo(st.lastErrorAt)})` : '—';
   $('#sRejected').textContent = st.rejectedTotal
     ? `${st.rejectedTotal} total; last: ${(st.lastRejected ?? []).slice(0, 3).map((r) => r.reason).join(', ')}`

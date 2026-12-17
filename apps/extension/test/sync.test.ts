@@ -88,7 +88,7 @@ describe('syncOnce', () => {
     t.advance(30_000);
     mode = 'net';
     expect(await syncOnce(t.deps)).toMatchObject({ kind: 'error', retryInMs: 60_000 });
-    expect(t.status().lastError).toContain('Network error');
+    expect(t.status().lastError).toContain('Couldn’t reach the server');
     expect(await t.buffer.count()).toBe(2);
     expect(backoffMs(1)).toBe(30_000);
     expect(backoffMs(3)).toBe(120_000);

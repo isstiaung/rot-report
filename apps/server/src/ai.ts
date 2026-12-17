@@ -4,7 +4,7 @@ import {
   QUALITY_BANDS, TONES, type LabelRow, type TargetType, applyRulesAndLists, emptyLabel, getLabels, isCategory,
   labelUpsert, mergeLabel, queueForAi,
 } from './labels';
-import { CATEGORIES, type ModelPrice, type Settings, textPolicyFor } from './settings';
+import { CATEGORIES, type ModelPrice, type Settings, isUserExcluded, itemDomainSql, itemSendable, textPolicyFor } from './settings';
 import { monthKey } from './time';
 import { batchAll, chunk, placeholders } from './util';
 
@@ -52,7 +52,12 @@ export interface UsageLike {
 }
 
 export function priceFor(settings: Settings, model: string, fallbackModel: string): ModelPrice {
-  return settings.ai.prices[model] ?? settings.ai.prices[fallbackModel] ?? { input: 5, output: 25, cache_write: 6.25, cache_read: 0.5 };
+  const known = settings.ai.prices[model];
+  if (known) return known;
+  // A model with no price on file is priced like the most expensive one we know, so the budget cap still holds.
+  const all = Object.values(settings.ai.prices);
+  if (!all.length) return settings.ai.prices[fallbackModel] ?? { input: 5, output: 25, cache_write: 6.25, cache_read: 0.5 };
+  return all.reduce((a, b) => (b.output > a.output ? b : a));
 }
 
 /** USD for one usage record. Batch requests cost half (PRD §8). */
@@ -183,7 +188,7 @@ async function describeTargets(db: D1Database, settings: Settings, rows: LabelRo
     for (const r of results) latest.set(r.url, r);
     for (const url of part) {
       const v = latest.get(url);
-      if (!v || textPolicyFor(settings, v.domain) === 'none' || (v.dcat && off.has(v.dcat)) || (!v.title && !v.excerpt)) {
+      if (!v || isUserExcluded(settings, v.domain) || textPolicyFor(settings, v.domain) === 'none' || (v.dcat && off.has(v.dcat)) || (!v.title && !v.excerpt)) {
         out.set(url, null);
         continue;
       }
@@ -197,16 +202,19 @@ async function describeTargets(db: D1Database, settings: Settings, rows: LabelRo
   for (const part of chunk(items, 90)) {
     const { results } = await db
       .prepare(
-        `SELECT platform || ':' || platform_item_id AS target, platform, kind, author, text, blocked_by FROM item
-         WHERE platform || ':' || platform_item_id IN (${placeholders(part.length)}) ORDER BY updated_at`
+        `SELECT i.platform || ':' || i.platform_item_id AS target, i.platform, i.kind, i.author, i.text, i.blocked_by,
+                ${itemDomainSql()} AS domain, ld.category AS dcat
+         FROM item i LEFT JOIN visit v ON v.id = i.visit_id
+         LEFT JOIN label ld ON ld.target_type = 'domain' AND ld.target = ${itemDomainSql()}
+         WHERE i.platform || ':' || i.platform_item_id IN (${placeholders(part.length)}) ORDER BY i.updated_at`
       )
       .bind(...part)
-      .all<{ target: string; platform: string; kind: string; author: string | null; text: string | null; blocked_by: string | null }>();
+      .all<{ target: string; platform: string; kind: string; author: string | null; text: string | null; blocked_by: string | null; domain: string | null; dcat: string | null }>();
     const latest = new Map<string, (typeof results)[number]>();
     for (const r of results) if (r.text || !latest.has(r.target)) latest.set(r.target, r);
     for (const t of part) {
       const it = latest.get(t);
-      if (!it || !it.text || it.blocked_by) {
+      if (!it || !it.text || it.blocked_by || itemSendable(settings, it.domain, it.dcat)) {
         out.set(t, null);
         continue;
       }
@@ -221,9 +229,10 @@ export function estimateRequestCost(settings: Settings, systemChars: number, des
   const p = priceFor(settings, settings.ai.label_model, 'claude-sonnet-5-5');
   return usageCost(
     {
-      input_tokens: Math.ceil(descriptionChars / 3.5) + 30,
-      output_tokens: 250,
-      cache_read_input_tokens: Math.ceil(systemChars / 3.5),
+      // Conservative on purpose: the system prompt may be too short to cache, and labels run longer than average.
+      input_tokens: Math.ceil((descriptionChars + systemChars) / 3.5) + 30,
+      output_tokens: 512,
+      cache_read_input_tokens: 0,
       cache_creation_input_tokens: 0,
     },
     p,
@@ -369,13 +378,32 @@ export async function pollBatches(env: Env, settings: Settings, opts: { now?: nu
   const client = opts.client !== undefined ? opts.client : aiClientFactory(env);
   const res: PollResult = { checked: 0, ended: 0, succeeded: 0, errored: 0, expired: 0, refused: 0 };
   if (!client) return res;
+  // A batch stuck in 'submitting' (the Worker died between the insert and the API call) or a submitted batch that can't
+  // be read for 2 days (batches end within 24 h; e.g. the key moved to another workspace) is given up: its labels go
+  // back to pending and its reserved estimate is released, so it can never block labeling or the Monday email.
+  const giveUp = (where: string, binds: unknown[], why: string) => [
+    db.prepare(
+      `UPDATE label SET state = 'pending', updated_at = ? WHERE state = 'queued' AND (target_type, target) IN
+       (SELECT target_type, target FROM ai_request WHERE batch_id IN (SELECT id FROM ai_batch WHERE ${where}))`
+    ).bind(now, ...binds),
+    db.prepare(`UPDATE ai_batch SET status = 'failed', error = ?, est_usd = 0, ended_at = ? WHERE ${where}`).bind(why, now, ...binds),
+  ];
+  await db.batch(giveUp(`status = 'submitting' AND submitted_at < ?`, [now - 3600_000], 'interrupted before it was sent'));
   const { results: batches } = await db
-    .prepare(`SELECT id, anthropic_id, model FROM ai_batch WHERE status = 'submitted' AND anthropic_id IS NOT NULL ORDER BY id LIMIT 5`)
-    .all<{ id: number; anthropic_id: string; model: string }>();
+    .prepare(`SELECT id, anthropic_id, model, submitted_at FROM ai_batch WHERE status = 'submitted' AND anthropic_id IS NOT NULL ORDER BY id LIMIT 5`)
+    .all<{ id: number; anthropic_id: string; model: string; submitted_at: number }>();
   let anyRetry = false;
   for (const b of batches) {
     res.checked++;
-    const info = await client.retrieveBatch(b.anthropic_id);
+    let info: Awaited<ReturnType<AiClient['retrieveBatch']>>;
+    try {
+      info = await client.retrieveBatch(b.anthropic_id);
+    } catch (e) {
+      const message = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+      if (now - b.submitted_at > 2 * 86_400_000) await db.batch(giveUp('id = ?', [b.id], `could not be read: ${message}`));
+      else await db.prepare('UPDATE ai_batch SET error = ? WHERE id = ?').bind(message, b.id).run();
+      continue; // one unreadable batch never stops the others
+    }
     if (info.processing_status !== 'ended') continue;
     res.ended++;
     const { results: reqs } = await db

@@ -110,8 +110,14 @@ describe('definitions: verification chain and fallback', () => {
     expect(effectiveDefinitions(bundled, state, '0.1.0').active[0]).toMatchObject({ source: 'remote', version: '2026.12.18-1' });
   });
 
-  it('versions compare as strings (spec)', () => {
+  it('versions compare by date, then n as a number (core compareDefinitionVersions)', () => {
     expect(newer('2026.12.18-1', '2026.12.17-9')).toBe(true);
     expect(newer('2026.12.17-1', '2026.12.17-1')).toBe(false);
+    // -10 is newer than -9 (numeric, not string, comparison)
+    expect(newer('2026.12.17-10', '2026.12.17-9')).toBe(true);
+    expect(newer('2026.12.17-9', '2026.12.17-10')).toBe(false);
+    // a verified remote -10 beats a bundled -9
+    const state = { lastGood: { hn: { def: hn('2026.12.17-10'), fetchedAt: 1 } }, rejected: {} };
+    expect(effectiveDefinitions([hn('2026.12.17-9')], state, '0.1.0').active[0]).toMatchObject({ source: 'remote', version: '2026.12.17-10' });
   });
 });

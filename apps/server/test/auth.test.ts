@@ -31,7 +31,7 @@ describe('pairing (PRD §12)', () => {
     expect(await r.json()).toEqual({ error: 'invalid_or_expired_code' });
   });
 
-  it('locks an IP after 5 failures and everyone after 20 failures in 10 minutes', async () => {
+  it('locks an IP after 5 failures; after 20 failures in 10 minutes only wrong codes are refused', async () => {
     await t.env.DB.prepare('DELETE FROM pair_attempt').run();
     for (let i = 0; i < 5; i++) expect((await pair(`WRONG${i}`, '10.1.1.1')).status).toBe(400);
     expect((await pair('WRONGX', '10.1.1.1')).status).toBe(429);
@@ -39,13 +39,23 @@ describe('pairing (PRD §12)', () => {
     const { code } = await createPairingCode(t.env, 'Laptop');
     expect((await pair(code, '10.1.1.2')).status).toBe(201);
     for (let i = 0; i < 15; i++) await pair(`BAD${i}`, `10.2.0.${i}`);
-    const { code: c2 } = await createPairingCode(t.env, 'Tablet');
-    const locked = await pair(c2, '10.9.9.9');
+    const locked = await pair('GUESS1', '10.9.9.8');
     expect(locked.status).toBe(429);
     expect(await locked.json()).toEqual({ error: 'too_many_attempts' });
+    // Junk from others never locks out the person holding a valid code.
+    const { code: c2 } = await createPairingCode(t.env, 'Tablet');
+    expect((await pair(c2, '10.9.9.9')).status).toBe(201);
     // Failures older than 10 minutes no longer count.
     await t.env.DB.prepare('UPDATE pair_attempt SET at = at - 11 * 60000').run();
-    expect((await pair(c2, '10.9.9.9')).status).toBe(201);
+    expect((await pair('GUESS2', '10.9.9.8')).status).toBe(400);
+  });
+
+  it('reads a typed code the Crockford way: O is 0, I and L are 1, case and dashes ignored', async () => {
+    await t.env.DB.prepare('DELETE FROM pair_attempt').run();
+    let code = '';
+    for (let i = 0; i < 200 && !/[01]/.test(code); i++) code = (await createPairingCode(t.env, 'Phone')).code;
+    const typed = code.replace(/0/g, 'o').replace(/1/g, 'l').toLowerCase();
+    expect((await pair(typed, '10.3.3.3')).status).toBe(201);
   });
 });
 

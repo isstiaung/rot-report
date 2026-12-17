@@ -11,7 +11,7 @@ What it does:
 
   It then hands the records to the service worker.
 - **Service worker** does five jobs:
-  - **Buffering.** Records go into extension IndexedDB, merged locally with the same rules the server uses (`spec/records.md`).
+  - **Buffering.** Records go into extension IndexedDB, merged locally with the same rules the server uses (`spec/records.md`). The buffer keeps at most 50,000 records, each for at most 30 days; the oldest go first, and the options page says how many were dropped.
   - **Uploading.** It uploads to `POST /ingest` every 30 s (alarm), and soon after page activity. Batches are at most 500 records or 1 MB. On failure it backs off: 30 s, doubling, up to 30 min. A 401 stops uploads and asks you to pair again; a 413 splits the batch; records the server rejects are dropped.
   - **Settings and site definitions.** It fetches `GET /settings` (ETag) and the remote site definitions on start and every 6 h. Definitions are checked: Ed25519 signature, sha256, schema, `min_core`, privacy floor. It falls back to last-good, then to the definitions bundled with the build. Deletion tombstones are applied to the buffer.
   - **Browser signals pages can't see.** Window focus, the `webNavigation` transition type, which feed item a link was opened from, and audible background tabs (recorded as `focus_span` with kind `media`).
@@ -44,7 +44,10 @@ npm run verify     # build + Playwright end-to-end check (below)
 
 ## Install on Brave desktop (unpacked)
 
-1. `npm run build`, or download `rot-report-<version>-chrome.zip` from the GitHub release and unzip it.
+1. `npm run build`, or download `rot-report-<version>-chrome.zip` from the GitHub release and unzip it into a folder you keep, such as `~/Extensions/rot-report`.
+   - Brave loads the extension from that folder every time it starts. Don't leave it in Downloads.
+   - Don't move, rename or delete the folder. That removes the extension, along with any records it hasn't uploaded yet.
+   - **To update:** unzip the new release over the same folder, then click reload on the extension's card. The id and pairing stay the same.
 2. Open `brave://extensions` and turn on **Developer mode** (top right).
 3. Click **Load unpacked** and pick `apps/extension/.output/chrome-mv3`, or the unzipped folder. `manifest.json` must be at its top level.
 4. The options page opens from the toolbar popup (**Settings**). Pair the extension there (see below).
@@ -85,10 +88,10 @@ The options page and the popup show which mode is active, and which APIs are mis
 ## Pairing
 
 1. On your dashboard (`<server>/app`), open Devices → **Pair a device**. It shows a 10-character code, valid once for 10 minutes.
-2. In the extension's options page, enter the server URL (`https://…`; `http://` is allowed only for `localhost`), the code, and optionally a device name. Then click **Connect**.
+2. In the extension's options page, enter the server URL (`https://…`; `http://` is allowed only for `localhost`), the code, and optionally a device name. Then click **Connect**. Only the domain is used, so pasting the dashboard link (`https://…/app/devices`) works too. An address that isn't a Rot Report server gets a plain message saying so.
 3. The extension calls `POST /pair` and stores the returned **ingest token** in `chrome.storage.local`. The token is send-only: it can upload records, read `/settings` and `/definitions/*`, and set tags. It can't read your data.
 
-Nothing is recorded until the extension is paired. If the token is revoked, uploads stop with "re-pair needed". **Disconnect** deletes:
+Nothing is recorded until the extension is paired. If the token is revoked, uploads stop with "re-pair needed", and recording pauses until you pair again (nothing recorded then could ever upload). Records already waiting are kept and upload after re-pairing. **Disconnect** deletes:
 
 - the token
 - the records waiting to upload
@@ -104,9 +107,10 @@ The device id is kept.
 | Host access to all sites (`<all_urls>`) | The content script has to run on the pages you read to measure them. Exclusions are checked at runtime, before anything is recorded. The same permission lets the service worker reach your server, whatever its URL. |
 | `tabs` | Which tab is active, audible background tabs, the current site for the popup's tag buttons |
 | `webNavigation` | How a page was opened (typed, link, bookmark, search, reload), for chosen vs served, and which tab a link opened into |
-| `idle` | Screen lock, to stop counting focus |
+| `idle` | Screen lock, to stop counting focus and background audio |
 | `alarms` | Upload every 30 s, and refresh settings and definitions every 6 h, even while no page is active |
 | `storage` | Token, device id, status (`chrome.storage.local`). Records wait in extension IndexedDB. |
+| `scripting` | After an install, update or reload, puts a fresh content script into tabs that were already open, so they keep being measured without reloading each one |
 
 The extension doesn't ask for `downloads`, `history`, `cookies` or `webRequest`, and it runs no remote code. Remote site definitions are JSON data: they're checked against a signature made with your own key, and they can never remove a bundled private surface. Private windows are your choice: the extension runs there only if you turn on Brave's "Allow in Private" switch for it (off by default).
 
@@ -116,13 +120,15 @@ The extension doesn't ask for `downloads`, `history`, `cookies` or `webRequest`,
 - URLs lose their query strings and fragments before anything is stored. The exception is per-site allow-listed parameters, such as `id` on HN item pages.
 - **Never recorded:**
   - private windows, unless you turn on Brave's "Allow in Private" for the extension
-  - banking, health and payment pages
+  - banking, health and payment pages: any host with bank, health, clinic, pharmacy, hospital, insurance, patient or mychart anywhere in its name, plus a short list of named banks, brokers, payment and health services
+  - sign-in, password-reset, magic-link, invite, verify and unsubscribe pages
   - webmail and chat
   - document editors
   - password managers, sign-in and SSO pages
   - localhost, private IPs and intranet hosts
   - hosts you exclude on the dashboard
   - private surfaces on supported sites (X and Instagram DMs)
+- Search result pages keep no title (it would contain your search) unless that site's text policy is `full`. Path segments that look like tokens or keys are replaced with `:token`.
 - Text follows your text policy, and hard caps apply whatever the policy says: titles 300 characters, excerpts 500, feed items 4,000.
 - Deletions you make on the dashboard reach the device as tombstones. Matching records still waiting to upload are dropped, and the popup's local summary forgets them too.
 
@@ -137,11 +143,12 @@ The check works like this:
 
 1. It starts a **local mock server** (`verify/mock-server.mjs`), which implements `/pair`, `/ingest`, `/settings` (ETag), `/definitions/*` (nothing published, to exercise the bundled fallback), and `/tags`.
 2. It loads the built extension into Playwright's Chromium in new headless mode.
-3. It pairs through the options page.
+3. It pairs through the options page: first with an address that isn't a Rot Report server (expects a plain message), then by pasting the dashboard link `<mock>/app/devices`.
 4. It browses news.ycombinator.com (front page, then a comments page) and visits an excluded host, `example.org`, which is in the mock's settings.
 5. It syncs, then checks the visit and item records that arrived.
 6. It checks the popup: local summary, tagging, and phone-width layout.
-7. It revokes the token to check the 401 "re-pair" path, then disconnects.
+7. It runs the after-update re-injection (the test browser can't reload a command-line-loaded extension, so it calls the worker's re-inject directly) and checks that a live tab is skipped, and that a freshly injected content script measures an already-open page.
+8. It revokes the token to check the 401 "re-pair" path and that nothing new is recorded meanwhile, then disconnects.
 
 Output goes to `verify/out/`: `records.json`, `checks.json` and screenshots. Playwright is pinned to 1.65.2, the same as the probe. If its Chromium is missing, run `npx playwright install chromium`.
 

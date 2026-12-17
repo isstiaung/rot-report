@@ -1,5 +1,16 @@
 import type { Env } from './env';
-import { MAX_CAPS, type Settings, type Tombstone, listTombstones, loadSettings, textPolicyFor } from './settings';
+import {
+  MAX_CAPS,
+  PLATFORM_HOSTS,
+  type Settings,
+  type Tombstone,
+  domainMatches,
+  isUserExcluded,
+  listTombstones,
+  loadSettings,
+  textPolicyFor,
+} from './settings';
+export { domainMatches } from './settings';
 import { isValidTz, localDay } from './time';
 import { batchAll, chunk, placeholders } from './util';
 
@@ -159,12 +170,14 @@ export function validateRecord(raw: unknown, now: number, skew = 0): Validation 
       schema_version,
       collector_version: reqStr(r, 'collector_version', 40),
       device_id: reqStr(r, 'device_id', 64, ID),
-      tz: (() => {
-        if (!isValidTz(r.tz)) throw new Invalid('invalid_tz');
-        return r.tz as string;
-      })(),
+      tz: '',
       utc_offset_min: Math.round(n(r, 'utc_offset_min', -24 * 60, 24 * 60)),
     };
+    // Some devices report a zone the runtime doesn't know (Chrome on some Android builds says "Etc/Unknown"). Keep the
+    // record: use the fixed zone for its offset when that is a whole hour, else UTC.
+    if (typeof r.tz === 'string' && isValidTz(r.tz)) common.tz = r.tz;
+    else if (typeof r.tz === 'string' && r.tz.length <= 64) common.tz = zoneForOffset(common.utc_offset_min);
+    else throw new Invalid('invalid_tz');
 
     if (type === 'visit') {
       const url = reqStr(r, 'url', 4096);
@@ -262,10 +275,6 @@ function recordTime(r: Valid): number {
   return r.type === 'item' ? r.first_seen_at : r.started_at;
 }
 
-export function domainMatches(domain: string, target: string): boolean {
-  return domain === target || domain.endsWith(`.${target}`);
-}
-
 /** Does a tombstone cover this record? Tombstones cover data captured at or before their time. */
 export function coveredBy(r: Valid, t: Tombstone, visitDomain?: string): boolean {
   // spec/records.md: visit (id) tombstones always match; the others cover data captured at or before `at`.
@@ -280,7 +289,7 @@ export function coveredBy(r: Valid, t: Tombstone, visitDomain?: string): boolean
       return !!d && domainMatches(d, t.target);
     }
     case 'account':
-      return r.type === 'item' && !!r.author && `${r.platform}:${r.author}` === t.target;
+      return r.type === 'item' && !!r.author && `${r.platform}:${r.author}`.toLowerCase() === t.target.toLowerCase();
     case 'day':
       return localDay(time, r.tz) === t.target;
   }
@@ -362,6 +371,12 @@ export interface IngestResult {
   rejected: { id: string; reason: string }[];
 }
 
+export function zoneForOffset(offsetMin: number): string {
+  if (offsetMin === 0 || offsetMin % 60 !== 0 || Math.abs(offsetMin) > 14 * 60) return 'UTC';
+  const h = offsetMin / 60;
+  return `Etc/GMT${h > 0 ? '-' : '+'}${Math.abs(h)}`; // Etc/GMT signs are inverted: Etc/GMT-5 is UTC+5.
+}
+
 /** Validates, drops tombstoned records, and upserts the rest (spec/records.md merge rules). */
 export async function ingestRecords(
   env: Env,
@@ -383,20 +398,39 @@ export async function ingestRecords(
     else rejected.push({ id: v.id, reason: v.reason });
   }
 
-  // Server-side privacy floor: user exclusions, and text policy for stale device settings.
+  // Every record's domain: its visit's (from this batch, else stored); a feed item whose visit the server has never
+  // seen falls back to its platform's host. Spans without a known visit have no domain.
+  const knownDomains = new Map<string, string>();
+  for (const r of valid) if (r.type === 'visit') knownDomains.set(r.id, r.domain);
+  const lookup = [...new Set(valid.map((r) => (r.type === 'visit' ? null : r.visit_id)).filter((x): x is string => !!x && !knownDomains.has(x)))];
+  for (const ids of chunk(lookup, 90)) {
+    const d = await env.DB.prepare(`SELECT id, domain FROM visit WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all<{ id: string; domain: string }>();
+    for (const row of d.results) knownDomains.set(row.id, row.domain);
+  }
+  const domainOf = (r: Valid): string | undefined =>
+    r.type === 'visit' ? r.domain : (r.visit_id ? knownDomains.get(r.visit_id) : undefined) ?? (r.type === 'item' ? PLATFORM_HOSTS[r.platform] : undefined);
+
+  // Server-side privacy floor, for devices with stale settings and other collectors: the user's exclusions apply to
+  // visits and to their items and spans; text policy (same rule as core) to titles, excerpts, item text and authors.
   const kept: Valid[] = [];
   for (const r of valid) {
+    const dom = domainOf(r);
+    if (dom && isUserExcluded(settings, dom)) {
+      rejected.push({ id: r.id, reason: 'excluded' });
+      continue;
+    }
     if (r.type === 'visit') {
-      if (settings.exclusions.extra_hosts.some((h) => domainMatches(r.domain, h)) &&
-          !settings.exclusions.allowed_hosts.some((h) => domainMatches(r.domain, h))) {
-        rejected.push({ id: r.id, reason: 'excluded' });
-        continue;
-      }
-      const p = textPolicyFor(settings, r.domain);
+      const p = textPolicyFor(settings, r.domain, { adapter: !!r.surface, article: r.page_type === 'article' });
       if (p === 'none') {
         r.title = '';
         r.excerpt = '';
       } else if (p === 'title_only') r.excerpt = '';
+    } else if (r.type === 'item' && dom) {
+      const p = textPolicyFor(settings, dom, { adapter: true });
+      if (p === 'none') {
+        r.text = null;
+        r.author = null;
+      } else if (p === 'title_only') r.text = null;
     }
     kept.push(r);
   }
@@ -405,22 +439,16 @@ export async function ingestRecords(
   const tombstones = await listTombstones(env.DB);
   const visitIds = [...new Set(kept.map((r) => (r.type === 'visit' ? r.id : r.visit_id)).filter((x): x is string => !!x))];
   const forgotten = new Set<string>();
-  const knownDomains = new Map<string, string>();
   for (const ids of chunk(visitIds, 90)) {
     const f = await env.DB.prepare(`SELECT id FROM forgotten_visit WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all<{ id: string }>();
     for (const row of f.results) forgotten.add(row.id);
-    if (tombstones.some((t) => t.target_type === 'domain')) {
-      const d = await env.DB.prepare(`SELECT id, domain FROM visit WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all<{ id: string; domain: string }>();
-      for (const row of d.results) knownDomains.set(row.id, row.domain);
-    }
   }
-  for (const r of kept) if (r.type === 'visit') knownDomains.set(r.id, r.domain);
 
   const toStore: Valid[] = [];
   const newlyForgotten: string[] = [];
   for (const r of kept) {
     const vid = r.type === 'visit' ? r.id : r.visit_id;
-    const dom = vid ? knownDomains.get(vid) : undefined;
+    const dom = domainOf(r);
     if ((vid && forgotten.has(vid)) || tombstones.some((t) => coveredBy(r, t, dom))) {
       rejected.push({ id: r.id, reason: 'deleted' });
       if (r.type === 'visit' && !forgotten.has(r.id)) {

@@ -3,6 +3,7 @@
 import { browser } from 'wxt/browser';
 import { Engine, REFRESH_ALARM, SYNC_ALARM } from '../lib/engine';
 import { errStr } from '../lib/http';
+import { pingWith, reinjectContentScripts } from '../lib/reinject';
 import type { ActionResult, ToSw } from '../lib/types';
 
 export default defineBackground({
@@ -94,7 +95,10 @@ export default defineBackground({
     // ---- alarms: upload every 30 s, settings + definitions every 6 h --------------------
     guard(() =>
       b.alarms.onAlarm.addListener((a: { name: string }) => {
-        if (a.name === SYNC_ALARM) void engine.sync();
+        if (a.name === SYNC_ALARM) {
+          void engine.sync();
+          void engine.evaluateMedia(); // also how a background-audio span notices the machine slept
+        }
         else if (a.name === REFRESH_ALARM) void engine.refresh(true);
       }),
     );
@@ -114,7 +118,28 @@ export default defineBackground({
       }),
     );
     guard(() => browser.runtime.onStartup.addListener(() => void engine.refresh(true)));
-    guard(() => browser.runtime.onInstalled.addListener(() => void engine.refresh(true)));
+    guard(() =>
+      browser.runtime.onInstalled.addListener((d: { reason?: string }) => {
+        void engine.refresh(true);
+        // Open tabs keep orphaned content scripts after an install, update or reload: put fresh ones in.
+        if (d?.reason === 'install' || d?.reason === 'update') void reinject();
+      }),
+    );
+    const reinject = async (force = false) => {
+      const file = browser.runtime.getManifest().content_scripts?.[0]?.js?.[0];
+      if (!file || !b.scripting?.executeScript || !b.tabs?.query) return null;
+      return reinjectContentScripts(
+        {
+          query: (q) => b.tabs.query(q),
+          ping: force ? async () => false : pingWith((tabId, msg) => b.tabs.sendMessage(tabId, msg)),
+          executeScript: (tabId, f) => b.scripting.executeScript({ target: { tabId }, files: [f] }),
+        },
+        file,
+      );
+    };
+    // For verify/verify.mjs only (reachable from the worker's own global scope, never from web pages):
+    // the test browser can't reload a command-line-loaded extension, so it calls this directly.
+    (globalThis as Record<string, unknown>).__rotreportReinject = reinject;
 
     // ---- every worker start ---------------------------------------------------------
     void (async () => {

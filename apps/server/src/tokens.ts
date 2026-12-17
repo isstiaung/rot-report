@@ -110,16 +110,17 @@ export async function redeemPairingCode(env: Env, rawCode: string, ip: string, r
   )
     .bind(ip, since)
     .first<{ mine: number | null; total: number }>();
-  if ((fails?.mine ?? 0) >= PAIR_MAX_FAILS_PER_IP || (fails?.total ?? 0) >= PAIR_MAX_FAILS_GLOBAL) {
-    return { ok: false, status: 429, error: 'too_many_attempts' };
-  }
+  if ((fails?.mine ?? 0) >= PAIR_MAX_FAILS_PER_IP) return { ok: false, status: 429, error: 'too_many_attempts' };
 
-  const code = rawCode.slice(0, 64).toUpperCase().replace(/[^0-9A-Z]/g, '');
+  // Crockford base32 reading: O is 0, I and L are 1 (the alphabet has none of them), so a typed code still works.
+  const code = rawCode.slice(0, 64).toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, '');
   const row = await env.DB.prepare(
     'SELECT code_hash, device_name FROM pairing_code WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?'
   )
     .bind(await sha256(code), now)
     .first<{ code_hash: string; device_name: string }>();
+  // The global cap limits guessing; it never locks out someone holding a valid code.
+  if (!row && (fails?.total ?? 0) >= PAIR_MAX_FAILS_GLOBAL) return { ok: false, status: 429, error: 'too_many_attempts' };
   if (!row) {
     await env.DB.batch([
       env.DB.prepare('INSERT INTO pair_attempt (ip, at) VALUES (?, ?)').bind(ip, now),

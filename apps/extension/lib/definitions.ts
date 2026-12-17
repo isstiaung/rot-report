@@ -2,6 +2,7 @@
 // steps 1–3 (signature → min_core → sha256 → schema → privacy floor); this module does the
 // fetching, keeps last-good, and picks per site: newest valid remote → last-good → bundled.
 import {
+  compareDefinitionVersions,
   privacyFloorOk,
   semverLte,
   verifyDefinitionUpdate,
@@ -24,8 +25,8 @@ export interface DefsState {
 
 export const DEFS_KEY = 'definitions';
 
-/** Site versions are `YYYY.MM.DD-n`, compared as strings (spec/site-definition.md). */
-export const newer = (a: string, b: string) => a > b;
+/** Site versions are `YYYY.MM.DD-n`: date, then n as a number, so `-10` is newer than `-9` (core's compare). */
+export const newer = (a: string, b: string) => compareDefinitionVersions(a, b) > 0;
 
 /** What the collector should run with now, and where each definition came from. */
 export function effectiveDefinitions(
@@ -101,7 +102,7 @@ export async function updateDefinitions(d: DefsDeps): Promise<DefsOutcome> {
   const current: Record<string, string | undefined> = {};
   for (const id of new Set([...Object.keys(bundledById), ...Object.keys(state.lastGood)])) {
     const versions = [state.lastGood[id]?.def.version, bundledById[id]?.version].filter((v): v is string => !!v);
-    current[id] = versions.sort().at(-1);
+    current[id] = versions.sort(compareDefinitionVersions).at(-1);
   }
   let unauthorized = false;
   const res = await verifyDefinitionUpdate({

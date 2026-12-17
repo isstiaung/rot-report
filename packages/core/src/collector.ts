@@ -26,6 +26,7 @@ import {
   type Source,
   type VisitRecord,
 } from './types';
+import { deviceTimeZone } from './tz';
 import { ulid } from './ulid';
 import { domainOf, exclusionReason, genericKeepParams, normalizeUrl, type ExclusionReason } from './url';
 import { COLLECTOR_VERSION } from './version';
@@ -140,6 +141,8 @@ interface Visit {
   blockerActive: boolean;
   feedMode: FeedMode;
   emitted: boolean;
+  /** The page was visible at some point. A tab loaded in the background and never looked at emits nothing. */
+  seen: boolean;
   lastHeartbeatAt?: number;
   lastActiveAt: number;
   lastEngagedMs: number;
@@ -152,13 +155,7 @@ function stripUndefined<T extends object>(o: T): T {
   return o;
 }
 
-function timeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  } catch {
-    return 'UTC';
-  }
-}
+
 
 export function createCollector(opts: CollectorOptions): Collector {
   const win: Window = opts.window ?? (globalThis as unknown as Window);
@@ -209,7 +206,7 @@ export function createCollector(opts: CollectorOptions): Collector {
       schema_version: SCHEMA_VERSION,
       collector_version: COLLECTOR_VERSION,
       device_id: opts.deviceId,
-      tz: timeZone(),
+      tz: deviceTimeZone(now()),
       utc_offset_min: -new Date(now()).getTimezoneOffset(),
     };
   }
@@ -367,6 +364,7 @@ export function createCollector(opts: CollectorOptions): Collector {
       blockerActive: false,
       feedMode: 'normal',
       emitted: false,
+      seen: visible(),
       lastActiveAt: t,
       lastEngagedMs: 0,
       lastScrollSent: 0,
@@ -404,7 +402,9 @@ export function createCollector(opts: CollectorOptions): Collector {
     const end = v.ended ?? t;
     const engaged = v.clock.engagedMs(t);
     const policy: TextPolicy = textPolicyFor(settings, v.domain, { adapter: !!v.adapter, article: v.pageType === 'article' });
-    const text = applyPagePolicy(policy, v.title, v.adapter ? '' : v.excerpt, settings.caps);
+    // A results page's title carries the query ("symptoms of … - Google Search"); keep it only under a `full` policy.
+    const title = v.pageType === 'search' && policy !== 'full' ? '' : v.title;
+    const text = applyPagePolicy(policy, title, v.adapter ? '' : v.excerpt, settings.caps);
     return stripUndefined({
       type: 'visit' as const,
       id: v.id,
@@ -504,6 +504,7 @@ export function createCollector(opts: CollectorOptions): Collector {
       measureScroll(v);
       scanItems(t);
     }
+    if (!v.seen) return;
     const engaged = v.clock.engagedMs(t);
     const changed = engaged > v.lastEngagedMs || v.maxScroll > v.lastScrollSent || !v.emitted;
     if (force || changed) {
@@ -682,6 +683,13 @@ export function createCollector(opts: CollectorOptions): Collector {
 
   function onVisibility(): void {
     const t = now();
+    // First time a background-loaded tab is shown: the visit starts now.
+    if (visit && !visit.seen && !visit.ended && visible()) {
+      visit.seen = true;
+      visit.id = ulid(t);
+      visit.startedAt = t;
+      visit.lastActiveAt = t;
+    }
     if (visible()) activity(t);
     if (!visit) return;
     visit.clock.setVisible(visible(), t);

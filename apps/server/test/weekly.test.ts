@@ -107,7 +107,19 @@ describe('weekly email', () => {
     expect(again.weekly).toEqual({ skipped: 'done' });
     expect(t.sent).toHaveLength(1);
     const tuesday = await runHourly(t.env, at('2026-12-22T00:07:00Z'));
-    expect(tuesday.weekly).toBeUndefined();
+    expect(tuesday.weekly).toEqual({ skipped: 'done' });
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it('a missed Monday catches up later in the week without waiting for labels', async () => {
+    await seedWeek();
+    await t.env.DB.batch([t.env.DB.prepare('DELETE FROM job_run'), t.env.DB.prepare('DELETE FROM weekly_summary')]);
+    await saveSettings(t.env.DB, { home_tz: 'Asia/Tokyo', schedule: { email_hour: 8, email_wait_hours: 2 } });
+    const before = t.sent.length;
+    // Wednesday 09:07 in Tokyo, a batch still running, Monday never ran.
+    const wed = await runHourly(t.env, at('2026-12-23T00:07:00Z'));
+    expect((wed.weekly as { result: { status: string } }).result.status).toBe('sent');
+    expect(t.sent).toHaveLength(before + 1);
   });
 
   it('runWeeklySummary is idempotent and stores the narrative', async () => {

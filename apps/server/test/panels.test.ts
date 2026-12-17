@@ -80,7 +80,7 @@ describe('sessions, checks and focus (PRD §10.1)', () => {
   });
 
   it('a check is a feed or news visit more than 5 minutes after the previous one on that site (any device)', () => {
-    const v = (domain: string, start: string, end: string, page_type = 'feed', category: string | null = null) => ({ domain, page_type, category, started_at: at(start), end_at: at(end) });
+    const v = (domain: string, start: string, end: string, page_type = 'feed', category: string | null = null, engaged_ms = 30_000) => ({ domain, page_type, category, started_at: at(start), end_at: at(end), engaged_ms });
     const checks = computeChecks(
       [
         v('x.com', '2026-12-14T08:00:00Z', '2026-12-14T08:02:00Z'), // check
@@ -89,10 +89,17 @@ describe('sessions, checks and focus (PRD §10.1)', () => {
         v('nytimes.com', '2026-12-14T08:20:30Z', '2026-12-14T08:25:00Z', 'article', 'news'), // check (news)
         v('blog.example', '2026-12-14T08:30:00Z', '2026-12-14T08:31:00Z', 'article', 'technology'), // not feed/news
         v('x.com', '2026-12-14T08:25:00Z', '2026-12-14T08:26:00Z'), // 4 min after previous end: not a check
+        v('news.example', '2026-12-14T08:40:00Z', '2026-12-14T08:50:00Z', 'article', 'news', 0), // background tab never seen: not a check
       ],
       5 * MIN
     );
     expect(checks.map((c) => `${c.domain}@${new Date(c.started_at).toISOString().slice(11, 16)}`)).toEqual(['x.com@08:00', 'x.com@08:20', 'nytimes.com@08:20']);
+  });
+
+  it('a late-night window that wraps midnight (23 → 5) counts time on both sides of midnight', () => {
+    expect(msInLocalWindow(at('2026-12-14T23:30:00Z'), at('2026-12-15T01:30:00Z'), 'UTC', 23, 5)).toBe(120 * MIN);
+    expect(msInLocalWindow(at('2026-12-14T12:00:00Z'), at('2026-12-14T13:00:00Z'), 'UTC', 23, 5)).toBe(0);
+    expect(msInLocalWindow(at('2026-12-14T04:00:00Z'), at('2026-12-14T06:00:00Z'), 'UTC', 23, 5)).toBe(60 * MIN);
   });
 
   it('focus: switches per focused hour and focused stretches on one page', () => {

@@ -14,11 +14,41 @@ export function normalizeUrl(raw: string, keepParams: readonly string[] = []): s
     if (v !== null) kept.set(p, v);
   }
   u.search = kept.toString();
+  u.pathname = redactTokens(u.pathname);
   u.hash = '';
   u.username = '';
   u.password = '';
   u.hostname = u.hostname.toLowerCase();
   return u.toString();
+}
+
+/**
+ * Path segments that look like secrets (magic-link and reset tokens, JWTs) become `:token`. A segment is a token if it
+ * is JWT-shaped (three dot-separated base64url parts), or if it is 32+ base64url characters mixing letters and digits
+ * and either one of its `-`/`_` parts is a 16+ character letter-and-digit run, or it mixes upper and lower case with
+ * long parts (average 10+ characters, unlike a title such as `List_of_2019_films`). Kept: article slugs, numeric ids
+ * (X statuses), Instagram shortcodes, YouTube channel and Spotify ids (22–24 characters). Commit SHAs are redacted.
+ */
+const JWT_SEGMENT = /^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$/;
+export function isTokenSegment(seg: string): boolean {
+  let s = seg;
+  try {
+    s = decodeURIComponent(seg);
+  } catch {
+    /* keep raw */
+  }
+  if (JWT_SEGMENT.test(s)) return true;
+  if (s.length < 32 || !/^[A-Za-z0-9_-]+$/.test(s) || !/[0-9]/.test(s) || !/[A-Za-z]/.test(s)) return false;
+  const parts = s.split(/[-_]/).filter(Boolean);
+  if (parts.some((p) => p.length >= 16 && /[0-9]/.test(p) && /[A-Za-z]/.test(p))) return true;
+  const avg = parts.reduce((n, p) => n + p.length, 0) / Math.max(1, parts.length);
+  return avg >= 10 && /[A-Z]/.test(s) && /[a-z]/.test(s);
+}
+function redactTokens(path: string): string {
+  return path
+    .split('/')
+    .map((seg) => (seg && isTokenSegment(seg) ? ':token' : seg))
+    .join('/');
 }
 
 /**
@@ -60,11 +90,30 @@ export const DEFAULT_EXCLUDED_HOSTS: readonly string[] = [
   'paypal.com', 'www.paypal.com', 'checkout.stripe.com', 'pay.google.com',
 ];
 
-/** Path patterns that mark auth or payment pages on any host. */
-const SENSITIVE_PATH = /\/(login|log-in|signin|sign-in|signup|sign-up|oauth|authorize|sso|saml|password|reset|2fa|mfa|checkout|payment|billing)(\/|$|\?)/i;
+/** Path segments that mark auth, account-recovery, one-time-link or payment pages on any host. */
+const SENSITIVE_PATH =
+  /\/(login|log-in|signin|sign-in|signup|sign-up|oauth|authorize|auth|sso|saml|password|reset|reset-password|password-reset|forgot-password|forgot|magic|magic-link|magiclink|invite|invitation|verify|verify-email|email-verification|confirm|confirmation|activate|unsubscribe|2fa|mfa|otp|checkout|payment|payments|billing)(\/|$|\?)/i;
 
-/** Hosts that look like banks or health portals. A heuristic; users add their own exact hosts in settings. */
-const SENSITIVE_HOST = /(^|\.)(bank|banking|onlinebanking|netbanking|mychart|patient|health|clinic|pharmacy)[a-z0-9-]*\./i;
+/**
+ * Hosts that look like banks or health portals: the keyword anywhere in a host label (hdfcbank.com, mybank.example.com,
+ * mayoclinic.org). A heuristic that errs private; users can allow a host back in settings.
+ */
+const SENSITIVE_HOST = /(^|\.)[a-z0-9-]*(bank|mychart|patient|health|clinic|pharmacy|hospital|insurance)[a-z0-9-]*\./i;
+
+/** Banks, brokers, payment apps and health portals whose names don't contain a keyword. */
+export const SENSITIVE_HOSTS: readonly string[] = [
+  // banks and cards
+  'chase.com', 'wellsfargo.com', 'citi.com', 'citibank.com', 'capitalone.com', 'americanexpress.com', 'discover.com',
+  'usbank.com', 'onlinesbi.sbi', 'sbi.co.in', 'sbicard.com', 'kotak.com', 'barclays.co.uk', 'hsbc.com', 'hsbc.co.in',
+  'monzo.com', 'revolut.com', 'wise.com', 'n26.com',
+  // brokers and investments
+  'schwab.com', 'fidelity.com', 'vanguard.com', 'robinhood.com', 'zerodha.com', 'groww.in', 'upstox.com', 'etrade.com',
+  // payments
+  'venmo.com', 'cash.app', 'paytm.com', 'phonepe.com', 'dashboard.razorpay.com', 'dashboard.stripe.com', 'pay.amazon.com',
+  'pay.amazon.in',
+  // health
+  'practo.com', '1mg.com', 'apollo247.com', 'zocdoc.com', 'onemedical.com', 'teladoc.com',
+];
 
 export interface ExclusionSettings {
   /** User-added hosts (exact host or parent domain). */
@@ -112,7 +161,7 @@ export function exclusionReason(raw: string, s: ExclusionSettings = {}): Exclusi
   const allowed = s.allowedHosts && hostMatches(host, s.allowedHosts);
   if (!allowed) {
     if (hostMatches(host, DEFAULT_EXCLUDED_HOSTS)) return 'default_host';
-    if (SENSITIVE_HOST.test(`${host}.`)) return 'sensitive_host';
+    if (SENSITIVE_HOST.test(`${host}.`) || hostMatches(host, SENSITIVE_HOSTS)) return 'sensitive_host';
   }
   if (SENSITIVE_PATH.test(u.pathname)) return 'sensitive_path';
   return null;

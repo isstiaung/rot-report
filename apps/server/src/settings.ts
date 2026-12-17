@@ -378,7 +378,15 @@ export async function saveSettings(db: D1Database, input: unknown): Promise<Sett
 }
 
 /** Text policy for a domain: exact host, then parent domains, then the default. */
-export function textPolicyFor(settings: Settings, domain: string): TextPolicy {
+/**
+ * Same rule as core's textPolicyFor (D-7): a per-domain policy wins (host or a parent domain); else `full` for
+ * adapter sites (feed items, visits with an adapter surface) and article pages; else the settings default.
+ */
+export function textPolicyFor(
+  settings: Settings,
+  domain: string,
+  kind: { adapter?: boolean; article?: boolean } = {}
+): TextPolicy {
   let d = domain.toLowerCase();
   while (d) {
     const p = settings.text_policy.domains[d];
@@ -387,7 +395,40 @@ export function textPolicyFor(settings: Settings, domain: string): TextPolicy {
     if (dot < 0) break;
     d = d.slice(dot + 1);
   }
+  if (kind.adapter || kind.article) return 'full';
   return settings.text_policy.default;
+}
+
+/** Host for a feed item whose visit the server has never seen. */
+export const PLATFORM_HOSTS: Record<string, string> = { x: 'x.com', instagram: 'instagram.com', hn: 'news.ycombinator.com' };
+
+/** SQL for an item's host: its visit's domain, else its platform's host. `item` and `visit` are table aliases. */
+export function itemDomainSql(item = 'i', visit = 'v'): string {
+  const cases = Object.entries(PLATFORM_HOSTS).map(([p, h]) => `WHEN '${p}' THEN '${h}'`).join(' ');
+  return `coalesce(${visit}.domain, CASE ${item}.platform ${cases} END)`;
+}
+
+/** May this item's text go to the Claude API? Same checks as URLs: exclusions, text policy, categories switched off. */
+export function itemSendable(settings: Settings, domain: string | null, dcat: string | null): string | null {
+  if (domain && isUserExcluded(settings, domain)) return 'excluded';
+  if (domain && textPolicyFor(settings, domain, { adapter: true }) !== 'full') return 'text_policy';
+  if (dcat && settings.ai.categories_off.includes(dcat)) return 'category_off';
+  return null;
+}
+
+/** Platforms whose item "author" is a poster, not a source (HN submitters and commenters). */
+export const NON_SOURCE_PLATFORMS = ['hn'];
+
+export function domainMatches(domain: string, target: string): boolean {
+  return domain === target || domain.endsWith(`.${target}`);
+}
+
+/** The user's "never record" list, minus hosts they allowed back. */
+export function isUserExcluded(settings: Settings, domain: string): boolean {
+  return (
+    settings.exclusions.extra_hosts.some((h) => domainMatches(domain, h)) &&
+    !settings.exclusions.allowed_hosts.some((h) => domainMatches(domain, h))
+  );
 }
 
 // ------------------------------------------------------------------------------------------- device view

@@ -4,6 +4,7 @@
 // Env: HEADED=1 to watch it.
 import { chromium } from 'playwright';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PAIR_CODE, startMockServer } from './mock-server.mjs';
@@ -41,6 +42,27 @@ async function until(fn, timeout = 20000, step = 250) {
 
 const server = await startMockServer();
 console.log(`mock server ${server.url}`);
+// Some other website (a login page, a blog): answers HTML to everything, like a wrong address would.
+const notRr = http.createServer((_req, res) => {
+  res.writeHead(404, { 'content-type': 'text/html' });
+  res.end('<!doctype html><title>Not found</title><h1>Not found</h1>');
+});
+await new Promise((r) => notRr.listen(0, '127.0.0.1', r));
+const notRrUrl = `http://127.0.0.1:${notRr.address().port}`;
+/** Count of records waiting in the extension's upload buffer (IndexedDB), read from an extension page. */
+const bufferCount = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const r = indexedDB.open('rotreport');
+        r.onsuccess = () => {
+          const c = r.result.transaction('buffer').objectStore('buffer').count();
+          c.onsuccess = () => resolve(c.result);
+          c.onerror = () => reject(c.error);
+        };
+        r.onerror = () => reject(r.error);
+      }),
+  );
 const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chromium', // full Chromium in new headless mode; headless-shell can't load extensions
   headless: !process.env.HEADED,
@@ -56,7 +78,7 @@ try {
   check('extension id pinned by manifest key', id === EXPECTED_ID, id);
   const base = `chrome-extension://${id}`;
   const manifest = JSON.parse(fs.readFileSync(path.join(ext, 'manifest.json'), 'utf8'));
-  check('manifest: permissions are the documented set', JSON.stringify([...manifest.permissions].sort()) === JSON.stringify(['alarms', 'idle', 'storage', 'tabs', 'webNavigation']), manifest.permissions);
+  check('manifest: permissions are the documented set', JSON.stringify([...manifest.permissions].sort()) === JSON.stringify(['alarms', 'idle', 'scripting', 'storage', 'tabs', 'webNavigation']), manifest.permissions);
   check('manifest: no downloads, host <all_urls>, version matches package.json', !manifest.permissions.includes('downloads') && manifest.host_permissions?.[0] === '<all_urls>' && manifest.version === JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
 
   // 1. Popup before pairing.
@@ -67,16 +89,28 @@ try {
   await popup0.close();
 
   // 2. Pair through the options page.
-  const options = await ctx.newPage();
+  let options = await ctx.newPage();
   await options.goto(`${base}/options.html`);
   await options.waitForSelector('body[data-ready="1"]');
-  await options.fill('#serverUrl', server.url);
+  const pairResult = async () => {
+    await options.click('#pair');
+    await options.waitForFunction(() => /Connected|Not connected/.test(document.querySelector('#pairMsg')?.textContent ?? ''), null, { timeout: 15000 });
+    const m = await options.textContent('#pairMsg');
+    await options.evaluate(() => (document.querySelector('#pairMsg').textContent = ''));
+    return m;
+  };
+  // A wrong address (some other site) gets a plain answer, not "HTTP 404".
+  await options.fill('#serverUrl', `${notRrUrl}/app`);
+  await options.fill('#code', 'abcde12345');
+  const wrongMsg = await pairResult();
+  check('pairing with an address that isn’t a Rot Report server says so plainly', /isn’t a Rot Report server/.test(wrongMsg), wrongMsg);
+  // Pasting the dashboard link (what people naturally copy) pairs with the server itself.
+  await options.fill('#serverUrl', `${server.url}/app/devices`);
   await options.fill('#code', 'abcde12345'); // lower case, no dash: accepted
   await options.fill('#deviceName', 'Playwright Chromium');
-  await options.click('#pair');
-  await options.waitForFunction(() => /Connected|Not connected/.test(document.querySelector('#pairMsg')?.textContent ?? ''), null, { timeout: 15000 });
-  const pairMsg = await options.textContent('#pairMsg');
-  check('pairing via POST /pair', /Connected as Playwright Chromium/.test(pairMsg), pairMsg);
+  const pairMsg = await pairResult();
+  check('pairing via POST /pair, with the dashboard link pasted as the server URL', /Connected as Playwright Chromium/.test(pairMsg), pairMsg);
+  check('the dashboard link was reduced to the server origin', !server.state.calls.some((c) => c.path.startsWith('/app/')), server.state.calls.map((c) => c.path).join(' '));
   const store = await options.evaluate(() => chrome.storage.local.get(null));
   check('token stored in storage.local', store.config?.token?.startsWith('idt_') && store.config.serverUrl === server.url);
   check('device id is a ULID', ULID.test(store.deviceId ?? ''), store.deviceId);
@@ -191,7 +225,7 @@ try {
   await hn.goto('https://news.ycombinator.com/', { waitUntil: 'domcontentloaded', timeout: 30000 });
   await hn.bringToFront();
   await sleep(300);
-  const popup = await ctx.newPage();
+  let popup = await ctx.newPage();
   await popup.goto(`${base}/popup.html`);
   await popup.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
   const engaged = await popup.textContent('#engaged');
@@ -245,6 +279,33 @@ try {
   await options.uncheck('#forceContentOnly');
   await until(async () => (await options.evaluate(() => chrome.storage.local.get('capabilities'))).capabilities?.mode === 'full', 5000);
 
+  // 4c. After an update, open tabs get a fresh content script (lib/reinject.ts via onInstalled). The test
+  // browser can't reload a command-line-loaded extension, so the worker's re-inject runs directly.
+  await hn.goto('https://news.ycombinator.com/ask', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await sleep(1500);
+  const hnTabs = await sw.evaluate(() => chrome.tabs.query({ url: 'https://news.ycombinator.com/*' }).then((t) => t.map((x) => x.id)));
+  const r1 = await sw.evaluate(() => globalThis.__rotreportReinject(false));
+  check('re-inject skips tabs whose content script is live (ping answered)', r1 && hnTabs.every((id) => r1.skipped.includes(id)) && !r1.injected.some((id) => hnTabs.includes(id)), JSON.stringify(r1));
+  const injectAt = Date.now();
+  const r2 = await sw.evaluate(() => globalThis.__rotreportReinject(true));
+  check('re-inject puts the built content script into open web tabs (scripting permission, file path)', r2 && hnTabs.every((id) => r2.injected.includes(id)), JSON.stringify(r2));
+  await sleep(1500);
+  await hn.bringToFront();
+  for (let i = 0; i < 6; i++) {
+    await hn.mouse.move(300 + i * 11, 320);
+    await hn.mouse.wheel(0, 200);
+    await sleep(800);
+  }
+  await hn.goto('https://example.org/', { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
+  await sleep(1000);
+  await options.bringToFront();
+  await options.click('#sync');
+  const askVisit = await until(() => {
+    const v = [...server.state.records.values()].filter((r) => r.type === 'visit' && new URL(r.url).pathname === '/ask' && r.started_at >= injectAt - 500);
+    return v.length ? v : null;
+  }, 15000);
+  check('the re-injected content script measures the already-open page', askVisit?.some((v) => v.engaged_ms > 0), askVisit ? askVisit.map((v) => `engaged ${v.engaged_ms}`).join(', ') : 'no /ask visit after re-inject');
+
   // 5. Revoked token → 401 → re-pair shown, uploads stop.
   server.state.revoked = true;
   await options.bringToFront();
@@ -255,6 +316,22 @@ try {
   await popup.reload();
   await popup.waitForSelector('body[data-ready="1"]');
   check('popup shows "re-pair needed"', (await popup.textContent('#health')) === 're-pair needed' && (await popup.isVisible('#repair')));
+  // While the token is rejected nothing new is recorded (it could never upload).
+  await sleep(500);
+  const heldBefore = await bufferCount(options);
+  const paused = await ctx.newPage();
+  await paused.goto('https://news.ycombinator.com/show', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await paused.bringToFront();
+  for (let i = 0; i < 4; i++) {
+    await paused.mouse.move(300, 300 + i * 9);
+    await paused.mouse.wheel(0, 250);
+    await sleep(700);
+  }
+  await paused.goto('https://example.org/', { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
+  await sleep(1500);
+  const heldAfter = await bufferCount(options);
+  check('re-pair needed: browsing records nothing new', heldAfter <= heldBefore, `${heldBefore} → ${heldAfter} buffered`);
+  await paused.close();
 
   // 6. Disconnect forgets token + buffer.
   options.once('dialog', (d) => d.accept());
@@ -269,6 +346,7 @@ try {
   fs.writeFileSync(path.join(out, 'checks.json'), JSON.stringify(checks, null, 2));
   await ctx.close();
   await server.close();
+  await new Promise((r) => notRr.close(r));
   const failed = checks.filter((c) => !c.ok && !c.soft).length;
   const warned = checks.filter((c) => !c.ok && c.soft).length;
   console.log(`\n${checks.length - failed - warned}/${checks.length} passed, ${failed} failed, ${warned} warnings`);

@@ -14,7 +14,7 @@ import { addDays, localDay, parseInstant } from './time';
 import { createMachineToken, createPairingCode, listMachineTokens, revokeMachineToken } from './tokens';
 import { errorJson, json, notFound } from './util';
 import { getStoredSummary, runWeeklySummary } from './weekly';
-import { runBackup } from './backup';
+import { replaceBackupsAfterForget, runBackup } from './backup';
 
 /** State-changing calls must be same-origin JSON: blocks CSRF through the Access cookie. */
 export function sameOriginJson(request: Request, origin: string): boolean {
@@ -181,6 +181,10 @@ export async function handleApi(request: Request, env: Env, path: string, ctx?: 
     if (t.target_type === 'domain' && typeof b.stop_recording !== 'boolean')
       return errorJson('choice_required', 400, 'Send stop_recording: true (also exclude the site from now on) or false (past only).');
     const result = await forget(db, t.target_type, t.target);
+    // Backups are full copies: replace them so the forgotten data is gone there too.
+    const backups = replaceBackupsAfterForget(env).catch((err) => console.error('backup refresh after forget failed', err));
+    if (ctx) ctx.waitUntil(backups);
+    else await backups;
     if (t.target_type === 'domain' && b.stop_recording === true) {
       const s = await loadSettings(db);
       await saveSettings(db, {

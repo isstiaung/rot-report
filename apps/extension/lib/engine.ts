@@ -2,13 +2,14 @@
 // tags, and the tab/window/navigation signals the content scripts can't see themselves.
 // entrypoints/background.ts wires browser events to the methods here.
 import { browser } from 'wxt/browser';
-import { exclusionReason, SCHEMA_VERSION, ulid, type CaptureRecord, type FocusSpanRecord } from '@info-diet/core';
+import { deviceTimeZone, exclusionReason, SCHEMA_VERSION, ulid, type CaptureRecord, type FocusSpanRecord } from '@info-diet/core';
 import { RecordBuffer } from './buffer';
 import { BUNDLED_DEFINITIONS, CORE_VERSION, PUBLIC_KEYS } from './bundled';
 import { effectiveDefinitions, loadDefsState, updateDefinitions } from './definitions';
-import { apiUrl, authHeaders, errorFrom, errStr, normalizeServerUrl } from './http';
+import { apiUrl, authHeaders, errorFrom, errStr, normalizeServerUrl, NOT_A_SERVER, pairFailureMessage, plainNetworkError } from './http';
 import { Db } from './idb';
 import { localDay } from './merge';
+import { stepMedia, type MediaState } from './media';
 import { mapTransition, pageKey } from './nav';
 import { rollupAdd, rollupForget, rollupPrune, visitDomains } from './rollup';
 import { loadSettings, refreshSettings, REFRESH_EVERY_MS, type SettingsCache } from './settings';
@@ -37,7 +38,6 @@ export const REFRESH_ALARM = 'refresh';
 const ACTIVITY_SYNC_MIN_GAP_MS = 30_000;
 const OPENER_TTL_MS = 2 * 60_000;
 const NAV_TTL_MS = 2 * 60_000;
-const MIN_MEDIA_SPAN_MS = 1000;
 
 type Tab = { id?: number; windowId?: number; url?: string; title?: string; active?: boolean; audible?: boolean; incognito?: boolean };
 
@@ -46,7 +46,7 @@ interface Session {
   tabNav: Record<string, { transition: NavTransition; url: string; at: number }>;
   tabOpener: Record<string, { openerItem: OpenerItem; at: number }>;
   pendingOpeners: { sourceTabId?: number; href: string; openerItem: OpenerItem; at: number }[];
-  media?: { startedAt: number } | null;
+  media?: MediaState | null;
   lastWebTab?: { id: number; url: string; title: string };
   locked?: boolean;
 }
@@ -161,6 +161,8 @@ export class Engine {
 
   async ingest(records: CaptureRecord[], sender?: { tab?: Tab }): Promise<ActionResult> {
     if (!(await getConfig())?.token) return { ok: false, error: 'unpaired' };
+    // The server rejected the token: nothing can upload, so don't keep recording until the user pairs again.
+    if ((await getStatus()).needsRepair) return { ok: false, error: 'needs-repair' };
     const valid = records.filter((r) => r && typeof r === 'object' && (r.type === 'visit' || r.type === 'item' || r.type === 'focus_span'));
     if (!valid.length) return { ok: true, added: 0 };
     const ts = await this.tombstones();
@@ -172,6 +174,7 @@ export class Engine {
       lookup = (id) => map.get(id);
     }
     const res = await this.buffer.add(valid, ts, lookup);
+    if (res.evicted) await patchStatus((st) => ({ bufferEvicted: (st.bufferEvicted ?? 0) + res.evicted }));
     const kept = ts.length ? valid.filter((r) => !ts.some((t) => tombstoneCovers(r, t, lookup))) : valid;
     await rollupAdd(this.db, kept).catch(() => {});
     this.scheduleActivitySync();
@@ -207,6 +210,7 @@ export class Engine {
           { force },
         );
         if (out.kind === 'ok' && out.remaining) setTimeout(() => void this.sync(), 1000);
+        if (out.kind === 'unauthorized') await this.pauseRecording();
         return out;
       } catch (e) {
         await patchStatus({ lastError: `sync: ${errStr(e)}`, lastErrorAt: Date.now() });
@@ -275,7 +279,18 @@ export class Engine {
   }
 
   private async markUnauthorized(): Promise<void> {
-    await patchStatus({ needsRepair: true, lastError: 'The server rejected this device’s token (401). Pair the device again.', lastErrorAt: Date.now() });
+    await patchStatus({
+      needsRepair: true,
+      lastError: 'The server rejected this device’s token (401). Recording is paused until you pair this device again.',
+      lastErrorAt: Date.now(),
+    });
+    await this.pauseRecording();
+  }
+
+  /** Token rejected: content scripts stop their collectors (pairing again restarts them through the config change). */
+  private async pauseRecording(): Promise<void> {
+    await this.session.update((s) => (s.media = null));
+    await this.broadcast({ type: 'stop' });
   }
 
   /** Content scripts watch this key and re-read settings + definitions when it changes. */
@@ -313,6 +328,7 @@ export class Engine {
 
   async bootstrap(sender?: { tab?: Tab; url?: string }): Promise<Bootstrap | { paired: false }> {
     if (!(await getConfig())?.token) return { paired: false };
+    if ((await getStatus()).needsRepair) return { paired: false };
     const [deviceId, settings, defs] = await Promise.all([this.deviceId(), this.settings(), this.definitions()]);
     return { paired: true, deviceId, settings, definitions: defs.definitions, hints: await this.hintsFor(sender?.tab, sender?.url), mode: this.caps.mode };
   }
@@ -393,6 +409,7 @@ export class Engine {
   async onIdleState(state: string): Promise<void> {
     await this.session.update((s) => (s.locked = state === 'locked'));
     await this.pushFocusHints();
+    await this.evaluateMedia(); // locking ends a background-audio span; unlocking may start one
   }
 
   async onTabActivated(info: { tabId: number; windowId: number }): Promise<void> {
@@ -464,25 +481,20 @@ export class Engine {
       try {
         const tabs = (await browser.tabs.query({ audible: true })) as Tab[];
         const ex = (await this.settings()).exclusions;
-        qualifying = tabs.some(
+        qualifying = !s.locked && tabs.some(
           (t) =>
             isWeb(t.url) &&
             !exclusionReason(t.url!, { extraExcludedHosts: ex?.extra_hosts, allowedHosts: ex?.allowed_hosts }) &&
-            // Background: not the visible tab of the focused window.
-            !(t.active && t.windowId === s.focusedWindowId && !s.locked),
+            // Background: not the visible tab of the focused window. Nothing counts while the screen is locked.
+            !(t.active && t.windowId === s.focusedWindowId),
         );
       } catch {
         return;
       }
     }
-    const now = Date.now();
-    if (qualifying && !s.media) {
-      await this.session.update((x) => (x.media = { startedAt: now }));
-    } else if (!qualifying && s.media) {
-      const startedAt = s.media.startedAt;
-      await this.session.update((x) => (x.media = null));
-      if (now - startedAt >= MIN_MEDIA_SPAN_MS) await this.ingest([await this.mediaSpan(startedAt, now)]);
-    }
+    const step = stepMedia(s.media, qualifying, Date.now());
+    if (JSON.stringify(step.media) !== JSON.stringify(s.media ?? null)) await this.session.update((x) => (x.media = step.media));
+    for (const [a, b] of step.spans) await this.ingest([await this.mediaSpan(a, b)]);
   }
 
   private async mediaSpan(startedAt: number, endedAt: number): Promise<FocusSpanRecord> {
@@ -492,7 +504,7 @@ export class Engine {
       schema_version: SCHEMA_VERSION,
       collector_version: CORE_VERSION,
       device_id: await this.deviceId(),
-      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      tz: deviceTimeZone(startedAt),
       utc_offset_min: -new Date(startedAt).getTimezoneOffset(),
       started_at: startedAt,
       ended_at: endedAt,
@@ -516,20 +528,29 @@ export class Engine {
       if (deviceName?.trim()) body.device_name = deviceName.trim();
       res = await fetch(apiUrl({ serverUrl: base }, '/pair'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     } catch (e) {
-      return { ok: false, error: `Could not reach ${base}: ${errStr(e)}` };
+      return { ok: false, error: `Couldn’t reach ${base}. Check the address and your connection (${errStr(e)}).` };
     }
+    const contentType = res.headers.get('content-type');
     if (!res.ok) {
-      const err = await errorFrom(res);
-      const msg =
-        err.code === 'invalid_or_expired_code'
-          ? 'That code is wrong or expired. Make a new one on the dashboard.'
-          : err.code === 'too_many_attempts'
-            ? 'Too many attempts. Wait 10 minutes and try again.'
-            : err.message;
-      return { ok: false, error: msg };
+      let code: string | undefined;
+      let description: string | undefined;
+      try {
+        const j = (await res.json()) as { error?: string; description?: string };
+        code = j.error;
+        description = j.description;
+      } catch {
+        /* not JSON */
+      }
+      return { ok: false, error: pairFailureMessage(res.status, contentType, code, description) };
     }
-    const j = (await res.json()) as { token: string; token_id?: string; device_name?: string };
-    if (!j.token) return { ok: false, error: 'The server answered without a token.' };
+    let j: { token?: string; token_id?: string; device_name?: string };
+    try {
+      j = (await res.json()) as typeof j;
+    } catch {
+      // 200 with an HTML page: a login screen or some other site answered, not Rot Report.
+      return { ok: false, error: NOT_A_SERVER };
+    }
+    if (!j?.token) return { ok: false, error: NOT_A_SERVER };
     const config: Config = { serverUrl: base, token: j.token, tokenId: j.token_id, deviceName: j.device_name ?? deviceName, pairedAt: Date.now() };
     await browser.storage.local.set({ [K.config]: config, [K.status]: { ...EMPTY_STATUS } });
     this.settingsCache = undefined;
@@ -563,7 +584,7 @@ export class Engine {
       }
       if (!res.ok) return { ok: false, error: (await errorFrom(res)).message };
     } catch (e) {
-      return { ok: false, error: errStr(e) };
+      return { ok: false, error: plainNetworkError(e) };
     }
     const tags = await getTags();
     const k = `${target_type}:${target}`;

@@ -1,4 +1,5 @@
 /** "Forget" (PRD §11.6): cascade to items, spans, labels, aggregates, summaries and FTS, then write a tombstone. */
+import { PLATFORM_HOSTS } from './settings';
 import { addDays, isDay, mondayOf } from './time';
 
 export type ForgetType = 'visit' | 'domain' | 'account' | 'day' | 'all';
@@ -38,9 +39,14 @@ function conditions(type: ForgetType, target: string): Conds {
     case 'domain': {
       const v = 'domain = ? OR domain LIKE ?';
       const b = [target, `%.${target}`];
+      // Items whose visit never arrived are matched by their platform's host.
+      const host = `CASE platform ${Object.entries(PLATFORM_HOSTS).map(([p, h]) => `WHEN '${p}' THEN '${h}'`).join(' ')} END`;
       return {
         visit: [`(${v})`, b],
-        item: [`visit_id IN (SELECT id FROM visit WHERE ${v})`, b],
+        item: [
+          `(visit_id IN (SELECT id FROM visit WHERE ${v}) OR (visit_id NOT IN (SELECT id FROM visit) AND (${host} = ? OR ${host} LIKE ?)))`,
+          [...b, ...b],
+        ],
         span: [`visit_id IN (SELECT id FROM visit WHERE ${v})`, b],
       };
     }
@@ -51,7 +57,7 @@ function conditions(type: ForgetType, target: string): Conds {
         span: ['(local_day = ? OR visit_id IN (SELECT id FROM visit WHERE local_day = ?))', [target, target]],
       };
     case 'account':
-      return { visit: null, item: [`platform || ':' || author = ?`, [target]], span: null };
+      return { visit: null, item: [`lower(platform || ':' || author) = lower(?)`, [target]], span: null };
     case 'all':
       return { visit: ['1 = 1', []], item: ['1 = 1', []], span: ['1 = 1', []] };
   }

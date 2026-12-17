@@ -1,5 +1,5 @@
 import type { Settings } from './settings';
-import { CATEGORIES, textPolicyFor } from './settings';
+import { CATEGORIES, isUserExcluded, itemDomainSql, itemSendable, textPolicyFor } from './settings';
 import { batchAll, chunk, placeholders } from './util';
 
 export type Origin = 'user' | 'rule' | 'list' | 'ai';
@@ -250,7 +250,8 @@ export async function queueForAi(db: D1Database, settings: Settings, now = Date.
     const policy = textPolicyFor(settings, u.domain);
     let state: LabelRow['state'] = 'pending';
     let reason: string | null = null;
-    if (policy === 'none') [state, reason] = ['skipped', 'text_policy_none'];
+    if (isUserExcluded(settings, u.domain)) [state, reason] = ['skipped', 'excluded'];
+    else if (policy === 'none') [state, reason] = ['skipped', 'text_policy_none'];
     else if (!u.title && !u.excerpt) [state, reason] = ['skipped', 'no_text'];
     else if (u.dcat && off.has(u.dcat)) [state, reason] = ['skipped', 'category_off'];
     if (state === 'pending') stats.pending++;
@@ -263,19 +264,23 @@ export async function queueForAi(db: D1Database, settings: Settings, now = Date.
   const { results: items } = await db
     .prepare(
       `SELECT i.platform || ':' || i.platform_item_id AS target, max(i.text) AS text, max(i.blocked_by) AS blocked,
-              min(i.blocked_by IS NULL) AS any_seen
+              min(i.blocked_by IS NULL) AS any_seen, max(${itemDomainSql()}) AS domain, max(ld.category) AS dcat
        FROM item i
+       LEFT JOIN visit v ON v.id = i.visit_id
+       LEFT JOIN label ld ON ld.target_type = 'domain' AND ld.target = ${itemDomainSql()}
        LEFT JOIN label l ON l.target_type = 'item' AND l.target = i.platform || ':' || i.platform_item_id
        WHERE i.first_seen_at >= ? AND l.target IS NULL
        GROUP BY i.platform, i.platform_item_id LIMIT 50000`
     )
     .bind(since)
-    .all<{ target: string; text: string | null; blocked: string | null; any_seen: number }>();
+    .all<{ target: string; text: string | null; blocked: string | null; any_seen: number; domain: string | null; dcat: string | null }>();
   const itemEntries: Parameters<typeof writeLabels>[2] = [];
   for (const it of items) {
     let state: LabelRow['state'] = 'pending';
     let reason: string | null = null;
+    const notSendable = itemSendable(settings, it.domain, it.dcat);
     if (!it.text) [state, reason] = it.blocked ? ['skipped', 'blocked'] : ['skipped', 'no_text'];
+    else if (notSendable) [state, reason] = ['skipped', notSendable];
     if (state === 'pending') stats.pending++;
     else stats.skipped++;
     itemEntries.push({ target: it.target, fields: {}, state, state_reason: reason });

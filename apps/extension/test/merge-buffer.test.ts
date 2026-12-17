@@ -86,7 +86,7 @@ describe('RecordBuffer', () => {
     const buf = new RecordBuffer(freshDb());
     const at = Date.UTC(2026, 11, 17);
     const r = await buf.add([visit({ domain: 'news.example.com' }), visit({ id: 'V2', domain: 'other.org' })], [{ target_type: 'domain', target: 'example.com', at }]);
-    expect(r).toEqual({ added: 1, dropped: 1 });
+    expect(r).toEqual({ added: 1, dropped: 1, evicted: 0 });
     await buf.add([item({ visit_id: 'V2', author: 'pg' }), item({ visit_id: 'V2', platform_item_id: '2', author: 'dang' }), span({ visit_id: 'V2' })]);
     expect(await buf.purge([{ target_type: 'account', target: 'hn:PG', at }])).toBe(1);
     expect(await buf.count()).toBe(3);

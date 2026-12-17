@@ -2,7 +2,8 @@
  * Cron Triggers are UTC; the home time zone is applied here (D-10).
  * - every 15 min: close stale visits, label new domains by rule/list, poll running batches (retry errored once).
  * - hourly: nightly label submit (local label_hour), daily aggregates + canary (local daily_hour),
- *   Monday weekly summary + email (local email_hour, waiting up to email_wait_hours for a running batch).
+ *   weekly summary + email first (Monday from local email_hour, waiting up to email_wait_hours for a running batch;
+ *   catching up later in the week if Monday failed), backup last. Each job is isolated from the others' failures.
  */
 import { pollBatches, submitLabelBatch } from './ai';
 import { computeAggregatesForDay, runCanary } from './daily';
@@ -61,28 +62,49 @@ export async function runHourly(env: Env, now = Date.now()) {
   const local = localParts(now, tz);
   const today = localDay(now, tz);
   const out: Record<string, unknown> = {};
+  // Each job is isolated: one that throws (or runs out of subrequests) never stops the others.
+  const job = async (name: string, fn: () => Promise<unknown>) => {
+    try {
+      out[name] = await fn();
+    } catch (e) {
+      out[name] = { error: e instanceof Error ? e.message : String(e) };
+    }
+  };
 
+  // The weekly email first: it is the one people notice missing. Monday from email_hour; if Monday was missed
+  // (an error, a long wait for labels), it catches up on any later day of the week without waiting.
+  const monday = local.weekday === 1 && local.hour >= settings.schedule.email_hour;
+  if (monday || local.weekday > 1) {
+    const week = addDays(weekStartOf(now, tz), -7);
+    const waitedEnough = local.weekday > 1 || local.hour >= settings.schedule.email_hour + settings.schedule.email_wait_hours;
+    await job('weekly', () =>
+      runOnce(db, 'weekly', week, now, async () => {
+        const r = await runWeeklySummary(env, settings, { now, waitedEnough });
+        return { done: r.status !== 'waiting_for_labels' && r.status !== 'error', result: r };
+      })
+    );
+  }
   if (local.hour >= settings.schedule.label_hour) {
-    out.label = await runOnce(db, 'label_submit', today, now, async () => ({ done: true, result: await submitLabelBatch(env, settings, { now }) }));
+    await job('label', () =>
+      runOnce(db, 'label_submit', today, now, async () => {
+        const r = await submitLabelBatch(env, settings, { now });
+        return { done: r.status !== 'error', result: r }; // a failed submit is retried next hour
+      })
+    );
   }
   if (local.hour >= settings.schedule.daily_hour) {
-    out.daily = await runOnce(db, 'daily', today, now, async () => {
-      const yesterday = addDays(today, -1);
-      for (const d of [addDays(today, -2), yesterday]) await computeAggregatesForDay(db, settings, d, now);
-      const findings = await runCanary(env, settings, yesterday, now);
-      return { done: true, result: { canary: findings } };
-    });
+    await job('daily', () =>
+      runOnce(db, 'daily', today, now, async () => {
+        const yesterday = addDays(today, -1);
+        for (const d of [addDays(today, -2), yesterday]) await computeAggregatesForDay(db, settings, d, now);
+        const findings = await runCanary(env, settings, yesterday, now);
+        return { done: true, result: { canary: findings } };
+      })
+    );
   }
+  // The backup last: it is the heaviest job.
   if (env.BACKUPS && local.hour >= settings.schedule.daily_hour) {
-    out.backup = await runOnce(db, 'backup', weekStartOf(now, tz), now, async () => ({ done: true, result: await runBackup(env, now) }));
-  }
-  if (local.weekday === 1 && local.hour >= settings.schedule.email_hour) {
-    const week = addDays(weekStartOf(now, tz), -7);
-    const waitedEnough = local.hour >= settings.schedule.email_hour + settings.schedule.email_wait_hours;
-    out.weekly = await runOnce(db, 'weekly', week, now, async () => {
-      const r = await runWeeklySummary(env, settings, { now, waitedEnough });
-      return { done: r.status !== 'waiting_for_labels' && r.status !== 'error', result: r };
-    });
+    await job('backup', () => runOnce(db, 'backup', weekStartOf(now, tz), now, async () => ({ done: true, result: await runBackup(env, now) })));
   }
   return out;
 }

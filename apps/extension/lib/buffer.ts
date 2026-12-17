@@ -22,6 +22,9 @@ export interface Batch {
 }
 
 export const MAX_BATCH_RECORDS = 500;
+/** The buffer never holds more than this many records, or anything first buffered longer ago than MAX_BUFFER_AGE_MS: oldest go first. */
+export const MAX_BUFFER_RECORDS = 50_000;
+export const MAX_BUFFER_AGE_MS = 30 * 24 * 3600_000;
 export const MAX_BATCH_BYTES = 1_000_000;
 const ENVELOPE_BYTES = '{"records":[]}'.length;
 const enc = new TextEncoder();
@@ -31,6 +34,8 @@ export class RecordBuffer {
   constructor(
     private db: Db,
     private now: () => number = Date.now,
+    private maxRecords = MAX_BUFFER_RECORDS,
+    private maxAgeMs = MAX_BUFFER_AGE_MS,
   ) {}
 
   /** Upserts records (merging with what is buffered). Records covered by a tombstone are dropped. */
@@ -38,9 +43,9 @@ export class RecordBuffer {
     records: CaptureRecord[],
     tombstones: readonly Tombstone[] = [],
     visitDomain?: (id: string) => string | undefined,
-  ): Promise<{ added: number; dropped: number }> {
+  ): Promise<{ added: number; dropped: number; evicted: number }> {
     const keep = tombstones.length ? records.filter((r) => !coveredByAny(r, tombstones, visitDomain)) : records;
-    if (!keep.length) return { added: 0, dropped: records.length };
+    if (!keep.length) return { added: 0, dropped: records.length, evicted: 0 };
     // Merge duplicates within the call first, so each key is written once.
     const byKey = new Map<string, CaptureRecord>();
     for (const r of keep) {
@@ -60,7 +65,42 @@ export class RecordBuffer {
       };
     }
     await txDone(t);
-    return { added: byKey.size, dropped: records.length - keep.length };
+    const evicted = await this.enforceCaps();
+    return { added: byKey.size, dropped: records.length - keep.length, evicted };
+  }
+
+  /** Drops records first buffered longer ago than the age limit, then the oldest beyond the count limit. Returns how many. */
+  async enforceCaps(): Promise<number> {
+    const db = await this.db.get();
+    const t = db.transaction('buffer', 'readwrite');
+    const s = t.objectStore('buffer');
+    const idx = s.index('at');
+    let evicted = 0;
+    const old = idx.openCursor(IDBKeyRange.upperBound(this.now() - this.maxAgeMs, true));
+    old.onsuccess = () => {
+      const cur = old.result;
+      if (cur) {
+        cur.delete();
+        evicted++;
+        return cur.continue();
+      }
+      const c = s.count();
+      c.onsuccess = () => {
+        let over = c.result - this.maxRecords;
+        if (over <= 0) return;
+        const oldest = idx.openCursor();
+        oldest.onsuccess = () => {
+          const cur2 = oldest.result;
+          if (!cur2 || over <= 0) return;
+          cur2.delete();
+          evicted++;
+          over--;
+          cur2.continue();
+        };
+      };
+    };
+    await txDone(t);
+    return evicted;
   }
 
   /** Oldest-first batch within the ingest limits (≤ 500 records, ≤ 1 MB body). */

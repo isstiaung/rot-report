@@ -27,7 +27,7 @@ describe('validation (spec/records.md § Validation)', () => {
     ['newer schema', { schema_version: 2 }, 'unsupported_schema_version'],
     ['bad enum', { page_type: 'blog' }, 'unknown_page_type'],
     ['bad arrival', { arrival: 'maybe' }, 'unknown_arrival'],
-    ['bad tz', { tz: 'Mars/Olympus' }, 'invalid_tz'],
+    ['non-string tz', { tz: 42 }, 'invalid_tz'],
     ['title over cap', { title: 'x'.repeat(301) }, 'text_over_cap:title'],
     ['excerpt over cap', { excerpt: 'x'.repeat(501) }, 'text_over_cap:excerpt'],
     ['future timestamp', { started_at: NOW + 8 * 86_400_000, last_heartbeat_at: NOW + 8 * 86_400_000 }, 'timestamp_in_future'],

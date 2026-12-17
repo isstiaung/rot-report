@@ -130,6 +130,8 @@ For claude.ai, add a custom connector with the same URL. You approve each client
 
 Once a week the Worker writes a complete, gzipped SQL dump of the database to the R2 bucket, at `weekly/rotreport-YYYY-MM-DD.sql.gz`. It keeps the newest 12. Cloudflare D1 can also undo changes from the last 30 days on its own (`wrangler d1 time-travel`).
 
+**Forget and backups.** When you forget something, the Worker writes a fresh backup and deletes all the older ones, so no backup holds the forgotten data. Two things remain: the list of what you forgot (the tombstones, which devices need so they drop matching records), and D1's own 30-day history, which Cloudflare keeps and which can't be switched off.
+
 To restore into a fresh database:
 
 ```sh

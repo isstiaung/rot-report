@@ -26,7 +26,8 @@ export default defineConfig({
     name: 'Rot Report',
     description: 'Measures (never blocks) what you read and sends it to your own Rot Report server.',
     key: MANIFEST_KEY,
-    permissions: ['storage', 'alarms', 'tabs', 'webNavigation', 'idle'],
+    // scripting: after an update, put a fresh content script into tabs that were already open (lib/reinject.ts).
+    permissions: ['storage', 'alarms', 'tabs', 'webNavigation', 'idle', 'scripting'],
     // Content scripts measure every http(s) page (exclusions are applied at runtime), and the
     // service worker talks to the server URL you enter, which can be any origin.
     host_permissions: ['<all_urls>'],

@@ -68,6 +68,8 @@ export interface SyncStatus {
   settingsFetchedAt?: number;
   definitionsCheckedAt?: number;
   definitionsError?: string;
+  /** Records dropped from the local buffer because it was full or they were too old (buffer.ts caps). */
+  bufferEvicted?: number;
 }
 
 export interface Bootstrap {

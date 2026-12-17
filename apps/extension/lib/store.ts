@@ -14,10 +14,10 @@ export async function getStatus(): Promise<SyncStatus> {
 
 let statusChain: Promise<unknown> = Promise.resolve();
 /** Serialized read-modify-write; `undefined` in the patch clears a field. */
-export function patchStatus(patch: Partial<SyncStatus>): Promise<void> {
+export function patchStatus(patch: Partial<SyncStatus> | ((cur: SyncStatus) => Partial<SyncStatus>)): Promise<void> {
   const run = statusChain.then(async () => {
     const cur = await getStatus();
-    const next: Record<string, unknown> = { ...cur, ...patch };
+    const next: Record<string, unknown> = { ...cur, ...(typeof patch === 'function' ? patch(cur) : patch) };
     for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
     await browser.storage.local.set({ [K.status]: next });
   });

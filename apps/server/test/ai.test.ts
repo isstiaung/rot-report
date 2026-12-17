@@ -162,7 +162,7 @@ describe('nightly label batch (PRD §8)', () => {
 
   it('trims a batch to what the remaining budget can pay for', async () => {
     const f = fakeClient();
-    const tight = await saveSettings(t.env.DB, { ai: { monthly_budget_usd: 0.003 } });
+    const tight = await saveSettings(t.env.DB, { ai: { monthly_budget_usd: 0.01 } });
     const r = await submitLabelBatch(t.env, tight, { now: NOW, client: f.client });
     expect(r.status).toBe('submitted');
     expect(f.created[0]!.length).toBeGreaterThan(0);

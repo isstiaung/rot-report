@@ -7,7 +7,7 @@ import { getIdentity } from './identity';
 import { resolveWeek } from './mcp-tools';
 import { type Coverage, type WeekPanels, computeWeek } from './panels';
 import { search } from './queries';
-import { CATEGORIES, type Settings, loadSettings } from './settings';
+import { CATEGORIES, NON_SOURCE_PLATFORMS, type Settings, loadSettings } from './settings';
 import { addDays, formatClock, formatMinutes, weekBounds, weekStartOf } from './time';
 import { listMachineTokens } from './tokens';
 import { escapeHtml as e } from './util';
@@ -162,7 +162,8 @@ details summary{cursor:pointer;color:var(--muted);font-size:.85rem}
 
 export const SCRIPT = `
 const toast=(m)=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),3200)};
-async function api(path,method='GET',body){const r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});let j=null;try{j=await r.json()}catch{}if(!r.ok)throw new Error((j&&(j.description||j.error))||('HTTP '+r.status));return j}
+const EXPIRED="Your sign-in has expired. Reload the page to sign in again.";
+async function api(path,method='GET',body){let r;try{r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)})}catch{throw new Error(navigator.onLine===false?"You're offline.":EXPIRED)}if(r.redirected||r.type==='opaqueredirect')throw new Error(EXPIRED);let j=null;try{j=await r.json()}catch{if(r.ok)throw new Error(EXPIRED)}if(!r.ok)throw new Error((j&&(j.description||j.error))||('HTTP '+r.status));return j}
 function setPath(o,p,v){const k=p.split('.');let c=o;for(let i=0;i<k.length-1;i++){c=c[k[i]]??=( {} );}c[k[k.length-1]]=v}
 function readForm(form,base){const out=structuredClone(base);for(const el of form.querySelectorAll('[data-path]')){const t=el.dataset.type;let v;
  if(t==='bool')v=el.checked;else if(t==='num')v=Number(el.value);else if(t==='lines')v=el.value.split('\\n').map(s=>s.trim()).filter(Boolean);
@@ -196,13 +197,13 @@ document.addEventListener('submit',async(ev)=>{const f=ev.target;if(!f.dataset.f
 for(const el of document.querySelectorAll('[data-tz-select]')){try{const cur=el.dataset.value;for(const z of Intl.supportedValuesOf('timeZone')){const o=document.createElement('option');o.value=o.textContent=z;if(z===cur)o.selected=true;el.append(o)}}catch{}}
 `;
 
-function layout(title: string, active: string, body: string, nonce: string): Response {
+function layout(title: string, active: string, body: string, nonce: string, banner = ''): Response {
   const nav = NAV.map(([href, label]) => `<li><a href="${href}"${href === active ? ' aria-current="page"' : ''}>${label}</a></li>`).join('');
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>${e(title)} · Rot Report</title><style>${CSS}</style></head>
 <body><a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="bar"><a class="brand" href="/app">Rot Report</a><nav class="main" aria-label="Sections"><ul>${nav}</ul></nav></div></header>
-<main id="main">${body}</main><div id="toast" class="toast" role="status" aria-live="polite"></div>
+<main id="main">${banner}${body}</main><div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script nonce="${nonce}">${SCRIPT}</script></body></html>`;
   return new Response(html, {
     headers: {
@@ -340,6 +341,7 @@ async function sourcesPage(env: Env, settings: Settings, url: URL) {
       `SELECT i.platform || ':' || i.author AS account, count(*) AS items, sum(i.dwell_ms) AS dwell, l.valued
        FROM item i LEFT JOIN label l ON l.target_type = 'account' AND l.target = i.platform || ':' || i.author
        WHERE i.first_seen_at >= ? AND i.first_seen_at < ? AND i.author IS NOT NULL AND i.blocked_by IS NULL
+         AND i.platform NOT IN (${NON_SOURCE_PLATFORMS.map((p) => `'${p}'`).join(',')})
        GROUP BY 1 ORDER BY items DESC LIMIT 60`
     )
     .bind(since, wb.end)
@@ -526,7 +528,7 @@ async function dataPage(env: Env, settings: Settings) {
 <label class="check"><input type="radio" name="stop" value="no"> Keep recording it: only delete what's recorded so far</label>
 <label class="check"><input type="radio" name="stop" value="yes"> Stop recording it too (adds it to your excluded sites)</label></fieldset>
 <p class="hint" id="facct" hidden>Only past posts from this account are deleted. Blocking an account from future recording isn't supported yet.</p>
-<label class="check"><input type="checkbox" name="sure"> I understand this deletes the records, their labels, aggregates and search index, and tells my devices to drop anything still buffered.</label>
+<label class="check"><input type="checkbox" name="sure"> I understand this deletes the records, their labels, aggregates and search index, tells my devices to drop anything still buffered, and replaces every backup with a fresh one without it.</label>
 <p class="hint">Text already sent to the Claude API for labeling can't be recalled by deleting it here (Anthropic's data retention applies).</p>
 <p><button type="submit" class="danger">Forget</button></p></form>
 ${deletions.length ? `<details><summary>Recent deletions</summary><table><tbody>${deletions.map((d) => `<tr><td>${e(d.target_type)}</td><td>${e(d.target)}</td><td>${dateTime(d.at, settings.home_tz)}</td></tr>`).join('')}</tbody></table></details>` : ''}</section>
@@ -595,5 +597,13 @@ export async function handleDashboard(request: Request, env: Env, path: string):
     default:
       return new Response('Not found', { status: 404 });
   }
-  return layout(page.title, path, page.body, nonce);
+  return layout(page.title, path, page.body, nonce, await tzBanner(env, settings, path));
+}
+
+/** While the home time zone is still the UTC default and a device reports another zone, say so on every page. */
+async function tzBanner(env: Env, settings: Settings, path: string): Promise<string> {
+  if (settings.home_tz !== 'UTC' || path === '/app/settings') return '';
+  const d = await env.DB.prepare(`SELECT tz FROM device WHERE tz IS NOT NULL AND tz NOT IN ('UTC', 'Etc/UTC') ORDER BY last_seen_at DESC LIMIT 1`).first<{ tz: string }>();
+  if (!d) return '';
+  return `<p class="card banner" role="note">Your days and weeks are counted in UTC, but your device is in ${e(d.tz)}. <a href="/app/settings">Set your home time zone</a>.</p>`;
 }

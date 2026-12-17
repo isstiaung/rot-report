@@ -5,6 +5,7 @@ import { browser } from 'wxt/browser';
 import { createCollector, exclusionReason, type CaptureRecord } from '@info-diet/core';
 import { bundledHooks } from '../../../sites/index';
 import { openerFromClick } from '../lib/opener';
+import { PING } from '../lib/reinject';
 import type { Bootstrap, ToContent, ToSw } from '../lib/types';
 
 /** Reasons that depend only on the host: an SPA route change can't make these pages recordable. */
@@ -16,7 +17,16 @@ export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   runAt: 'document_idle',
   main(ctx) {
-    if ((browser.extension as { inIncognitoContext?: boolean } | undefined)?.inIncognitoContext) return;
+    // Private windows are measured like any other when Brave's "Allow in Private" is on for the extension
+    // (off by default: then the browser never runs this script there).
+    // Answer the service worker's "is a live copy here?" ping, so re-injection after an update skips this tab.
+    const onPing = (raw: unknown, _sender: unknown, sendResponse: (r: unknown) => void) => {
+      if ((raw as { type?: string } | undefined)?.type !== PING || ctx.isInvalid) return undefined;
+      sendResponse({ pong: true });
+      return undefined;
+    };
+    browser.runtime.onMessage.addListener(onPing as never);
+    ctx.onInvalidated(() => browser.runtime.onMessage.removeListener(onPing as never));
     const early = exclusionReason(location.href);
     if (early && HOST_REASONS.has(early)) return;
     void run(ctx);

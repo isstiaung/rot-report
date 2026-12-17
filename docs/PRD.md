@@ -214,10 +214,11 @@ stateDiagram-v2
 ### 6.6 Exclusions and text policy
 
 These run on the device, before anything is buffered. They use the settings cache synced from the server.
-- **URL normalization:** query strings and fragments are stripped by default. Each site keeps an allow-list of parameters it needs (for example `q` on search pages). This removes magic links, OAuth codes and reset tokens.
+- **URL normalization:** query strings and fragments are stripped by default. Each site keeps an allow-list of parameters it needs (for example `q` on search pages). This removes magic links, OAuth codes and reset tokens in queries; path segments that look like tokens (JWTs, long mixed-case keys) become `:token`, and search result pages keep no title unless the site's policy is `full` (core 0.1.6, 2026-12-18).
 - **Excluded by default (nothing recorded):**
   - private windows, unless the user turns on Brave's "Allow in Private" for the extension (decided 2026-12-17)
-  - banking, health and payment pages
+  - banking, health and payment pages: a keyword anywhere in a host label (bank, health, clinic, pharmacy, hospital, insurance, patient, mychart) plus a short list of named services (core 0.1.6)
+  - sign-in, password-reset, magic-link, invite, verify and unsubscribe pages
   - webmail and chat web apps (Gmail, Outlook, Slack, WhatsApp, Discord)
   - document editors (Docs, Notion, Office)
   - password managers, auth and SSO pages

@@ -5,7 +5,7 @@
 //   429 / 5xx / network → keep the buffer, back off 30 s doubling to 30 min
 import type { CaptureRecord } from '@info-diet/core';
 import type { RecordBuffer } from './buffer';
-import { apiUrl, authHeaders, errorFrom, errStr, HttpError, type Fetch } from './http';
+import { apiUrl, authHeaders, errorFrom, HttpError, plainNetworkError, type Fetch } from './http';
 import type { Config, SyncStatus } from './types';
 
 export const BACKOFF_BASE_MS = 30_000;
@@ -103,14 +103,14 @@ export async function syncOnce(d: SyncDeps, opts: { force?: boolean } = {}): Pro
     if (e instanceof Unauthorized) {
       await d.setStatus({
         needsRepair: true,
-        lastError: 'The server rejected this device’s token (401). Pair the device again.',
+        lastError: 'The server rejected this device’s token (401). Recording is paused until you pair this device again.',
         lastErrorAt: d.now(),
       });
       return { kind: 'unauthorized' };
     }
     const failures = (status.failures ?? 0) + 1;
     const wait = backoffMs(failures);
-    const msg = e instanceof HttpError ? e.message : `Network error: ${errStr(e)}`;
+    const msg = e instanceof HttpError ? e.message : plainNetworkError(e);
     await d.setStatus({ failures, nextAttemptAt: d.now() + wait, lastError: msg, lastErrorAt: d.now(), ...partial() });
     return { kind: 'error', error: msg, retryInMs: wait };
   }
