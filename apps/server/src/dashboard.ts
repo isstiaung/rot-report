@@ -160,7 +160,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:.85rem}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
 
-const SCRIPT = `
+export const SCRIPT = `
 const toast=(m)=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),3200)};
 async function api(path,method='GET',body){const r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});let j=null;try{j=await r.json()}catch{}if(!r.ok)throw new Error((j&&(j.description||j.error))||('HTTP '+r.status));return j}
 function setPath(o,p,v){const k=p.split('.');let c=o;for(let i=0;i<k.length-1;i++){c=c[k[i]]??=( {} );}c[k[k.length-1]]=v}
@@ -190,7 +190,7 @@ document.addEventListener('submit',async(ev)=>{const f=ev.target;if(!f.dataset.f
    const body={target_type:t,target};if(t==='domain'){const c=f.querySelector('input[name=stop]:checked');if(!c){toast('Choose whether to keep recording this site');return}body.stop_recording=c.value==='yes'}
    if(!f.sure.checked){toast('Tick the box to confirm');return}
    if(t==='all'){const c=prompt('Type "forget everything" to delete all recorded data.');if(c!=='forget everything')return;body.confirm=c}
-   const r=await api('/api/forget','POST',body);toast('Forgotten: '+r.visits+' visits, '+r.items+' items, '+r.spans+' focus spans'+(r.excluded?'. It won\'t be recorded from now on.':''));setTimeout(()=>location.reload(),1600)}
+   const r=await api('/api/forget','POST',body);toast('Forgotten: '+r.visits+' visits, '+r.items+' items, '+r.spans+' focus spans'+(r.excluded?". It won't be recorded from now on.":''));setTimeout(()=>location.reload(),1600)}
   else if(f.dataset.form==='list'){const r=await api('/api/lists/import','POST',{csv:f.csv.value,source:f.source.value});toast('Imported '+r.imported+' domains')}
  }catch(err){toast(err.message)}finally{btn&&(btn.disabled=false)}});
 for(const el of document.querySelectorAll('[data-tz-select]')){try{const cur=el.dataset.value;for(const z of Intl.supportedValuesOf('timeZone')){const o=document.createElement('option');o.value=o.textContent=z;if(z===cur)o.selected=true;el.append(o)}}catch{}}
