@@ -228,4 +228,22 @@ describe('computeWeek from D1', () => {
     const stored = await t.env.DB.prepare('SELECT complete FROM weekly_summary WHERE week_start = ?').bind('2026-12-14').first();
     expect(stored).toEqual({ complete: 1 });
   });
+
+  it('late records (a phone that was offline) update a week that was already stored', async () => {
+    const settings = { ...DEFAULT_SETTINGS, home_tz: 'America/New_York' };
+    const later = at('2027-01-05T12:00:00Z');
+    const before = await computeWeek(t.env.DB, settings, '2026-12-16', later);
+    expect(before.headline.engaged_ms).toBe(10 * MIN);
+    await computeWeek(t.env.DB, settings, '2026-12-23', later); // stores 14 Dec again as a settled prior week
+    // Stored copy is now settled (computed long after the week ended). A device uploads that week's data late.
+    const v = visit({ started_at: at('2026-12-16T15:00:00Z'), last_heartbeat_at: at('2026-12-16T15:20:00Z'), engaged_ms: 20 * MIN, device_id: 'PHONE' });
+    await ingestRecords(t.env, [v], { tokenId: null, now: later + MIN });
+    const after = await computeWeek(t.env.DB, settings, '2026-12-16', later + 2 * MIN);
+    expect(after.headline.engaged_ms).toBe(30 * MIN);
+    // The following week's baseline uses the stored copy of 14 Dec: it must include the late 20 minutes.
+    // Baseline weeks: 7 Dec (30 min) and 14 Dec (10 + 20 min) → average 30 min (20 min if the stored copy were stale).
+    const next = await computeWeek(t.env.DB, settings, '2026-12-23', later + 3 * MIN);
+    expect(next.baseline.week_starts).toEqual(expect.arrayContaining(['2026-12-14', '2026-12-07']));
+    expect(next.baseline.headline!.engaged_ms).toBe(30 * MIN);
+  });
 });

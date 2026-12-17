@@ -509,6 +509,20 @@ export async function ingestRecords(
     stmts.push(db.prepare('INSERT INTO ingest_error (at, token_id, reason, count) VALUES (?, ?, ?, ?)').bind(now, opts.tokenId, reason, count));
   }
 
+  // Late data (a phone that was offline, a backfill): settled daily aggregates and stored weeks are snapshots, so
+  // drop the ones these records fall into. Missing days are recomputed on read; a stale week (computed_at = 0) is
+  // recomputed and re-stored on its next view, keeping its narrative and email state.
+  const oldest = Math.min(...finalRecords.map(recordTime));
+  if (Number.isFinite(oldest) && oldest < now - LATE_DATA_MS) {
+    const fromDay = new Date(oldest - 86_400_000).toISOString().slice(0, 10); // a day early covers every tz
+    const fromWeek = new Date(oldest - 8 * 86_400_000).toISOString().slice(0, 10); // the week holding it starts ≤ 7 d earlier
+    stmts.push(db.prepare('DELETE FROM aggregate_daily WHERE day >= ?').bind(fromDay));
+    stmts.push(db.prepare('UPDATE weekly_summary SET computed_at = 0 WHERE week_start >= ?').bind(fromWeek));
+  }
+
   await batchAll(db, stmts);
   return { accepted: finalRecords.length, rejected };
 }
+
+/** Today and yesterday are always recomputed; older records are "late" and invalidate snapshots. */
+const LATE_DATA_MS = 36 * 3_600_000;

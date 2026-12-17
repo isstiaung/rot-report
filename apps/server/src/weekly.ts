@@ -32,18 +32,27 @@ const fmtDay = (day: string) => {
   return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 };
 
+/**
+ * Headline tiles. `baseline` is the full comparison text. Mid-week, running totals (time, items, long reads, overlap)
+ * are compared with the baseline scaled to the same point in the week ("usual by day 4"); rates and shares compare
+ * as they are; distinct sources can't be scaled, so they show the full-week figure and say so.
+ */
 export function headlineRows(p: WeekPanels): { label: string; value: string; baseline: string | null }[] {
   const b = p.baseline.headline;
   const round1 = (x: number) => (Math.round(x * 10) / 10).toString();
+  const partial = !p.complete && p.days_elapsed > 0 && p.days_elapsed < 7;
+  const frac = partial ? p.days_elapsed / 7 : 1;
+  const total = (s: string) => (partial ? `usual by day ${p.days_elapsed}: ${s}` : `baseline ${s}`);
+  const rate = (s: string) => `baseline ${s}`;
   return [
-    { label: 'Engaged time', value: formatMinutes(p.headline.engaged_ms), baseline: b ? formatMinutes(b.engaged_ms ?? 0) : null },
-    { label: 'Feed items seen', value: `${p.headline.impressions} (${p.headline.unique_items} unique)`, baseline: b ? String(Math.round(b.impressions ?? 0)) : null },
-    { label: 'Checks a day', value: round1(p.headline.checks_per_day), baseline: b ? round1(b.checks_per_day ?? 0) : null },
-    { label: 'Article time read in full', value: pct(p.headline.read_share), baseline: b ? pct(b.read_share) : null },
-    { label: 'Reading you chose', value: pct(p.headline.chosen_share), baseline: b ? pct(b.chosen_share) : null },
-    { label: 'Long reads finished', value: String(p.headline.long_reads_finished), baseline: b ? round1(b.long_reads_finished ?? 0) : null },
-    { label: 'Distinct sources', value: String(p.headline.distinct_sources), baseline: b ? String(Math.round(b.distinct_sources ?? 0)) : null },
-    { label: 'Time on two or more devices at once', value: formatMinutes(p.headline.overlap_ms), baseline: b ? formatMinutes(b.overlap_ms ?? 0) : null },
+    { label: 'Engaged time', value: formatMinutes(p.headline.engaged_ms), baseline: b ? total(formatMinutes((b.engaged_ms ?? 0) * frac)) : null },
+    { label: 'Feed items seen', value: `${p.headline.impressions} (${p.headline.unique_items} unique)`, baseline: b ? total(String(Math.round((b.impressions ?? 0) * frac))) : null },
+    { label: 'Checks a day', value: round1(p.headline.checks_per_day), baseline: b ? rate(round1(b.checks_per_day ?? 0)) : null },
+    { label: 'Article time read in full', value: pct(p.headline.read_share), baseline: b ? rate(pct(b.read_share)) : null },
+    { label: 'Reading you chose', value: pct(p.headline.chosen_share), baseline: b ? rate(pct(b.chosen_share)) : null },
+    { label: 'Long reads finished', value: String(p.headline.long_reads_finished), baseline: b ? total(round1((b.long_reads_finished ?? 0) * frac)) : null },
+    { label: 'Distinct sources', value: String(p.headline.distinct_sources), baseline: b ? (partial ? `full-week baseline ${Math.round(b.distinct_sources ?? 0)}` : rate(String(Math.round(b.distinct_sources ?? 0)))) : null },
+    { label: 'Time on two or more devices at once', value: formatMinutes(p.headline.overlap_ms), baseline: b ? total(formatMinutes((b.overlap_ms ?? 0) * frac)) : null },
   ];
 }
 
@@ -76,7 +85,7 @@ export function renderWeeklyEmail(
     '',
     baselineSentence(p),
     '',
-    ...rows.map((r) => `${r.label}: ${r.value}${r.baseline ? `  (baseline ${r.baseline})` : ''}`),
+    ...rows.map((r) => `${r.label}: ${r.value}${r.baseline ? `  (${r.baseline})` : ''}`),
     ...(firstCheck ? [firstCheck] : []),
     ...(coverageLine ? [coverageLine] : []),
     '',
@@ -89,7 +98,7 @@ export function renderWeeklyEmail(
 
   const rowHtml = rows
     .map(
-      (r) => `<tr><td style="padding:6px 12px 6px 0;color:#57606a">${escapeHtml(r.label)}</td><td style="padding:6px 12px 6px 0;font-weight:600">${escapeHtml(r.value)}</td><td style="padding:6px 0;color:#6e7781;font-size:13px">${r.baseline ? `baseline ${escapeHtml(r.baseline)}` : ''}</td></tr>`
+      (r) => `<tr><td style="padding:6px 12px 6px 0;color:#57606a">${escapeHtml(r.label)}</td><td style="padding:6px 12px 6px 0;font-weight:600">${escapeHtml(r.value)}</td><td style="padding:6px 0;color:#6e7781;font-size:13px">${r.baseline ? escapeHtml(r.baseline) : ''}</td></tr>`
     )
     .join('');
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your week</title></head>

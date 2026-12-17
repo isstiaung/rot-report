@@ -267,3 +267,22 @@ describe('MCP tools', () => {
     expect(() => resolveWeek(s, 'soon', 'last', now)).toThrow();
   });
 });
+
+describe('headline comparisons mid-week', async () => {
+  const { headlineRows } = await import('../src/weekly');
+  const base = { engaged_ms: 7 * 3_600_000, impressions: 700, checks_per_day: 4, read_share: 0.2, chosen_share: 0.5, long_reads_finished: 7, distinct_sources: 30, overlap_ms: 0, media_ms: 0, unique_items: 600 };
+  const week = (complete: boolean, days: number) =>
+    ({ complete, days_elapsed: days, baseline: { weeks: 4, building: false, headline: base, week_starts: [] }, headline: { ...base, engaged_ms: 3_600_000 } }) as never;
+  it('scales running totals to the same day of the week; leaves rates alone', () => {
+    const rows = Object.fromEntries(headlineRows(week(false, 2)).map((r) => [r.label, r.baseline]));
+    expect(rows['Engaged time']).toBe('usual by day 2: 2 h');
+    expect(rows['Feed items seen']).toBe('usual by day 2: 200');
+    expect(rows['Checks a day']).toBe('baseline 4');
+    expect(rows['Distinct sources']).toBe('full-week baseline 30');
+  });
+  it('a complete week compares whole weeks', () => {
+    const rows = Object.fromEntries(headlineRows(week(true, 7)).map((r) => [r.label, r.baseline]));
+    expect(rows['Engaged time']).toBe('baseline 7 h');
+    expect(rows['Distinct sources']).toBe('baseline 30');
+  });
+});

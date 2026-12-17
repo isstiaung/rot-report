@@ -226,7 +226,7 @@ async function weekPage(env: Env, settings: Settings, url: URL): Promise<{ title
   const budget = await budgetState(env.DB, settings);
   const thisWeek = weekStartOf(Date.now(), settings.home_tz);
   const tiles = headlineRows(p)
-    .map((r) => `<div class="tile"><div class="tl">${e(r.label)}</div><div class="tv">${e(r.value)}</div><div class="tb">${r.baseline ? `baseline ${e(r.baseline)}` : 'no baseline yet'}</div></div>`)
+    .map((r) => `<div class="tile"><div class="tl">${e(r.label)}</div><div class="tv">${e(r.value)}</div><div class="tb">${r.baseline ? e(r.baseline) : 'no baseline yet'}</div></div>`)
     .join('');
   const devName = (id: string) => p.devices[id] ?? id.slice(-6);
 
