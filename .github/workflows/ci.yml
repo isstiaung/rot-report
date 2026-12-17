@@ -1,0 +1,57 @@
+# Runs every test suite on pull requests and pushes. Nothing here touches production or the live web:
+# the server tests use a local D1 and a fake Claude client; the browser checks against live sites
+# (apps/extension verify/integration) stay manual.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, v1-build]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core, site definitions, scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run check -w @info-diet/core
+      - run: npm test -w @info-diet/core
+      - name: Release build of the collector IIFE (refuses the placeholder key)
+        run: RELEASE=1 npm run build -w @info-diet/core
+
+  extension:
+    name: Extension
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/extension } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/extension/package-lock.json }
+      - run: npm ci
+      - run: npm run compile
+      - run: npm test
+      - run: npm run build
+
+  server:
+    name: Server
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/server } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/server/package-lock.json }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - name: End-to-end against wrangler dev (local D1, OAuth, MCP, dashboard)
+        run: npm run e2e   # copies .dev.vars.example to .dev.vars when missing
