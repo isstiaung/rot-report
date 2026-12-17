@@ -21,6 +21,21 @@ export function normalizeUrl(raw: string, keepParams: readonly string[] = []): s
   return u.toString();
 }
 
+/**
+ * Content-identifying parameters kept on sites that have no site definition. Everything else is
+ * still stripped. Without these, every YouTube video would be stored as the same "youtube.com/watch".
+ */
+const GENERIC_KEEP_PARAMS: readonly { host: string; path: RegExp; params: readonly string[] }[] = [
+  { host: 'youtube.com', path: /^\/watch\/?$/, params: ['v'] },
+];
+
+export function genericKeepParams(host: string, path: string): string[] {
+  const h = host.toLowerCase();
+  const out: string[] = [];
+  for (const k of GENERIC_KEEP_PARAMS) if ((h === k.host || h.endsWith('.' + k.host)) && k.path.test(path)) out.push(...k.params);
+  return out;
+}
+
 export function domainOf(raw: string): string {
   try {
     return new URL(raw).hostname.toLowerCase().replace(/^www\./, '');

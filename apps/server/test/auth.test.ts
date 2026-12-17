@@ -113,7 +113,7 @@ describe('device settings and quotas', () => {
     expect(b.status).toBe(200);
     const etag2 = b.headers.get('ETag')!;
     expect(etag2).not.toBe(etag);
-    await handleRequest(apiReq('/api/forget', 'POST', { target_type: 'domain', target: 'old.example' }), t.env);
+    await handleRequest(apiReq('/api/forget', 'POST', { target_type: 'domain', target: 'old.example', stop_recording: false }), t.env);
     const c = await handleRequest(req('/settings', { token, headers: { 'If-None-Match': etag2 } }), t.env);
     expect(c.status).toBe(200);
     expect(((await c.json()) as { tombstones: unknown[] }).tombstones).toEqual([expect.objectContaining({ target_type: 'domain', target: 'old.example' })]);

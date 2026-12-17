@@ -265,7 +265,7 @@ for (const [label, t] of [['paired', pj.token], ['dashboard', manual.token]]) {
 
 // 10b. Forget a domain → tombstone reaches devices, resend is dropped.
 {
-  const f = await fetch(`${BASE}/api/forget`, { method: 'POST', headers: adminHeaders, body: JSON.stringify({ target_type: 'domain', target: 'example.com' }) });
+  const f = await fetch(`${BASE}/api/forget`, { method: 'POST', headers: adminHeaders, body: JSON.stringify({ target_type: 'domain', target: 'example.com', stop_recording: false }) });
   const fj = await f.json();
   ok(f.status === 200 && fj.visits === 1, 'forget a domain (cascade)', JSON.stringify(fj));
   const sj = await (await fetch(`${BASE}/settings`, { headers: ingestHeaders })).json();

@@ -79,13 +79,20 @@ export function parseFixtureHeader(html: string): FixtureHeader {
   };
 }
 
+/**
+ * Committed fixtures live in `fixtures/`; captures of logged-in pages (X, Instagram) live in
+ * `fixtures/local/`, which is gitignored: they still run here, but never reach the repo.
+ */
 export function listFixtures(siteDir: string): Fixture[] {
+  const list = (dir: string, prefix: string): Fixture[] =>
+    !existsSync(dir)
+      ? []
+      : readdirSync(dir)
+          .filter((f) => /^(desktop|mobile)-.+\.html$/.test(f))
+          .sort()
+          .map((f) => ({ name: prefix + f.replace(/\.html$/, ''), htmlPath: join(dir, f), expectedPath: join(dir, f.replace(/\.html$/, '.expected.json')) }));
   const dir = join(siteDir, 'fixtures');
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => /^(desktop|mobile)-.+\.html$/.test(f))
-    .sort()
-    .map((f) => ({ name: f.replace(/\.html$/, ''), htmlPath: join(dir, f), expectedPath: join(dir, f.replace(/\.html$/, '.expected.json')) }));
+  return [...list(dir, ''), ...list(join(dir, 'local'), 'local/')];
 }
 
 function newWindow(h: FixtureHeader): Window {

@@ -173,11 +173,26 @@ export async function handleApi(request: Request, env: Env, path: string, ctx?: 
 
   // ---------------------------------------------------------------- deletion
   if (path === '/api/forget' && m === 'POST') {
-    const b = await body<{ target_type?: unknown; target?: unknown; confirm?: unknown }>(request);
+    const b = await body<{ target_type?: unknown; target?: unknown; confirm?: unknown; stop_recording?: unknown }>(request);
     const t = normalizeForget(b.target_type, b.target);
     if (!t) return errorJson('invalid_target', 400);
     if (t.target_type === 'all' && b.confirm !== 'forget everything') return errorJson('confirmation_required', 400, 'Send confirm: "forget everything".');
-    return json(await forget(db, t.target_type, t.target));
+    // Forgetting a site asks every time whether to stop recording it too: never assumed either way.
+    if (t.target_type === 'domain' && typeof b.stop_recording !== 'boolean')
+      return errorJson('choice_required', 400, 'Send stop_recording: true (also exclude the site from now on) or false (past only).');
+    const result = await forget(db, t.target_type, t.target);
+    if (t.target_type === 'domain' && b.stop_recording === true) {
+      const s = await loadSettings(db);
+      await saveSettings(db, {
+        ...s,
+        exclusions: {
+          extra_hosts: [...new Set([...s.exclusions.extra_hosts, t.target])],
+          allowed_hosts: s.exclusions.allowed_hosts.filter((h) => h !== t.target),
+        },
+      });
+      return json({ ...result, excluded: true });
+    }
+    return json({ ...result, excluded: false });
   }
 
   // ---------------------------------------------------------------- lists + jobs

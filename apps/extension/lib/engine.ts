@@ -160,7 +160,6 @@ export class Engine {
   // ---- records in ---------------------------------------------------------------
 
   async ingest(records: CaptureRecord[], sender?: { tab?: Tab }): Promise<ActionResult> {
-    if (sender?.tab?.incognito) return { ok: false, error: 'incognito' };
     if (!(await getConfig())?.token) return { ok: false, error: 'unpaired' };
     const valid = records.filter((r) => r && typeof r === 'object' && (r.type === 'visit' || r.type === 'item' || r.type === 'focus_span'));
     if (!valid.length) return { ok: true, added: 0 };
@@ -313,7 +312,6 @@ export class Engine {
   // ---- content-script bootstrap -----------------------------------------------------------
 
   async bootstrap(sender?: { tab?: Tab; url?: string }): Promise<Bootstrap | { paired: false }> {
-    if (sender?.tab?.incognito) return { paired: false };
     if (!(await getConfig())?.token) return { paired: false };
     const [deviceId, settings, defs] = await Promise.all([this.deviceId(), this.settings(), this.definitions()]);
     return { paired: true, deviceId, settings, definitions: defs.definitions, hints: await this.hintsFor(sender?.tab, sender?.url), mode: this.caps.mode };
@@ -417,7 +415,7 @@ export class Engine {
   private async rememberWebTab(tabId: number): Promise<void> {
     try {
       const tab = (await browser.tabs.get(tabId)) as Tab;
-      if (isWeb(tab.url) && !tab.incognito) await this.session.update((s) => (s.lastWebTab = { id: tabId, url: tab.url!, title: tab.title ?? '' }));
+      if (isWeb(tab.url)) await this.session.update((s) => (s.lastWebTab = { id: tabId, url: tab.url!, title: tab.title ?? '' }));
     } catch {
       /* tab gone */
     }
@@ -433,7 +431,7 @@ export class Engine {
       return;
     }
     for (const t of tabs) {
-      if (t.id === undefined || !isWeb(t.url) || t.incognito) continue;
+      if (t.id === undefined || !isWeb(t.url)) continue;
       this.sendToTab(t.id, { type: 'hints', hints: { windowFocused: !s.locked && t.windowId === s.focusedWindowId } });
     }
   }
@@ -468,7 +466,6 @@ export class Engine {
         const ex = (await this.settings()).exclusions;
         qualifying = tabs.some(
           (t) =>
-            !t.incognito &&
             isWeb(t.url) &&
             !exclusionReason(t.url!, { extraExcludedHosts: ex?.extra_hosts, allowedHosts: ex?.allowed_hosts }) &&
             // Background: not the visible tab of the focused window.
@@ -580,7 +577,7 @@ export class Engine {
   async currentTab(): Promise<{ url: string; title: string } | null> {
     try {
       const [t] = (await browser.tabs.query({ active: true, lastFocusedWindow: true })) as Tab[];
-      if (t && isWeb(t.url) && !t.incognito) return { url: t.url!, title: t.title ?? '' };
+      if (t && isWeb(t.url)) return { url: t.url!, title: t.title ?? '' };
     } catch {
       /* no tabs API */
     }

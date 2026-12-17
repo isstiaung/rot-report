@@ -136,7 +136,7 @@ describe('forget (PRD §11.6)', () => {
     await computeWeek(db, DEFAULT_SETTINGS, '2026-12-14', at('2026-12-30T00:00:00Z'));
     expect(await db.prepare(`SELECT count(*) AS n FROM weekly_summary WHERE week_start = '2026-12-14'`).first()).toEqual({ n: 1 });
 
-    const res = await handleRequest(apiReq('/api/forget', 'POST', { target_type: 'domain', target: 'https://www.NYTIMES.com/' }), t.env);
+    const res = await handleRequest(apiReq('/api/forget', 'POST', { target_type: 'domain', target: 'https://www.NYTIMES.com/', stop_recording: false }), t.env);
     expect(await res.json()).toMatchObject({ visits: 1, items: 1, spans: 1 });
     const count = async (sql: string) => (await db.prepare(sql).first<{ n: number }>())!.n;
     expect(await count(`SELECT count(*) AS n FROM visit WHERE domain = 'nytimes.com'`)).toBe(0);
@@ -151,6 +151,22 @@ describe('forget (PRD §11.6)', () => {
     // A new visit to the domain after the forget is recorded again (tombstones cover the past only).
     const fresh = await ingestRecords(t.env, [visit({ url: 'https://nytimes.com/new', domain: 'nytimes.com', started_at: Date.now() + 1000, last_heartbeat_at: Date.now() + 2000 })], { tokenId: null });
     expect(fresh.accepted).toBe(1);
+  });
+
+  it('a domain asks every time whether to stop recording it too', async () => {
+    await seedWeek();
+    const db = t.env.DB;
+    const missing = await handleRequest(apiReq('/api/forget', 'POST', { target_type: 'domain', target: 'nytimes.com' }), t.env);
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toMatchObject({ error: 'choice_required' });
+    expect((await db.prepare(`SELECT count(*) AS n FROM visit WHERE domain = 'nytimes.com'`).first<{ n: number }>())!.n).toBe(1);
+
+    const res = await handleRequest(apiReq('/api/forget', 'POST', { target_type: 'domain', target: 'https://www.nytimes.com/', stop_recording: true }), t.env);
+    expect(await res.json()).toMatchObject({ visits: 1, excluded: true });
+    expect((await loadSettings(db)).exclusions.extra_hosts).toContain('nytimes.com');
+    // From now on the server refuses the site too (exclusions are enforced again server-side).
+    const fresh = await ingestRecords(t.env, [visit({ url: 'https://nytimes.com/new', domain: 'nytimes.com', started_at: Date.now() + 1000, last_heartbeat_at: Date.now() + 2000 })], { tokenId: null });
+    expect(fresh.accepted).toBe(0);
   });
 
   it('visit-id tombstones always match, whatever the time', () => {

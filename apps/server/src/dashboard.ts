@@ -180,14 +180,17 @@ document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-a
   else if(d.action==='test-email'){const r=await api('/api/test-email','POST',{});toast(r.sent?'Test email sent':'Not sent: '+r.error)}
   else if(d.action==='job'){b.disabled=true;const r=await api('/api/jobs/'+d.job,'POST',{});toast('Done: '+JSON.stringify(r).slice(0,140));b.disabled=false}
  }catch(err){toast(err.message);b.disabled=false}});
+document.addEventListener('change',(ev)=>{if(ev.target.id!=='ft')return;const t=ev.target.value;document.getElementById('fstop').hidden=t!=='domain';document.getElementById('facct').hidden=t!=='account'});
 document.addEventListener('change',async(ev)=>{const s=ev.target.closest('[data-action=category]');if(!s)return;try{await api('/api/labels','POST',{target_type:s.dataset.type,target:s.dataset.target,category:s.value||null});toast('Saved')}catch(err){toast(err.message)}});
 document.addEventListener('submit',async(ev)=>{const f=ev.target;if(!f.dataset.form)return;ev.preventDefault();const btn=f.querySelector('[type=submit]');btn&&(btn.disabled=true);
  try{
   if(f.dataset.form==='settings'){const base=JSON.parse(document.getElementById('settings-json').textContent);await api('/api/settings','PUT',readForm(f,base));toast('Settings saved');setTimeout(()=>location.reload(),600)}
   else if(f.dataset.form==='raw-settings'){await api('/api/settings','PUT',JSON.parse(f.querySelector('textarea').value));toast('Settings saved');setTimeout(()=>location.reload(),600)}
-  else if(f.dataset.form==='forget'){const t=f.target_type.value;const target=t==='all'?'*':f.target.value.trim();if(!f.sure.checked){toast('Tick the box to confirm');return}
-   const body={target_type:t,target};if(t==='all'){const c=prompt('Type "forget everything" to delete all recorded data.');if(c!=='forget everything')return;body.confirm=c}
-   const r=await api('/api/forget','POST',body);toast('Forgotten: '+r.visits+' visits, '+r.items+' items, '+r.spans+' focus spans');setTimeout(()=>location.reload(),1200)}
+  else if(f.dataset.form==='forget'){const t=f.target_type.value;const target=t==='all'?'*':f.target.value.trim();
+   const body={target_type:t,target};if(t==='domain'){const c=f.querySelector('input[name=stop]:checked');if(!c){toast('Choose whether to keep recording this site');return}body.stop_recording=c.value==='yes'}
+   if(!f.sure.checked){toast('Tick the box to confirm');return}
+   if(t==='all'){const c=prompt('Type "forget everything" to delete all recorded data.');if(c!=='forget everything')return;body.confirm=c}
+   const r=await api('/api/forget','POST',body);toast('Forgotten: '+r.visits+' visits, '+r.items+' items, '+r.spans+' focus spans'+(r.excluded?'. It won\'t be recorded from now on.':''));setTimeout(()=>location.reload(),1600)}
   else if(f.dataset.form==='list'){const r=await api('/api/lists/import','POST',{csv:f.csv.value,source:f.source.value});toast('Imported '+r.imported+' domains')}
  }catch(err){toast(err.message)}finally{btn&&(btn.disabled=false)}});
 for(const el of document.querySelectorAll('[data-tz-select]')){try{const cur=el.dataset.value;for(const z of Intl.supportedValuesOf('timeZone')){const o=document.createElement('option');o.value=o.textContent=z;if(z===cur)o.selected=true;el.append(o)}}catch{}}
@@ -519,6 +522,10 @@ async function dataPage(env: Env, settings: Settings) {
 <section class="card"><h2>Forget</h2><form data-form="forget">
 <label for="ft">What</label><select id="ft" name="target_type"><option value="domain">A site (and its subdomains)</option><option value="account">A feed account (platform:name, e.g. x:someone)</option><option value="day">A day (YYYY-MM-DD)</option><option value="visit">One visit (id)</option><option value="all">Everything</option></select>
 <label for="fv">Which</label><input id="fv" name="target" type="text" autocomplete="off" placeholder="example.com">
+<fieldset id="fstop"><legend>And from now on?</legend>
+<label class="check"><input type="radio" name="stop" value="no"> Keep recording it: only delete what's recorded so far</label>
+<label class="check"><input type="radio" name="stop" value="yes"> Stop recording it too (adds it to your excluded sites)</label></fieldset>
+<p class="hint" id="facct" hidden>Only past posts from this account are deleted. Blocking an account from future recording isn't supported yet.</p>
 <label class="check"><input type="checkbox" name="sure"> I understand this deletes the records, their labels, aggregates and search index, and tells my devices to drop anything still buffered.</label>
 <p class="hint">Text already sent to the Claude API for labeling can't be recalled by deleting it here (Anthropic's data retention applies).</p>
 <p><button type="submit" class="danger">Forget</button></p></form>

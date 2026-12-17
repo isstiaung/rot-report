@@ -2,7 +2,7 @@
   "$schema": "../../spec/site-definition.schema.json",
   "id": "x",
   "name": "X",
-  "version": "2026.12.17-2",
+  "version": "2026.12.17-3",
   "min_core": "0.1.4",
   "hosts": ["x.com", "twitter.com"],
   "keep_params": [
@@ -114,7 +114,11 @@
       { "selector": "a[href]", "action": "open" }
     ]
   },
-  "overlay_paths": ["^/[A-Za-z0-9_]{1,15}/status/\\d+/(?:photo|video)/\\d+/?$"],
+  "overlay_paths": [
+    "^/[A-Za-z0-9_]{1,15}/status/\\d+/(?:photo|video)/\\d+/?$",
+    "^/compose/(?:post|tweet)/?$",
+    "^/[A-Za-z0-9_]{1,15}/(?:photo|header_photo)/?$"
+  ],
   "overlays": [
     "[role='dialog'][aria-modal='true']",
     "[data-testid='swipe-to-dismiss']"

@@ -656,6 +656,29 @@ describe('sticky surfaces', () => {
   });
 });
 
+describe('route-change stress cases', () => {
+  it('a hash change or added tracking parameters keep the same visit', async () => {
+    const h = setup({ html: '<main><p>article</p></main>', url: 'https://news.example.org/story' });
+    h.advance(2_000);
+    await h.navigate('/story#comments');
+    await h.navigate('/story?utm_source=x&fbclid=abc');
+    h.c.flush();
+    expect(new Set(h.visits().map((v) => v.id)).size).toBe(1);
+    expect(h.lastVisit()!.url).toBe('https://news.example.org/story');
+    h.c.stop();
+  });
+
+  it('YouTube keeps the video id: each video is its own visit, other parameters still go', async () => {
+    const h = setup({ html: '<main></main>', url: 'https://www.youtube.com/watch?v=AAAAAAAAAAA&t=42s&si=tracking' });
+    h.advance(2_000);
+    await h.navigate('/watch?v=BBBBBBBBBBB&pp=xyz');
+    h.c.flush();
+    const urls = [...new Set(h.visits().map((v) => v.url))];
+    expect(urls).toEqual(['https://www.youtube.com/watch?v=AAAAAAAAAAA', 'https://www.youtube.com/watch?v=BBBBBBBBBBB']);
+    h.c.stop();
+  });
+});
+
 describe('overlay routes', () => {
   const def = { ...TEST_DEF, overlay_paths: ['^/p/\\w+/photo/\\d+$'] };
   it('a photo viewer route over the feed keeps the feed visit; a real navigation still opens a new one', async () => {

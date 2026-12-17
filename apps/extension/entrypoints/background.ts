@@ -34,7 +34,7 @@ export default defineBackground({
           case 'bootstrap':
             return engine.bootstrap(sender);
           case 'records':
-            if (msg.page?.visible && !sender?.tab?.incognito) void engine.noteWebPage(msg.page.url, msg.page.title, sender?.tab?.id);
+            if (msg.page?.visible) void engine.noteWebPage(msg.page.url, msg.page.title, sender?.tab?.id);
             return engine.ingest(msg.records ?? [], sender);
           case 'itemOpen':
             await engine.itemOpen(msg.openerItem, msg.href, sender);

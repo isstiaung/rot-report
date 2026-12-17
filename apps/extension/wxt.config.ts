@@ -31,8 +31,9 @@ export default defineConfig({
     // service worker talks to the server URL you enter, which can be any origin.
     host_permissions: ['<all_urls>'],
     action: { default_title: 'Rot Report' },
-    // Never in incognito: the extension does not run there at all.
-    incognito: 'not_allowed',
+    // Private windows: Brave's own "Allow in Private" switch decides (off by default). Turn it on
+    // in brave://extensions to have private browsing measured too.
+    incognito: 'spanning',
   },
   zip: {
     artifactTemplate: 'rot-report-{{version}}-{{browser}}.zip',

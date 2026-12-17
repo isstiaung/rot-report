@@ -216,7 +216,7 @@ stateDiagram-v2
 These run on the device, before anything is buffered. They use the settings cache synced from the server.
 - **URL normalization:** query strings and fragments are stripped by default. Each site keeps an allow-list of parameters it needs (for example `q` on search pages). This removes magic links, OAuth codes and reset tokens.
 - **Excluded by default (nothing recorded):**
-  - incognito windows
+  - private windows, unless the user turns on Brave's "Allow in Private" for the extension (decided 2026-12-17)
   - banking, health and payment pages
   - webmail and chat web apps (Gmail, Outlook, Slack, WhatsApp, Discord)
   - document editors (Docs, Notion, Office)
@@ -404,6 +404,7 @@ Spike 2 checks which of these exist on Brave Android.
 
 ### 11.6 Deletion
 - "Forget" works on a visit, a domain, an account, a day or everything. It cascades to items, labels, aggregates and FTS, writes a tombstone, and devices purge matching buffered records.
+- Forgetting a domain always asks whether to stop recording it from now on (adds it to the excluded sites) or only delete the past. There is no default (decided 2026-12-17).
 - The UI says plainly that text already sent to the Claude API can't be recalled.
 
 ## 12. Auth and access

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cap, applyItemPolicy, applyPagePolicy, effectiveCaps, MAX_CAPS } from '../src/text';
-import { domainOf, exclusionReason, normalizeUrl } from '../src/url';
+import { domainOf, exclusionReason, genericKeepParams, normalizeUrl } from '../src/url';
 import { ulid } from '../src/ulid';
 
 describe('normalizeUrl', () => {
@@ -12,6 +12,16 @@ describe('normalizeUrl', () => {
   });
   it('returns empty for garbage', () => {
     expect(normalizeUrl('not a url')).toBe('');
+  });
+});
+
+describe('genericKeepParams', () => {
+  it('keeps only content ids on known sites without a definition', () => {
+    expect(genericKeepParams('www.youtube.com', '/watch')).toEqual(['v']);
+    expect(genericKeepParams('m.youtube.com', '/watch')).toEqual(['v']);
+    expect(genericKeepParams('www.youtube.com', '/results')).toEqual([]);
+    expect(genericKeepParams('notyoutube.com', '/watch')).toEqual([]);
+    expect(genericKeepParams('example.com', '/watch')).toEqual([]);
   });
 });
 

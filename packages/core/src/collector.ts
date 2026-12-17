@@ -27,7 +27,7 @@ import {
   type VisitRecord,
 } from './types';
 import { ulid } from './ulid';
-import { domainOf, exclusionReason, normalizeUrl, type ExclusionReason } from './url';
+import { domainOf, exclusionReason, genericKeepParams, normalizeUrl, type ExclusionReason } from './url';
 import { COLLECTOR_VERSION } from './version';
 
 export type Transition = 'typed' | 'link' | 'bookmark' | 'generated' | 'reload' | 'auto' | 'other';
@@ -280,7 +280,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     const adapter = adapterFor(adapters, host);
     const e = env();
     if (adapter?.isPrivate(e)) return { key: `private:${adapter.id}:${e.path}`, excluded: 'private', adapter, surface: null, url: '' };
-    const url = normalizeUrl(href, adapter?.keepParams(e.path) ?? []);
+    const url = normalizeUrl(href, adapter ? adapter.keepParams(e.path) : genericKeepParams(host, e.path));
     const surface = adapter?.surface(e) ?? null;
     // A sticky surface (IG Reels, Stories) keys the visit by surface, not URL: swiping to the next reel continues it.
     const where = surface?.sticky ? 'sticky' : url;

@@ -9,3 +9,6 @@ dist/
 *.key
 *.pem
 *.p8
+
+# Captures of logged-in pages (usernames survive the scrub): kept on this machine only (spec/fixtures.md)
+sites/*/fixtures/local/

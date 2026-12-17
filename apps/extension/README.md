@@ -108,14 +108,14 @@ The device id is kept.
 | `alarms` | Upload every 30 s, and refresh settings and definitions every 6 h, even while no page is active |
 | `storage` | Token, device id, status (`chrome.storage.local`). Records wait in extension IndexedDB. |
 
-The extension doesn't ask for `downloads`, `history`, `cookies` or `webRequest`, and it runs no remote code. Remote site definitions are JSON data: they're checked against a signature made with your own key, and they can never remove a bundled private surface. The extension is set to `incognito: not_allowed`, so it never runs in private windows.
+The extension doesn't ask for `downloads`, `history`, `cookies` or `webRequest`, and it runs no remote code. Remote site definitions are JSON data: they're checked against a signature made with your own key, and they can never remove a bundled private surface. Private windows are your choice: the extension runs there only if you turn on Brave's "Allow in Private" switch for it (off by default).
 
 ## Privacy notes
 
 - Records go only to the server you paired with. Nothing else is contacted.
 - URLs lose their query strings and fragments before anything is stored. The exception is per-site allow-listed parameters, such as `id` on HN item pages.
 - **Never recorded:**
-  - incognito windows
+  - private windows, unless you turn on Brave's "Allow in Private" for the extension
   - banking, health and payment pages
   - webmail and chat
   - document editors
