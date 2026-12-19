@@ -16,7 +16,7 @@
     "ACCESS_AUD": "0000000000000000000000000000000000000000000000000000000000000000",
     "EMAIL_FROM": "weekly@rotreport.example.com",
     // Newest extension release; devices compare it with their own version and say when to update. Bump on release.
-    "EXTENSION_LATEST": "0.1.7",
+    "EXTENSION_LATEST": "0.1.8",
     "EXTENSION_RELEASES_URL": "https://github.com/isstiaung/rot-report/releases/latest"
     // ALLOWED_EMAILS, EMAIL_TO and ANTHROPIC_API_KEY are Worker secrets (wrangler secret put), kept out of the repo.
   },
