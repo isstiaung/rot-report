@@ -196,7 +196,8 @@ details summary{cursor:pointer;color:var(--muted);font-size:.85rem;padding:.45re
 .pill.alert{background:var(--warn-bg);color:var(--warn)}
 .weeknav{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.4rem 0 1.4rem}.weeknav h1{font-size:1rem;font-weight:600;color:var(--muted);margin:0 .4rem;font-variant-numeric:tabular-nums}
 .weeknav .btn{min-width:2.5rem;text-align:center}
-.report{display:grid;gap:1.5rem 3.5rem;grid-template-columns:minmax(0,1fr) 22.5rem;grid-template-areas:"lead facts" "rest facts";align-items:start}
+/* The label spans both rows; with the lower row 1fr its extra height goes there, so the lead's row is the lead's height and the rest starts right under it, however much of the page has arrived. */
+.report{display:grid;gap:1.5rem 3.5rem;grid-template-columns:minmax(0,1fr) 22.5rem;grid-template-rows:auto 1fr;grid-template-areas:"lead facts" "rest facts";align-items:start}
 .lead-col{grid-area:lead;min-width:0}.facts-col{grid-area:facts;position:sticky;top:4.75rem}@media (max-height:42rem){.facts-col{position:static}}.rest-col{grid-area:rest;min-width:0}
 .lead{font-family:var(--serif);font-size:1.9rem;line-height:1.28;letter-spacing:-.005em;margin:0;max-width:30ch;text-wrap:pretty}
 .letter{font-family:var(--serif);font-size:1.13rem;line-height:1.65;max-width:36rem;margin-top:1.4rem}.letter p{margin:0 0 .9rem}
@@ -225,7 +226,7 @@ details.more>summary{list-style:none;display:flex;justify-content:space-between;
 details.more>summary::-webkit-details-marker{display:none}details.more>summary .mt{font-weight:600;display:flex}details.more>summary .mt::before{content:"+";flex:0 0 1.1rem;color:var(--muted);font-weight:400}
 details.more[open]>summary .mt::before{content:"–"}details.more>summary .mk{color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;min-width:0;text-wrap:balance}
 details.more .mb{padding:0 0 1rem 1.1rem}
-@media (max-width:52rem){.report{grid-template-columns:minmax(0,1fr);grid-template-areas:"lead" "facts" "rest";gap:1.5rem}.facts-col{position:static;max-width:24rem}.lead{font-size:1.5rem}}
+@media (max-width:52rem){.report{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"lead" "facts" "rest";gap:1.5rem}.facts-col{position:static;max-width:24rem}.lead{font-size:1.5rem}}
 @media (max-width:48rem){nav.main{-webkit-mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent);mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent)}}
 @media (max-width:40rem){.hbars li{grid-template-columns:1fr auto;row-gap:.1rem}.hbars .hl{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}.tile .tv{font-size:1.15rem}h1{font-size:1.3rem}
 .goal{flex-direction:column;gap:.1rem}.goal .gs{text-align:left;max-width:none}

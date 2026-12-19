@@ -54,7 +54,9 @@
         <button id="sync">Sync now</button>
         <button id="refresh">Refresh settings + definitions</button>
       </div>
-      <p id="syncMsg" class="muted line" aria-live="polite"></p>
+      <!-- One line, so a long "Not synced: …" doesn't push the values below when the answer lands (the whole error is
+           its title, and the Last error row below). -->
+      <p id="syncMsg" class="muted line clip" aria-live="polite"></p>
       <dl>
         <dt>Mode</dt><dd id="sMode">—</dd>
         <dt></dt><dd><label style="margin: 0"><input id="forceContentOnly" type="checkbox" /> Content-script-only mode (use it if engaged time looks wrong on this browser: it stops relying on tab, window and timer APIs)</label></dd>

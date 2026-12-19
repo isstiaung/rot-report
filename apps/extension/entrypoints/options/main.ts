@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser';
 import { BUNDLED_DEFINITIONS, CORE_VERSION } from '../../lib/bundled';
 import { loadDefsState } from '../../lib/definitions';
 import { Db } from '../../lib/idb';
-import { $, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtWhen, lastLayout, openUrl, saveLayout, syncNow } from '../../lib/page';
+import { $, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtWhen, lastLayout, openUrl, saveLayout, snapshot, syncNow, type Pill } from '../../lib/page';
 import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus } from '../../lib/store';
 import { K, type ActionResult, type ActiveDefinition, type PairOffer } from '../../lib/types';
@@ -32,6 +32,10 @@ async function takeOffer(): Promise<void> {
 /** Ends a message with a full stop unless it has its own, so the next sentence doesn't run into it. */
 const sentence = (s: string) => (/[.!?)]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 
+/** Filled in after the reads, and often longer than one line (an error, dropped records, a list of hosts): drawn as
+ *  last time until then, so the cards below don't move down a line or two when the values arrive. */
+const REMEMBERED = ['cServer', 'cDevice', 'cPaired', 'sMode', 'sLastSync', 'sLastAttempt', 'sNext', 'sBuffered', 'sError', 'sRejected', 'sSettings', 'sDevice', 'sVersion', 'defs', 'defsMeta', 'exExtra', 'exAllowed', 'exPolicy'] as const;
+
 /** Settings allow up to 2,000 hosts: show the first ones and say how many more (the full list is on the dashboard). */
 function listOf(items: readonly string[], max = 25): string {
   if (!items.length) return 'none';
@@ -60,7 +64,6 @@ async function render() {
   const cards = { pair: !config || st.needsRepair || !!offer, conn: !!config };
   showCards(cards);
   const conn = config ? { server: config.serverUrl, device: config.deviceName ?? '(unnamed)', paired: fmtWhen(config.pairedAt) } : undefined;
-  saveLayout('options', { ...cards, ...conn });
   if (conn) {
     showConn(conn);
     const su = $('#serverUrl') as HTMLInputElement;
@@ -107,6 +110,9 @@ async function render() {
   $('#exAllowed').textContent = listOf(s?.exclusions?.allowed_hosts ?? []);
   const domains = Object.entries(s?.text_policy?.domains ?? {});
   $('#exPolicy').textContent = `default ${s?.text_policy?.default ?? 'title_only'} (full on supported sites and articles)${domains.length ? `; ${listOf(domains.map(([d, p]) => `${d}: ${p}`))}` : ''}`;
+  saveLayout('options', { ...cards, ...conn, pill: [h.textContent, h.className] satisfies Pill, text: snapshot(REMEMBERED) });
+  // Pairing and disconnecting happen here: the popup's next open should already draw the new layout.
+  saveLayout('popup', { ...lastLayout('popup'), paired: !!config });
   if (focusConnect && !$('#pairCard').classList.contains('hidden')) {
     focusConnect = false;
     ($('#pair') as HTMLButtonElement).focus();
@@ -114,7 +120,7 @@ async function render() {
   document.body.dataset.ready = '1';
 }
 
-type Layout = { pair: boolean; conn: boolean; server: string; device: string; paired: string };
+type Layout = { pair: boolean; conn: boolean; server: string; device: string; paired: string; pill: Pill; text: Record<string, string> };
 
 function showCards({ pair, conn }: { pair: boolean; conn: boolean }) {
   $('#pairCard').classList.toggle('hidden', !pair);
@@ -136,7 +142,9 @@ async function main() {
   clearLayoutMarks();
   if (last?.conn && typeof last.server === 'string' && typeof last.device === 'string' && typeof last.paired === 'string')
     showConn({ server: last.server, device: last.device, paired: last.paired });
-  $('#defs').innerHTML = BUNDLED_DEFINITIONS.map((d) => `<tr><td>${esc(d.id)}</td><td class="mono">—</td><td>—</td></tr>`).join('');
+  // public/layout.js has put back the pill and the REMEMBERED values; without them, a row per bundled definition.
+  if (typeof last?.text?.defs !== 'string')
+    $('#defs').innerHTML = BUNDLED_DEFINITIONS.map((d) => `<tr><td>${esc(d.id)}</td><td class="mono">—</td><td>—</td></tr>`).join('');
   $('#pairForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = $('#pair') as HTMLButtonElement;
@@ -173,11 +181,11 @@ async function main() {
   };
   $('#sync').onclick = async () => {
     busy(true);
-    $('#syncMsg').textContent = 'Syncing…';
+    $('#syncMsg').textContent = $('#syncMsg').title = 'Syncing…';
     const r = await syncNow().catch((e): ActionResult => ({ ok: false, error: String(e) }));
     busy(false);
     const o = r.outcome as { kind?: string; accepted?: number; error?: string; reason?: string } | undefined;
-    $('#syncMsg').textContent = r.ok
+    $('#syncMsg').textContent = $('#syncMsg').title = r.ok
       ? o?.kind === 'ok'
         ? `Uploaded (${o.accepted ?? 0} accepted).`
         : 'Nothing waiting to upload.'
@@ -186,10 +194,10 @@ async function main() {
   };
   $('#refresh').onclick = async () => {
     busy(true);
-    $('#syncMsg').textContent = 'Refreshing…';
+    $('#syncMsg').textContent = $('#syncMsg').title = 'Refreshing…';
     await ask({ type: 'refresh' }).catch(() => {});
     busy(false);
-    $('#syncMsg').textContent = 'Refreshed.';
+    $('#syncMsg').textContent = $('#syncMsg').title = 'Refreshed.';
     await render();
   };
   $('#forceContentOnly').addEventListener('change', async (e) => {

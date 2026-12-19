@@ -64,6 +64,16 @@ export function clearLayoutMarks(): void {
   for (const k of ['paired', 'pair', 'conn']) document.documentElement.removeAttribute(`data-${k}`);
 }
 
+/** The status pill's last text and class: public/layout.js puts them back, so the pill opens at the width it will have
+ *  ("not connected" is wider than the "…" in the HTML). */
+export type Pill = [text: string, className: string];
+
+/** The HTML of elements filled in after the reads, by id, as last drawn: public/layout.js puts it back before the first
+ *  paint, so they open at the height they will most likely have instead of growing from "—" when the values arrive. */
+export function snapshot(ids: readonly string[]): Record<string, string> {
+  return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)?.innerHTML ?? '']));
+}
+
 export function saveLayout(page: string, layout: Record<string, unknown>): void {
   try {
     localStorage.setItem(`layout:${page}`, JSON.stringify(layout));

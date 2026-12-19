@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { domainOf, semverLte } from '@info-diet/core';
 import { Db } from '../../lib/idb';
-import { $, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtDuration, lastLayout, openOptions, openUrl, saveLayout, syncNow } from '../../lib/page';
+import { $, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtDuration, lastLayout, openOptions, openUrl, saveLayout, syncNow, type Pill } from '../../lib/page';
 import { localSummaries, type Summary } from '../../lib/rollup';
 import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus, getTags } from '../../lib/store';
@@ -152,7 +152,8 @@ function showPaired(paired: boolean) {
 }
 
 async function main() {
-  // Before any read: the layout of the last open (a fresh install has none and isn't paired yet).
+  // Before any read: the layout of the last open (a fresh install has none and isn't paired yet). public/layout.js
+  // has already put back the status pill and, if the label's footnote had a background-audio sentence, room for it.
   showPaired(lastLayout<{ paired: boolean }>('popup')?.paired === true);
   clearLayoutMarks();
   config = await getConfig();
@@ -180,7 +181,6 @@ async function main() {
   const db = config ? new Db() : null;
   const [status, update, sums, tag] = await Promise.all([loadStatus(), db && loadUpdate(db), db && localSummaries(db), db && loadTag()]);
   showPaired(!!config);
-  saveLayout('popup', { paired: !!config });
   showStatus(status);
   if (config) {
     showUpdate(update ?? undefined);
@@ -188,6 +188,11 @@ async function main() {
     render();
     if (tag) showTag(tag);
   }
+  saveLayout('popup', {
+    paired: !!config,
+    pill: [$('#health').textContent, $('#health').className] satisfies Pill,
+    text: { media: summaries?.today.mediaMs ? 'Background audio —, not counted. ' : '' },
+  });
   document.body.dataset.ready = '1';
 }
 
