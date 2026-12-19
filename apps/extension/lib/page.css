@@ -60,10 +60,20 @@ button {
   color: var(--fg);
   cursor: pointer;
   touch-action: manipulation;
+  /* A control, not content: a long press on a phone shouldn't select its label. */
+  -webkit-user-select: none;
+  user-select: none;
 }
-button:hover { border-color: var(--muted); }
+a { touch-action: manipulation; }
+/* Touch screens keep :hover after a tap, so the hover border only applies with a mouse; :active is the press
+   feedback for every input (the tap highlight is off, on body). */
+@media (hover: hover) and (pointer: fine) {
+  button:hover { border-color: var(--muted); }
+}
+button:active:not(:disabled):not([aria-pressed='true']) { background: var(--line); }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:active:not(:disabled) { background: var(--accent); opacity: 0.85; }
 button.danger { color: var(--bad); border-color: var(--bad); }
 button[aria-pressed='true'] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 input[type='text'], input[type='url'] {

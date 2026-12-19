@@ -110,22 +110,24 @@ const CSS = `
 --c1:#3b5bdb;--c2:#d9822b;--c3:#7b61c9;--c4:#8b939e;--c5:#c5cad1;--good:#2b8a5e;--track:#eceef1;--warn-bg:#fff6e0;--warn:#7a5300}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--ink:#e7e9ec;--muted:#a3abb6;--faint:#7c8591;--line:#2a2f39;--accent:#7f9cff;--accent-ink:#0f1115;
 --c1:#7f9cff;--c2:#f0a35e;--c3:#ab95ee;--c4:#7c8591;--c5:#4a515c;--good:#5cc79a;--track:#232833;--warn-bg:#3a2f12;--warn:#f3d38a}}
-*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+a,button,summary,select,label.check{touch-action:manipulation}button,.btn,summary{-webkit-user-select:none;user-select:none}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 a{color:var(--accent)}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .skip{position:absolute;left:-9999px}.skip:focus{left:1rem;top:1rem;background:var(--card);padding:.5rem;z-index:10}
 header.top{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
-.bar{max-width:72rem;margin:0 auto;padding:.6rem 1rem;display:flex;align-items:center;gap:1rem}
+.bar{max-width:72rem;margin:0 auto;padding:.6rem max(1rem,env(safe-area-inset-right,0px)) .6rem max(1rem,env(safe-area-inset-left,0px));display:flex;align-items:center;gap:1rem}
 .brand{font-weight:700;letter-spacing:.01em;white-space:nowrap;color:var(--ink);text-decoration:none}
-nav.main{overflow-x:auto;scrollbar-width:none;min-width:0;position:relative}.grid>*,.tiles>*{min-width:0}nav.main ul{display:flex;gap:.25rem;list-style:none;margin:0;padding:0}
+nav.main{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;min-width:0;position:relative}.grid>*,.tiles>*{min-width:0}nav.main ul{display:flex;gap:.25rem;list-style:none;margin:0;padding:0}
 nav.main a{display:block;padding:.4rem .65rem;border-radius:6px;color:var(--muted);text-decoration:none;white-space:nowrap}
-nav.main a[aria-current=page]{background:var(--track);color:var(--ink);font-weight:600}
-main{max-width:72rem;margin:0 auto;padding:1.25rem 1rem 4rem}
+nav.main a[aria-current=page]{background:var(--track);color:var(--ink);font-weight:600}nav.main a:active{background:var(--track)}
+main{max-width:72rem;margin:0 auto;padding:1.25rem max(1rem,env(safe-area-inset-right,0px)) calc(4rem + env(safe-area-inset-bottom,0px)) max(1rem,env(safe-area-inset-left,0px))}
 h1{font-size:1.5rem;margin:.2rem 0 .3rem}h2{font-size:1.05rem;margin:0 0 .6rem}h3{font-size:.95rem;margin:1rem 0 .4rem}
 .lede{color:var(--muted);margin:0 0 1rem}
 .weeknav{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.2rem 0 1rem}
 .btn,button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:.45rem .8rem;border-radius:7px;cursor:pointer;text-decoration:none;display:inline-block;min-height:2.25rem}
 .btn.primary,button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn:active,button:active:not(:disabled){background:var(--track)}.btn.primary:active,button.primary:active:not(:disabled){background:var(--accent);opacity:.85}
 button.small{padding:.2rem .5rem;min-height:1.8rem;font-size:.85rem}button[aria-pressed=true]{background:var(--track);font-weight:600}
 button[data-label]::after{content:attr(data-label) / "";display:block;height:0;overflow:hidden;visibility:hidden;font-weight:600}
 .danger{border-color:#c0392b;color:#c0392b}
@@ -153,17 +155,17 @@ svg.cols{width:100%;height:auto;max-height:9rem}svg .col{fill:var(--c1)}svg .axi
 table{width:100%;border-collapse:collapse;font-size:.88rem}th,td{text-align:left;padding:.45rem .4rem;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--muted);font-weight:600}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .brk{overflow-wrap:anywhere}
-.tablewrap{overflow-x:auto}
+.tablewrap{overflow-x:auto;overscroll-behavior-x:contain}
 table.fixed{table-layout:fixed}col.c-num{width:6.5rem}col.c-cat{width:24%}col.c-tag{width:30%}
 .goal{display:flex;justify-content:space-between;gap:.75rem;padding:.45rem 0;border-bottom:1px solid var(--line)}.goal:last-child{border:0}
 .goal>:first-child{min-width:0;overflow-wrap:anywhere}.goal .gs{font-size:.8rem;color:var(--muted);text-align:right;flex:0 1 auto;max-width:55%}.goal .met{color:var(--good)}
 label{display:block;font-weight:600;font-size:.88rem;margin:.6rem 0 .2rem}.hint{color:var(--faint);font-size:.8rem;font-weight:400}
 input[type=text],input[type=number],input[type=search],select,textarea{font:inherit;width:100%;padding:.45rem .55rem;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font-size:16px}
-textarea{min-height:6rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+textarea{min-height:6rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}@media (pointer:coarse){textarea{font-size:16px}}
 .row{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fill,minmax(12rem,1fr))}
 .check{display:flex;gap:.4rem;align-items:center;font-weight:400}.check input{width:auto}
 fieldset{border:1px solid var(--line);border-radius:10px;padding:.5rem 1rem 1rem;margin:0 0 1rem}legend{font-weight:650;padding:0 .3rem}
-.toast{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:.6rem 1rem;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+.toast{position:fixed;bottom:calc(1rem + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:.6rem 1rem;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 .toast.show{opacity:1}
 .code{font:600 1.8rem ui-monospace,Menlo,monospace;letter-spacing:.08em}
 details summary{cursor:pointer;color:var(--muted);font-size:.85rem}
@@ -229,7 +231,8 @@ for(const el of document.querySelectorAll('[data-tz-select]')){try{const cur=el.
 
 function layout(title: string, active: string, body: string, nonce: string, banner = ''): Response {
   const nav = NAV.map(([href, label]) => `<li><a href="${href}"${href === active ? ' aria-current="page"' : ''}>${label}</a></li>`).join('');
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171a21">
 <meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>${e(title)} · Rot Report</title><style>${CSS}</style></head>
 <body><a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="bar"><a class="brand" href="/app">Rot Report</a><nav class="main" aria-label="Sections"><ul>${nav}</ul></nav></div></header>
@@ -398,10 +401,10 @@ function goalsPage(settings: Settings, p: WeekPanels | null) {
   const body = `<h1>Goals</h1><p class="lede">Everything here is yours to define. Actual values are shown next to every target from the first week.</p>
 <div class="grid"><section class="card"><h2>This week so far</h2>${progress || '<p class="empty">No targets yet.</p>'}</section>
 <section class="card"><h2>Edit</h2><form data-form="settings">
-<label for="more">More of <span class="hint">topics, one per line</span></label><textarea id="more" data-path="goals.more_of" data-type="lines">${e(settings.goals.more_of.join('\n'))}</textarea>
-<label for="less">Less of <span class="hint">topics, one per line</span></label><textarea id="less" data-path="goals.less_of" data-type="lines">${e(settings.goals.less_of.join('\n'))}</textarea>
+<label for="more">More of <span class="hint">topics, one per line</span></label><textarea id="more" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="goals.more_of" data-type="lines">${e(settings.goals.more_of.join('\n'))}</textarea>
+<label for="less">Less of <span class="hint">topics, one per line</span></label><textarea id="less" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="goals.less_of" data-type="lines">${e(settings.goals.less_of.join('\n'))}</textarea>
 <label for="targets">Targets <span class="hint">JSON list; kinds: category_minutes_per_day, domain_minutes_per_day, long_reads_per_week, chosen_share, checks_per_day, no_feeds_before</span></label>
-<textarea id="targets" data-path="goals.targets" data-type="json" style="min-height:14rem">${e(targets)}</textarea>
+<textarea id="targets" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="goals.targets" data-type="json" style="min-height:14rem">${e(targets)}</textarea>
 <p class="hint">Topics come from this list (Settings → Topics): ${e(settings.topics.join(', '))}</p>
 <button type="submit" class="primary">Save goals</button></form></section></div>
 <script type="application/json" id="settings-json">${JSON.stringify(settings).replace(/</g, '\\u003c')}</script>`;
@@ -445,7 +448,7 @@ ${grants.map((g) => `<tr><td class="brk">${e(g.name)}</td><td data-label="Connec
 function settingsPage(settings: Settings) {
   const s = settings;
   const num = (path: string, label: string, value: number, hint = '', step = 'any') =>
-    `<div><label for="${path}">${e(label)}${hint ? ` <span class="hint">${e(hint)}</span>` : ''}</label><input id="${path}" type="number" step="${step}" data-path="${path}" data-type="num" value="${value}"></div>`;
+    `<div><label for="${path}">${e(label)}${hint ? ` <span class="hint">${e(hint)}</span>` : ''}</label><input id="${path}" type="number" inputmode="${step === '1' ? 'numeric' : 'decimal'}" step="${step}" data-path="${path}" data-type="num" value="${value}"></div>`;
   const th = s.thresholds;
   const body = `<h1>Settings</h1><p class="lede">Devices pick up exclusions, text policies, caps and thresholds within 6 hours.</p>
 <form data-form="settings">
@@ -460,8 +463,8 @@ ${num('schedule.daily_hour', 'Daily health check (hour)', s.schedule.daily_hour,
 <fieldset><legend>AI labeling and narrative</legend>
 <label class="check"><input type="checkbox" data-path="ai.enabled" data-type="bool"${s.ai.enabled ? ' checked' : ''}> Use the Claude API (your own key)</label>
 <div class="row">${num('ai.monthly_budget_usd', 'Monthly budget (USD)', s.ai.monthly_budget_usd, 'hard cap')}
-<div><label for="lm">Labeling model</label><input id="lm" type="text" data-path="ai.label_model" data-type="str" value="${e(s.ai.label_model)}"></div>
-<div><label for="nm">Narrative model</label><input id="nm" type="text" data-path="ai.narrative_model" data-type="str" value="${e(s.ai.narrative_model)}"></div>
+<div><label for="lm">Labeling model</label><input id="lm" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="ai.label_model" data-type="str" value="${e(s.ai.label_model)}"></div>
+<div><label for="nm">Narrative model</label><input id="nm" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="ai.narrative_model" data-type="str" value="${e(s.ai.narrative_model)}"></div>
 <div><label for="le">Labeling effort</label><select id="le" data-path="ai.label_effort" data-type="str">${['low', 'medium', 'high'].map((x) => `<option${x === s.ai.label_effort ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
 <div><label for="ne">Narrative effort</label><select id="ne" data-path="ai.narrative_effort" data-type="str">${['low', 'medium', 'high'].map((x) => `<option${x === s.ai.narrative_effort ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
 ${num('ai.max_chars_per_target', 'Max characters sent per item', s.ai.max_chars_per_target, '', '1')}</div>
@@ -470,15 +473,15 @@ ${num('ai.max_chars_per_target', 'Max characters sent per item', s.ai.max_chars_
 <p class="hint">Never sent, whatever you choose here: excluded and private pages, domains with text policy “none”, and items Quiet Feed blocked. Text already sent to Anthropic can't be recalled by deleting it here.</p></fieldset>
 
 <fieldset><legend>Exclusions and text</legend><div class="row">
-<div><label for="ex">Never record these sites <span class="hint">one per line</span></label><textarea id="ex" data-path="exclusions.extra_hosts" data-type="lines">${e(s.exclusions.extra_hosts.join('\n'))}</textarea></div>
-<div><label for="al">Record these default-excluded sites anyway <span class="hint">one per line</span></label><textarea id="al" data-path="exclusions.allowed_hosts" data-type="lines">${e(s.exclusions.allowed_hosts.join('\n'))}</textarea></div>
+<div><label for="ex">Never record these sites <span class="hint">one per line</span></label><textarea id="ex" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="exclusions.extra_hosts" data-type="lines">${e(s.exclusions.extra_hosts.join('\n'))}</textarea></div>
+<div><label for="al">Record these default-excluded sites anyway <span class="hint">one per line</span></label><textarea id="al" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="exclusions.allowed_hosts" data-type="lines">${e(s.exclusions.allowed_hosts.join('\n'))}</textarea></div>
 </div><div class="row"><div><label for="tpd">Default text policy</label><select id="tpd" data-path="text_policy.default" data-type="str">${['full', 'title_only', 'none'].map((x) => `<option${x === s.text_policy.default ? ' selected' : ''}>${x}</option>`).join('')}</select></div></div>
-<label for="tp">Per-site text policy <span class="hint">“domain = full | title_only | none”, one per line</span></label><textarea id="tp" data-path="text_policy.domains" data-type="policies">${e(Object.entries(s.text_policy.domains).map(([k, v]) => `${k} = ${v}`).join('\n'))}</textarea>
+<label for="tp">Per-site text policy <span class="hint">“domain = full | title_only | none”, one per line</span></label><textarea id="tp" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="text_policy.domains" data-type="policies">${e(Object.entries(s.text_policy.domains).map(([k, v]) => `${k} = ${v}`).join('\n'))}</textarea>
 <div class="row">${num('caps.title', 'Title cap', s.caps.title, 'max 300', '1')}${num('caps.excerpt', 'Excerpt cap', s.caps.excerpt, 'max 500', '1')}${num('caps.item_text', 'Feed item text cap', s.caps.item_text, 'max 4,000', '1')}</div></fieldset>
 
 <fieldset><legend>Classification</legend>
-<label for="rules">Rules <span class="hint">“domain category [topic, topic]”, one per line; subdomains match</span></label><textarea id="rules" data-path="rules" data-type="rules" style="min-height:10rem">${e(s.rules.map((r) => `${r.domain} ${r.category}${r.topics?.length ? ` ${r.topics.join(', ')}` : ''}`).join('\n'))}</textarea>
-<label for="topics">Topics <span class="hint">the vocabulary for labels and goals, one per line</span></label><textarea id="topics" data-path="topics" data-type="lines">${e(s.topics.join('\n'))}</textarea></fieldset>
+<label for="rules">Rules <span class="hint">“domain category [topic, topic]”, one per line; subdomains match</span></label><textarea id="rules" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="rules" data-type="rules" style="min-height:10rem">${e(s.rules.map((r) => `${r.domain} ${r.category}${r.topics?.length ? ` ${r.topics.join(', ')}` : ''}`).join('\n'))}</textarea>
+<label for="topics">Topics <span class="hint">the vocabulary for labels and goals, one per line</span></label><textarea id="topics" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="topics" data-type="lines">${e(s.topics.join('\n'))}</textarea></fieldset>
 
 <fieldset><legend>Thresholds</legend><div class="row">
 ${num('thresholds.idle_ms', 'Idle cut-off (ms)', th.idle_ms)}${num('thresholds.idle_article_ms', 'Idle cut-off on articles (ms)', th.idle_article_ms)}${num('thresholds.wpm', 'Reading speed (wpm)', th.wpm)}
@@ -495,7 +498,7 @@ ${num('quotas.records_per_day', 'Records per token per day', s.quotas.records_pe
 ${num('canary.drop_frac', 'Canary: alert on a drop of', s.canary.drop_frac, '0.5 = 50%')}${num('canary.window_days', 'Canary window (days)', s.canary.window_days, '', '1')}${num('canary.min_engaged_min', 'Canary: min feed minutes a day', s.canary.min_engaged_min)}
 </div></fieldset>
 <p><button type="submit" class="primary">Save settings</button></p></form>
-<details><summary>Edit as JSON (model prices, everything)</summary><form data-form="raw-settings"><textarea aria-label="Settings JSON" style="min-height:24rem">${e(JSON.stringify(s, null, 2))}</textarea><p><button type="submit">Save JSON</button></p></form></details>
+<details><summary>Edit as JSON (model prices, everything)</summary><form data-form="raw-settings"><textarea aria-label="Settings JSON" autocapitalize="none" autocorrect="off" spellcheck="false" style="min-height:24rem">${e(JSON.stringify(s, null, 2))}</textarea><p><button type="submit">Save JSON</button></p></form></details>
 <script type="application/json" id="settings-json">${JSON.stringify(s).replace(/</g, '\\u003c')}</script>`;
   return { title: 'Settings', body };
 }
@@ -553,7 +556,7 @@ async function dataPage(env: Env, settings: Settings) {
 <p>CSV, one table per file:</p><p>${EXPORT_TABLES.map((t) => `<a class="btn" href="/api/export?format=csv&amp;table=${t}" download>${t.replace(/_/g, ' ')}</a>`).join(' ')}</p></section>
 <section class="card"><h2>Forget</h2><form data-form="forget">
 <label for="ft">What</label><select id="ft" name="target_type"><option value="domain">A site (and its subdomains)</option><option value="account">A feed account (platform:name, e.g. x:someone)</option><option value="day">A day (YYYY-MM-DD)</option><option value="visit">One visit (id)</option><option value="all">Everything</option></select>
-<label for="fv">Which</label><input id="fv" name="target" type="text" autocomplete="off" placeholder="example.com">
+<label for="fv">Which</label><input id="fv" name="target" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="example.com">
 <fieldset id="fstop"><legend>And from now on?</legend>
 <label class="check"><input type="radio" name="stop" value="no"> Keep recording it: only delete what's recorded so far</label>
 <label class="check"><input type="radio" name="stop" value="yes"> Stop recording it too (adds it to your excluded sites)</label></fieldset>
@@ -564,7 +567,7 @@ async function dataPage(env: Env, settings: Settings) {
 ${deletions.length ? `<details><summary>Recent deletions</summary><div class="tablewrap"><table><tbody>${deletions.map((d) => `<tr><td>${e(d.target_type)}</td><td class="brk">${e(d.target)}</td><td class="num">${dateTime(d.at, settings.home_tz)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}</section>
 <section class="card"><h2>Quality lists</h2><p class="hint">Import domain ratings (for example Lin et al.'s news-domain quality scores) as CSV: <code>domain,quality[,lean]</code>, quality 0–1 or 0–100. Lists rank below your rules and tags, above AI labels.</p>
 <p class="brk">${lists.results.map((l) => `${e(l.source)}: ${plural(l.n, 'domain', 'domains')}`).join('<br>') || 'No list imported.'}</p>
-<form data-form="list"><label for="ls">Source name</label><input id="ls" name="source" type="text" value="lin-2023"><label for="lc">CSV</label><textarea id="lc" name="csv" placeholder="nytimes.com,0.85"></textarea><p><button type="submit">Import</button></p></form></section>
+<form data-form="list"><label for="ls">Source name</label><input id="ls" name="source" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="lin-2023"><label for="lc">CSV</label><textarea id="lc" autocapitalize="none" autocorrect="off" spellcheck="false" name="csv" placeholder="nytimes.com,0.85"></textarea><p><button type="submit">Import</button></p></form></section>
 <section class="card"><h2>Weekly email</h2><p><a class="btn" href="/app/email">Preview last week's email</a></p><p><button class="small" data-action="job" data-job="weekly">Send last week's summary now</button></p></section>
 </div>`;
   return { title: 'Your data', body };
