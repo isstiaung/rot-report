@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfaf7" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#16150f" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e1e7d6" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111611" />
     <title>Rot Report</title>
     <script src="/layout.js"></script>
     <style>
@@ -13,7 +13,7 @@
   </head>
   <body>
     <header class="spread">
-      <h1>Rot Report</h1>
+      <h1 class="brand"><img src="/icon/32.png" width="22" height="22" alt="">Rot Report</h1>
       <span id="health" class="pill">…</span>
     </header>
 
@@ -33,28 +33,18 @@
         <span class="muted">this device only</span>
       </div>
 
-      <section class="card">
-        <div class="grid3">
-          <div class="stat"><div class="label">Engaged</div><div class="value" id="engaged">—</div></div>
-          <div class="stat"><div class="label">Pages</div><div class="value" id="visits">—</div></div>
-          <div class="stat" title="Times you opened a feed more than 5 minutes after last leaving it, on this device. Your weekly summary also counts news sites and all your devices."><div class="label">Feed checks</div><div class="value" id="checks">—</div></div>
-        </div>
-      </section>
-
-      <section class="card">
-        <h2>Chosen vs served</h2>
-        <div class="muted" id="itemsLine">Feed items seen</div>
-        <div class="bar" id="itemsBar"></div>
-        <div class="legend" id="itemsLegend"></div>
-        <div class="muted" style="margin-top: 8px">Engaged time by arrival</div>
-        <div class="bar" id="timeBar"></div>
-        <div class="legend" id="timeLegend"></div>
-      </section>
-
-      <section class="card">
-        <h2>Reading</h2>
-        <div id="reads" class="num">—</div>
-        <div class="muted line" id="media"></div>
+      <section class="facts" aria-labelledby="factsTitle">
+        <h2 id="factsTitle">Attention Facts</h2>
+        <p class="serv"><span id="servWhen">Today on this device</span><br><b>Serving size</b><b id="servSize">1 day</b></p>
+        <div class="cal"><span><small>Amount this serving</small>Time spent</span><span class="big" id="engaged">—</span></div>
+        <div class="r"><span><b>Chosen by you</b> <span id="chosenT">—</span></span></div>
+        <div class="r"><span><b>Served by feeds</b> <span id="servedT">—</span></span></div>
+        <div class="r sub"><span>Feed posts seen <span id="seen">—</span></span></div>
+        <div class="r sub"><span>Hidden by Quiet Feed <span id="hidden">—</span></span></div>
+        <div class="r" title="Times you opened a feed more than 5 minutes after last leaving it, on this device. Your weekly report also counts news sites and all your devices."><span><b>Feed checks</b> <span id="checks">—</span></span></div>
+        <div class="r rule"><span><b>Pages</b> <span id="visits">—</span></span></div>
+        <div class="r"><span><b>Articles</b> <span id="reads">—</span></span></div>
+        <p class="foot"><span id="media"></span>This device only. Your weekly report on the dashboard counts every device.</p>
       </section>
 
       <section class="card">

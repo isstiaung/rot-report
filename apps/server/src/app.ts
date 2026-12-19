@@ -7,6 +7,7 @@
  * | /ingest, /tags, /settings, /definitions/* | ingest token (send-only) |
  * | /authorize, /app/*, /api/* | Cloudflare Access + JWT verified in code |
  */
+import { iconResponse } from './icons';
 import { handleApi } from './api';
 import { handleAuthorize } from './authorize';
 import { handleDashboard } from './dashboard';
@@ -24,6 +25,10 @@ export async function handleRequest(request: Request, env: Env, ctx?: ExecutionC
   const method = request.method;
   const origin = env.PUBLIC_ORIGIN.replace(/\/$/, '');
 
+  if (method === 'GET') {
+    const icon = iconResponse(path);
+    if (icon) return icon;
+  }
   if (path === '/authorize') return handleAuthorize(request, env);
 
   if (path === '/pair' && method === 'POST') {

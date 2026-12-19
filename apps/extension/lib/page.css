@@ -1,33 +1,40 @@
 :root {
   color-scheme: light dark;
-  --bg: #fbfaf7;
-  --card: #ffffff;
-  --fg: #1d1b16;
-  --muted: #6b665b;
-  --line: #e4e0d6;
-  --accent: #7a4b16;
-  --chosen: #2f6f4f;
-  --served: #b0632a;
-  --blocked: #6c5a8e;
-  --unknown: #9a958a;
-  --redirect: #3d6c99;
-  --bad: #b3261e;
-  --ok: #2f6f4f;
+  --bg: #e1e7d6;
+  --card: #f8faf3;
+  --fg: #17201a;
+  --muted: #465247;
+  --line: #c3ccb8;
+  --accent: #23489c;
+  --chosen: #23489c;
+  --served: #c0661a;
+  --blocked: #7a8577;
+  --unknown: #b3bca9;
+  --redirect: #6b4fa8;
+  --bad: #a8261e;
+  --ok: #1f7a4d;
+  --label-bg: #fff;
+  --label-ink: #000;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #16150f;
-    --card: #1f1d17;
-    --fg: #f0ece2;
-    --muted: #a8a294;
-    --line: #36332a;
-    --accent: #e0a660;
-    --chosen: #6fbf93;
-    --served: #e39a5f;
-    --blocked: #a996cf;
-    --unknown: #8a857a;
-    --redirect: #7fb0e0;
+    --bg: #111611;
+    --card: #192019;
+    --fg: #e4eadc;
+    --muted: #a9b3a3;
+    --line: #2d362c;
+    --accent: #93abff;
+    --chosen: #93abff;
+    --served: #f0a35e;
+    --blocked: #7e887b;
+    --unknown: #46503f;
+    --redirect: #b39cf0;
+    --bad: #f08a80;
+    --ok: #68cf98;
+    --label-bg: #192019;
+    --label-ink: #e4eadc;
   }
 }
 * { box-sizing: border-box; }
@@ -36,13 +43,15 @@ body {
   /* Each page sets its own max-width inline; centre it on wide windows (this sheet loads after the inline style). */
   margin: 0 auto;
   padding: 12px;
-  font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font: 14px/1.45 var(--sans);
   background: var(--bg);
   color: var(--fg);
   -webkit-tap-highlight-color: transparent;
 }
-h1 { font-size: 16px; margin: 0; letter-spacing: 0.01em; }
-h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+h1 { font-size: 17px; margin: 0; font-weight: 900; letter-spacing: -0.025em; }
+h1.brand { display: flex; align-items: center; gap: 8px; }
+h1.brand img { display: block; }
+h2 { font-size: 14px; margin: 0 0 8px; font-weight: 650; }
 a { color: var(--accent); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 10px 0; }
 .muted { color: var(--muted); font-size: 12px; }
@@ -78,7 +87,7 @@ button:active:not(:disabled):not([aria-pressed='true']) { background: var(--line
 button:active:not(:disabled) { transform: scale(0.97); }
 .seg button:active { transform: none; }
 button:disabled { opacity: 0.5; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 button.primary:active:not(:disabled) { background: var(--accent); opacity: 0.85; }
 button.danger { color: var(--bad); border-color: var(--bad); }
 button[aria-pressed='true'] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
@@ -162,3 +171,17 @@ html[data-conn='false'] #connCard { display: none !important; }
   button { transition: none; }
   button:active:not(:disabled) { transform: none; }
 }
+/* The nutrition label: one panel per serving (today or this week), rules of 10, 5 and 1 px like the food label. */
+.facts { background: var(--label-bg); color: var(--label-ink); border: 1px solid var(--label-ink); padding: 4px 8px 7px; margin: 10px 0; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.facts h2 { font-size: 31px; font-weight: 900; letter-spacing: -0.035em; line-height: 1; margin: 0 0 2px; color: inherit; white-space: nowrap; }
+.facts .serv { margin: 0; padding: 2px 0 4px; border-top: 1px solid var(--label-ink); border-bottom: 10px solid var(--label-ink); }
+.facts .serv b { font-weight: 900; font-size: 15px; }
+.facts .serv b + b { float: right; }
+.facts .cal { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; padding: 3px 0 2px; border-bottom: 5px solid var(--label-ink); font-weight: 900; font-size: 20px; line-height: 1.05; }
+.facts .cal small { display: block; font-size: 10px; font-weight: 700; margin-bottom: 1px; }
+.facts .cal .big { font-size: 25px; white-space: nowrap; }
+.facts .r { padding: 3px 0; border-bottom: 1px solid var(--label-ink); }
+.facts .r b { font-weight: 800; }
+.facts .r.sub { padding-left: 16px; }
+.facts .r.rule { border-bottom-width: 5px; }
+.facts .foot { margin: 5px 0 0; padding-top: 4px; border-top: 10px solid var(--label-ink); font-size: 11px; line-height: 1.35; }

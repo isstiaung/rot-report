@@ -7,33 +7,11 @@ import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus, getTags } from '../../lib/store';
 import type { ActionResult, Config } from '../../lib/types';
 
-const COLORS = {
-  chosen: 'var(--chosen)',
-  served: 'var(--served)',
-  redirect_blocked: 'var(--redirect)',
-  blocked: 'var(--blocked)',
-  unknown: 'var(--unknown)',
-} as const;
-const LABELS = { chosen: 'chosen', served: 'served', redirect_blocked: 'redirected', blocked: 'blocked', unknown: 'unknown' } as const;
 
 let view: 'today' | 'week' = 'today';
 let summaries: { today: Summary; week: Summary } | null = null;
 let config: Config | undefined;
 let tagTarget: string | null = null;
-
-function bar(el: HTMLElement, legend: HTMLElement, parts: [keyof typeof COLORS, number][], fmt: (n: number) => string) {
-  const total = parts.reduce((s, [, n]) => s + n, 0);
-  el.innerHTML = total
-    ? parts
-        .filter(([, n]) => n > 0)
-        .map(([k, n]) => `<span title="${LABELS[k]} ${esc(fmt(n))}" style="width:${(100 * n) / total}%;background:${COLORS[k]}"></span>`)
-        .join('')
-    : '';
-  legend.innerHTML = parts
-    .filter(([, n]) => n > 0)
-    .map(([k, n]) => `<span><i style="background:${COLORS[k]}"></i>${LABELS[k]} ${esc(fmt(n))}</span>`)
-    .join('') || '<span class="muted">nothing yet</span>';
-}
 
 function render() {
   if (!summaries) return;
@@ -41,26 +19,19 @@ function render() {
   $('#tabToday').setAttribute('aria-pressed', String(view === 'today'));
   $('#tabWeek').setAttribute('aria-pressed', String(view === 'week'));
   $('#engaged').textContent = fmtDuration(s.engagedMs);
-  $('#visits').textContent = fmtCount(s.visits);
+  $('#servWhen').textContent = view === 'today' ? 'Today on this device' : 'This week on this device';
+  $('#servSize').textContent = view === 'today' ? '1 day' : '1 week';
+  const known = s.engagedByArrival.chosen + s.engagedByArrival.served;
+  const share = (n: number) => (known ? ` (${Math.round((100 * n) / known)}%)` : '');
+  $('#chosenT').textContent = fmtDuration(s.engagedByArrival.chosen) + share(s.engagedByArrival.chosen);
+  $('#servedT').textContent = fmtDuration(s.engagedByArrival.served) + share(s.engagedByArrival.served);
+  $('#seen').textContent = fmtCount(s.items.total - s.items.blocked);
+  $('#hidden').textContent = fmtCount(s.items.blocked);
   $('#checks').textContent = fmtCount(s.checks);
-  const seen = s.items.total - s.items.blocked;
-  $('#itemsLine').textContent = `Feed items: ${fmtCount(seen)} seen${s.items.blocked ? `, ${fmtCount(s.items.blocked)} blocked by Quiet Feed` : ''}`;
-  bar($('#itemsBar'), $('#itemsLegend'), [
-    ['chosen', s.items.chosen],
-    ['served', s.items.served],
-    ['redirect_blocked', s.items.redirect_blocked],
-    ['blocked', s.items.blocked],
-    ['unknown', s.items.unknown],
-  ], fmtCount);
-  bar($('#timeBar'), $('#timeLegend'), [
-    ['chosen', s.engagedByArrival.chosen],
-    ['served', s.engagedByArrival.served],
-    ['redirect_blocked', s.engagedByArrival.redirect_blocked],
-    ['unknown', s.engagedByArrival.unknown],
-  ], fmtDuration);
+  $('#visits').textContent = fmtCount(s.visits);
   const articles = s.reads.read + s.reads.partial + s.reads.skim;
-  $('#reads').textContent = articles ? `${fmtCount(s.reads.read)} read · ${fmtCount(s.reads.partial)} partly read · ${fmtCount(s.reads.skim)} skimmed` : 'No articles yet';
-  $('#media').textContent = s.mediaMs ? `Background audio: ${fmtDuration(s.mediaMs)} (not counted as engaged)` : '';
+  $('#reads').textContent = articles ? `${fmtCount(s.reads.read)} read in full, ${fmtCount(s.reads.partial)} partly, ${fmtCount(s.reads.skim)} skimmed` : 'none yet';
+  $('#media').textContent = s.mediaMs ? `Background audio ${fmtDuration(s.mediaMs)}, not counted. ` : '';
   $('#topDomains').innerHTML =
     s.topDomains.map((d) => `<li><span title="${esc(d.domain)}">${esc(d.domain)}</span><span class="num">${fmtDuration(d.engagedMs)}</span></li>`).join('') ||
     '<li><span class="muted">No sites yet</span></li>';

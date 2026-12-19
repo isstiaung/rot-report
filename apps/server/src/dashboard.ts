@@ -3,6 +3,7 @@ import { budgetState } from './ai';
 import { healthData } from './api';
 import type { Env } from './env';
 import { EXPORT_TABLES } from './export';
+import { MARK_SVG } from './icons';
 import { getIdentity } from './identity';
 import { resolveWeek } from './mcp-tools';
 import { type Coverage, type WeekPanels, computeWeek } from './panels';
@@ -11,7 +12,7 @@ import { CATEGORIES, NON_SOURCE_PLATFORMS, type Settings, loadSettings } from '.
 import { addDays, formatClock, formatMinutes, weekBounds, weekStartOf } from './time';
 import { listMachineTokens } from './tokens';
 import { escapeHtml as e } from './util';
-import { baselineSentence, getStoredSummary, headlineRows, renderWeeklyEmail } from './weekly';
+import { baselineSentence, getStoredSummary, renderWeeklyEmail } from './weekly';
 
 // ------------------------------------------------------------------------------------------- formatting
 
@@ -40,6 +41,20 @@ const rangeLabel = (p: WeekPanels) => {
     return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   };
   return `${f(p.days[0]!)} – ${f(p.days[6]!)}`;
+};
+
+/** "14–20 Dec 2026", or "29 Dec 2026 – 4 Jan 2027" across months. */
+const shortRange = (p: WeekPanels) => {
+  const parts = (day: string) => {
+    const [y, m, d] = day.split('-').map(Number);
+    const dt = new Date(Date.UTC(y!, m! - 1, d!));
+    return { d: d!, m: dt.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }), y: y! };
+  };
+  const a = parts(p.days[0]!);
+  const b = parts(p.days[6]!);
+  if (a.y !== b.y) return `${a.d} ${a.m} ${a.y} – ${b.d} ${b.m} ${b.y}`;
+  if (a.m !== b.m) return `${a.d} ${a.m} – ${b.d} ${b.m} ${b.y}`;
+  return `${a.d}–${b.d} ${b.m} ${b.y}`;
 };
 
 function coverageNote(c: Coverage, what: string): string {
@@ -107,25 +122,26 @@ const NAV = [
 ] as const;
 
 const CSS = `
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2129;--muted:#5d6673;--faint:#8b939e;--line:#e3e6ea;--accent:#3b5bdb;--accent-ink:#fff;
---c1:#3b5bdb;--c2:#d9822b;--c3:#7b61c9;--c4:#8b939e;--c5:#c5cad1;--good:#2b8a5e;--track:#eceef1;--warn-bg:#fff6e0;--warn:#7a5300;--ease-out:cubic-bezier(.23,1,.32,1)}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--ink:#e7e9ec;--muted:#a3abb6;--faint:#7c8591;--line:#2a2f39;--accent:#7f9cff;--accent-ink:#0f1115;
---c1:#7f9cff;--c2:#f0a35e;--c3:#ab95ee;--c4:#7c8591;--c5:#4a515c;--good:#5cc79a;--track:#232833;--warn-bg:#3a2f12;--warn:#f3d38a}}
+:root{--bg:#e1e7d6;--card:#f8faf3;--ink:#17201a;--muted:#465247;--faint:#5c685d;--line:#c3ccb8;--accent:#23489c;--accent-ink:#fff;
+--c1:#23489c;--c2:#c0661a;--c3:#6b4fa8;--c4:#7a8577;--c5:#b3bca9;--good:#1f7a4d;--off:#9a4b12;--track:#d2d9c6;--warn-bg:#f6e7b8;--warn:#6b4a00;
+--label-bg:#fff;--label-ink:#000;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+--serif:Charter,"Bitstream Charter","Iowan Old Style","Sitka Text",Cambria,"Noto Serif",Georgia,serif;--ease-out:cubic-bezier(.23,1,.32,1)}
+@media (prefers-color-scheme:dark){:root{--bg:#111611;--card:#192019;--ink:#e4eadc;--muted:#a9b3a3;--faint:#8e988a;--line:#2d362c;--accent:#93abff;--accent-ink:#0c120c;
+--c1:#93abff;--c2:#f0a35e;--c3:#b39cf0;--c4:#7e887b;--c5:#46503f;--good:#68cf98;--off:#f0a35e;--track:#262e25;--warn-bg:#3a2f12;--warn:#f3d38a;--label-bg:#192019;--label-ink:#e4eadc}}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 a,button,summary,select,label.check{touch-action:manipulation}button,.btn,summary{-webkit-user-select:none;user-select:none}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans)}
 a{color:var(--accent)}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .skip{position:absolute;left:-9999px}.skip:focus{left:1rem;top:1rem;background:var(--card);padding:.5rem;z-index:10}
-header.top{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header.top{background:var(--bg);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 .bar{max-width:72rem;margin:0 auto;padding:.6rem max(1rem,env(safe-area-inset-right,0px)) .6rem max(1rem,env(safe-area-inset-left,0px));display:flex;align-items:center;gap:1rem}
-.brand{font-weight:700;letter-spacing:.01em;white-space:nowrap;color:var(--ink);text-decoration:none;padding:.35rem 0}
+.brand .mark svg{width:1.6rem;height:1.6rem;display:block}.brand{display:flex;align-items:center;gap:.5rem;font-weight:900;font-size:1.1rem;letter-spacing:-.025em;white-space:nowrap;color:var(--ink);text-decoration:none;padding:.35rem 0}
 nav.main{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;min-width:0;position:relative}.grid>*,.tiles>*{min-width:0}nav.main ul{display:flex;gap:.25rem;list-style:none;margin:0;padding:0}
 nav.main a{display:block;padding:.4rem .65rem;border-radius:6px;color:var(--muted);text-decoration:none;white-space:nowrap}
 nav.main a[aria-current=page]{background:var(--track);color:var(--ink);font-weight:600}nav.main a:active{background:var(--track)}
 main{max-width:72rem;margin:0 auto;padding:1.25rem max(1rem,env(safe-area-inset-right,0px)) calc(4rem + env(safe-area-inset-bottom,0px)) max(1rem,env(safe-area-inset-left,0px))}
 h1{font-size:1.5rem;margin:.2rem 0 .3rem}h2{font-size:1.05rem;margin:0 0 .6rem}h3{font-size:.95rem;margin:1rem 0 .4rem}
 .lede{color:var(--muted);margin:0 0 1rem}
-.weeknav{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.2rem 0 1rem}
 .btn,button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:.45rem .8rem;border-radius:7px;cursor:pointer;text-decoration:none;display:inline-block;min-height:2.25rem;transition:transform .16s var(--ease-out)}
 .btn.primary,button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .btn:active,button:active:not(:disabled){background:var(--track);transform:scale(.97)}button:disabled{opacity:.55;cursor:default}.btn.primary:active,button.primary:active:not(:disabled){background:var(--accent);opacity:.85}
@@ -135,7 +151,7 @@ button.small{padding:.2rem .5rem;min-height:1.8rem;font-size:.85rem}
 button[data-label]::after{content:attr(data-label) / "";display:block;height:0;overflow:hidden;visibility:hidden;font-weight:600}
 .danger{border-color:#c0392b;color:#c0392b}
 .grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(min(20rem,100%),1fr))}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem 1.1rem}
 .card.wide{grid-column:1/-1}
 .tiles{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr));margin-bottom:1rem}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem}
@@ -174,6 +190,38 @@ fieldset{border:1px solid var(--line);border-radius:10px;padding:.5rem 1rem 1rem
 details summary{cursor:pointer;color:var(--muted);font-size:.85rem;padding:.45rem 0}
 .pill{display:inline-block;padding:.05rem .45rem;border-radius:99px;background:var(--track);font-size:.78rem;color:var(--muted)}
 .pill.alert{background:var(--warn-bg);color:var(--warn)}
+.weeknav{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.4rem 0 1.4rem}.weeknav h1{font-size:1rem;font-weight:600;color:var(--muted);margin:0 .4rem;font-variant-numeric:tabular-nums}
+.weeknav .btn{min-width:2.5rem;text-align:center}
+.report{display:grid;gap:1.5rem 3.5rem;grid-template-columns:minmax(0,1fr) 22.5rem;grid-template-areas:"lead facts" "rest facts";align-items:start}
+.lead-col{grid-area:lead;min-width:0}.facts-col{grid-area:facts;position:sticky;top:4.75rem}.rest-col{grid-area:rest;min-width:0}
+.lead{font-family:var(--serif);font-size:1.9rem;line-height:1.28;letter-spacing:-.005em;margin:0;max-width:30ch;text-wrap:pretty}
+.letter{font-family:var(--serif);font-size:1.13rem;line-height:1.65;max-width:36rem;margin-top:1.4rem}.letter p{margin:0 0 .9rem}
+.letter .q span{display:block;font-family:var(--sans);font-size:.85rem;font-weight:650;color:var(--muted);margin-bottom:.15rem}
+.facts{background:var(--label-bg);color:var(--label-ink);border:1px solid var(--label-ink);padding:.35rem .55rem .5rem;font-family:var(--sans);font-variant-numeric:tabular-nums;line-height:1.3}
+.facts h2{font-size:2.45rem;font-weight:900;letter-spacing:-.035em;line-height:1;margin:0 0 .1rem;white-space:nowrap}
+.facts .serv{margin:0;padding:.1rem 0 .3rem;border-top:1px solid var(--label-ink);border-bottom:10px solid var(--label-ink);font-size:.95rem}
+.facts .serv b{font-weight:900;font-size:1.08rem}.facts .serv b+b{float:right}
+.facts .cal{display:flex;justify-content:space-between;align-items:flex-end;gap:.5rem;padding:.2rem 0 .15rem;border-bottom:5px solid var(--label-ink);font-weight:900;font-size:1.5rem;line-height:1.05}
+.facts .cal small{display:block;font-size:.72rem;font-weight:700;letter-spacing:0;margin-bottom:.1rem}.facts .cal .big{font-size:1.9rem;white-space:nowrap}
+.facts .dvh{display:flex;justify-content:space-between;gap:.5rem;font-size:.8rem;padding:.2rem 0;border-bottom:1px solid var(--label-ink)}
+.facts .r{display:flex;justify-content:space-between;align-items:baseline;gap:.75rem;padding:.2rem 0;border-bottom:1px solid var(--label-ink);font-size:.93rem}
+.facts .r b{font-weight:800}.facts .r.sub{padding-left:1.1rem}.facts .r.rule{border-bottom-width:5px}.facts .of{font-weight:400}
+.facts .d{font-weight:700;white-space:nowrap;text-align:right}
+.facts .foot{margin:.35rem 0 0;padding-top:.3rem;border-top:10px solid var(--label-ink);font-size:.74rem;line-height:1.35}
+.block{margin:2.4rem 0 0}.block>h2{font-size:1.05rem;font-weight:650;margin:0 0 .8rem}.rest-col>.block:first-child{margin-top:1rem}
+figure.days{margin:0;max-width:34rem}figure.days svg{width:100%;height:auto;display:block}
+figure.days .col{fill:var(--c1)}figure.days .future{fill:var(--line)}figure.days .zero{fill:var(--c5)}figure.days .avg{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;opacity:.7}
+figure.days .axis{fill:var(--muted);font-size:10px;font-family:var(--sans)}figure.days .axis.later{fill:var(--faint);opacity:.7}figure.days .val{fill:var(--muted);font-size:9.5px;font-family:var(--sans);font-variant-numeric:tabular-nums}
+figure.days figcaption{font-size:.82rem;color:var(--muted);margin-top:.35rem}.dash{display:inline-block;width:1.2rem;border-top:1.5px dashed var(--ink);vertical-align:middle;margin-right:.4rem;opacity:.7}
+ol.sources{list-style:none;margin:0;padding:0;max-width:34rem}ol.sources li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem .75rem;padding:.45rem 0}
+.sources .st{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}.sources .sb{grid-column:1/-1;height:4px;border-radius:2px;background:var(--track);overflow:hidden}.sources .sb span{display:block;height:100%;background:var(--c1);border-radius:2px}
+ul.goals{list-style:none;margin:0;padding:0;max-width:34rem}.goal .gs .met,.goal .gs .off{display:block;font-weight:650}.goal .gs .met{color:var(--good)}.goal .gs .off{color:var(--off)}
+details.more{border-top:1px solid var(--line);max-width:40rem}details.more:last-child{border-bottom:1px solid var(--line)}
+details.more>summary{list-style:none;display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.75rem 0;color:var(--ink);font-size:1rem}
+details.more>summary::-webkit-details-marker{display:none}details.more>summary .mt{font-weight:600}details.more>summary .mt::before{content:"+";display:inline-block;width:1.1rem;color:var(--muted);font-weight:400}
+details.more[open]>summary .mt::before{content:"–"}details.more>summary .mk{color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
+details.more .mb{padding:0 0 1rem 1.1rem}
+@media (max-width:52rem){.report{grid-template-columns:minmax(0,1fr);grid-template-areas:"lead" "facts" "rest";gap:1.5rem}.facts-col{position:static;max-width:24rem}.lead{font-size:1.5rem}}
 @media (max-width:48rem){nav.main{-webkit-mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent);mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent)}}
 @media (max-width:40rem){.hbars li{grid-template-columns:1fr auto;row-gap:.1rem}.hbars .hl{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}.tile .tv{font-size:1.15rem}h1{font-size:1.3rem}
 .goal{flex-direction:column;gap:.1rem}.goal .gs{text-align:left;max-width:none}
@@ -239,10 +287,10 @@ for(const el of document.querySelectorAll('[data-tz-select]')){try{const cur=el.
 function layout(title: string, active: string, body: string, nonce: string, banner = ''): Response {
   const nav = NAV.map(([href, label]) => `<li><a href="${href}"${href === active ? ' aria-current="page"' : ''}>${label}</a></li>`).join('');
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171a21">
-<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>${e(title)} · Rot Report</title><style>${CSS}</style></head>
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#e1e7d6"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111611">
+<meta name="color-scheme" content="light dark"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="robots" content="noindex"><title>${e(title)} · Rot Report</title><style>${CSS}</style></head>
 <body><a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="bar"><a class="brand" href="/app">Rot Report</a><nav class="main" aria-label="Sections"><ul>${nav}</ul></nav></div></header>
+<header class="top"><div class="bar"><a class="brand" href="/app"><span class="mark" aria-hidden="true">${MARK_SVG}</span>Rot Report</a><nav class="main" aria-label="Sections"><ul>${nav}</ul></nav></div></header>
 <main id="main">${banner}${body}</main><div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script nonce="${nonce}">${SCRIPT}</script></body></html>`;
   return new Response(html, {
@@ -258,6 +306,132 @@ function layout(title: string, active: string, body: string, nonce: string, bann
 
 // ------------------------------------------------------------------------------------------- pages
 
+
+/** "+12%", "−4%" or "same" (within 5%) against your usual; "–" without one. */
+function vsAmount(cur: number, usual: number | null | undefined): string {
+  if (usual === null || usual === undefined || !Number.isFinite(usual) || usual <= 0) return '–';
+  if (usual < 10) {
+    const d = Math.round(cur - usual);
+    return d === 0 ? 'same' : `${d > 0 ? '+' : '−'}${Math.abs(d)}`;
+  }
+  const r = (cur - usual) / usual;
+  if (Math.abs(r) < 0.05) return 'same';
+  return `${r > 0 ? '+' : '−'}${Math.round(Math.abs(r) * 100)}%`;
+}
+
+/** Percentage points between two shares: "+26 pts", "same" within 2 points. */
+function vsShare(cur: number | null, usual: number | null | undefined): string {
+  if (cur === null || usual === null || usual === undefined || !Number.isFinite(usual)) return '–';
+  const d = Math.round((cur - usual) * 100);
+  if (Math.abs(d) < 2) return 'same';
+  return `${d > 0 ? '+' : '−'}${Math.abs(d)} pts`;
+}
+
+/** How much of the week a scaled total covers: day 3 of 7 compares with 3/7 of a usual week. */
+function weekFraction(p: WeekPanels): number {
+  return !p.complete && p.days_elapsed > 0 && p.days_elapsed < 7 ? p.days_elapsed / 7 : 1;
+}
+
+/** The week in one or two plain sentences: the time, against your usual, and how much of it you chose. */
+export function leadSentence(p: WeekPanels, current: boolean): string {
+  if (!p.has_data) return current ? 'Nothing recorded this week yet.' : 'Nothing was recorded that week.';
+  const when = current ? (p.complete ? 'this week' : 'so far this week') : 'that week';
+  const b = p.baseline.headline;
+  const usual = b?.engaged_ms ? b.engaged_ms * weekFraction(p) : null;
+  let cmp = '';
+  if (usual) {
+    const diff = p.headline.engaged_ms - usual;
+    cmp = Math.abs(diff) / usual < 0.1 ? ', about your usual' : `, ${min(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than usual`;
+  }
+  const first = `You spent ${min(p.headline.engaged_ms)} reading and scrolling ${when}${cmp}.`;
+  const c = p.headline.chosen_share;
+  const second =
+    c === null ? ''
+    : c >= 0.75 ? ' Most of it was something you went looking for.'
+    : c >= 0.55 ? ' More of it was your choice than a feed’s.'
+    : c >= 0.45 ? ' About half of it you went looking for; feeds served the rest.'
+    : c >= 0.25 ? ' Feeds chose more of it than you did.'
+    : ' Feeds chose most of it.';
+  return first + second;
+}
+
+/** The week as a Nutrition Facts panel: one big number, rows with your usual alongside. */
+function factsLabel(p: WeekPanels): string {
+  const b = p.baseline.headline;
+  const f = weekFraction(p);
+  const cs = p.chosen_served;
+  const known = cs.engaged_ms.chosen + cs.engaged_ms.served;
+  const share = (x: number) => (known ? ` <span class="of">(${pct(x / known)})</span>` : '');
+  const row = (name: string, value: string, d: string, cls = '') =>
+    `<div class="r${cls}"><span><b>${e(name)}</b> ${value}</span><span class="d">${e(d)}</span></div>`;
+  const sub = (name: string, value: string, d: string) =>
+    `<div class="r sub"><span>${e(name)} ${value}</span><span class="d">${e(d)}</span></div>`;
+  const days = p.complete ? '7 of 7 days' : `${p.days_elapsed} of 7 days so far`;
+  const usualNote = !p.baseline.weeks
+    ? 'No usual yet: it builds over your first 4 weeks.'
+    : `Your usual is your average over the ${p.baseline.building ? `${p.baseline.weeks} earlier week${p.baseline.weeks === 1 ? '' : 's'} on record` : 'previous 4 weeks'}${f < 1 ? `, scaled to day ${p.days_elapsed}` : ''}. Same means within 5%; small counts show the difference.`;
+  return `<section class="facts" aria-labelledby="facts-h">
+<h2 id="facts-h">Attention Facts</h2>
+<p class="serv">${e(days)}<br><b>Serving size</b> <b>1 week</b></p>
+<div class="cal"><span><small>Amount this serving</small>Time spent</span><span class="big">${e(min(p.headline.engaged_ms))}</span></div>
+<div class="dvh"><span>${b?.engaged_ms ? `Usual${f < 1 ? ` by day ${p.days_elapsed}` : ''}: ${e(min(b.engaged_ms * f))}, ${e(vsAmount(p.headline.engaged_ms, b.engaged_ms * f))}` : ''}</span><b>vs usual</b></div>
+${row('Chosen by you', e(min(cs.engaged_ms.chosen)) + share(cs.engaged_ms.chosen), vsShare(p.headline.chosen_share, b?.chosen_share))}
+${row('Served by feeds', e(min(cs.engaged_ms.served)) + share(cs.engaged_ms.served), '')}
+${sub('Feed posts seen', e(int(p.headline.impressions)), vsAmount(p.headline.impressions, b?.impressions ? b.impressions * f : null))}
+${sub('Hidden by Quiet Feed', e(int(cs.impressions.blocked)), '')}
+${row('Checks a day', e(n1(p.headline.checks_per_day)), vsAmount(p.headline.checks_per_day, b?.checks_per_day))}
+${row('Late-night sessions', e(int(p.checking.late_night_sessions)), '', ' rule')}
+${row('Read in full', `${e(pct(p.headline.read_share))} <span class="of">of articles</span>`, vsShare(p.headline.read_share, b?.read_share))}
+${row('Long reads finished', e(int(p.headline.long_reads_finished)), vsAmount(p.headline.long_reads_finished, b?.long_reads_finished ? b.long_reads_finished * f : null))}
+${row('Sources', e(int(p.headline.distinct_sources)), f < 1 ? '' : vsAmount(p.headline.distinct_sources, b?.distinct_sources))}
+<p class="foot">${e(usualNote)}</p>
+</section>`;
+}
+
+/** A column per day with a dashed line at your usual day (or this week's average before there is a usual). */
+function dayBars(p: WeekPanels): string {
+  const w = 336;
+  const h = 132;
+  const top = 18;
+  const base = h - 20;
+  const ms = p.intake.by_day.map((d) => d.ms);
+  const usualDay = p.baseline.headline?.engaged_ms ? p.baseline.headline.engaged_ms / 7 : null;
+  const elapsed = ms.slice(0, Math.max(1, p.days_elapsed || 7));
+  const avg = usualDay ?? (elapsed.length ? elapsed.reduce((a, x) => a + x, 0) / elapsed.length : 0);
+  const max = Math.max(1, avg, ...ms);
+  const y = (v: number) => base - (v / max) * (base - top);
+  const bw = w / 7;
+  const cols = p.intake.by_day
+    .map((d, i) => {
+      const future = !p.complete && i >= p.days_elapsed;
+      const bh = base - y(d.ms);
+      const x = i * bw + 7;
+      const label = shortDay(d.day).split(' ')[0]!;
+      return `<rect x="${x.toFixed(1)}" y="${(base - Math.max(bh, d.ms > 0 ? 2 : 0)).toFixed(1)}" width="${(bw - 14).toFixed(1)}" height="${Math.max(bh, d.ms > 0 ? 2 : 0).toFixed(1)}" rx="2" class="col"/>${future ? `<rect x="${x.toFixed(1)}" y="${base - 1}" width="${(bw - 14).toFixed(1)}" height="1" class="future"/>` : d.ms === 0 ? `<rect x="${x.toFixed(1)}" y="${base - 1}" width="${(bw - 14).toFixed(1)}" height="1" class="zero"/>` : ''}<text x="${(i * bw + bw / 2).toFixed(1)}" y="${h - 4}" text-anchor="middle" class="axis${future ? ' later' : ''}">${e(label)}</text>${d.ms > 0 ? `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${(base - bh - 5).toFixed(1)}" text-anchor="middle" class="val">${e(colMin(d.ms))}</text>` : ''}`;
+    })
+    .join('');
+  const ay = y(avg).toFixed(1);
+  const avgLabel = usualDay ? 'your usual day' : 'this week’s average';
+  const alt = `Time spent each day: ${p.intake.by_day.map((d) => `${shortDay(d.day)} ${min(d.ms)}`).join(', ')}. Dashed line: ${avgLabel}, ${min(avg)}.`;
+  return `<figure class="days"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${e(alt)}">${cols}${avg > 0 ? `<line x1="0" x2="${w}" y1="${ay}" y2="${ay}" class="avg"/>` : ''}</svg>
+${avg > 0 ? `<figcaption><span class="dash" aria-hidden="true"></span>${e(avgLabel)}, ${e(min(avg))}</figcaption>` : ''}</figure>`;
+}
+
+/** Sites with a thin bar under each name, longest first. */
+function sourceList(p: WeekPanels): string {
+  const rows = p.range.top_domains.slice(0, 8);
+  if (!rows.length) return '<p class="empty">No sites yet.</p>';
+  const max = Math.max(1, ...rows.map((r) => r.ms));
+  return `<ol class="sources">${rows
+    .map((r) => `<li><span class="sn brk">${e(r.domain)}</span><span class="st">${e(min(r.ms))}</span><span class="sb" aria-hidden="true"><span style="width:${((r.ms / max) * 100).toFixed(1)}%"></span></span></li>`)
+    .join('')}</ol>`;
+}
+
+/** A folded section: its name, one figure that sums it up, and the detail inside. */
+function detail(title: string, key: string, inner: string): string {
+  return `<details class="more"><summary><span class="mt">${e(title)}</span><span class="mk">${e(key)}</span></summary><div class="mb">${inner}</div></details>`;
+}
+
 async function weekPage(env: Env, settings: Settings, url: URL): Promise<{ title: string; body: string }> {
   let ws: string;
   try {
@@ -269,92 +443,95 @@ async function weekPage(env: Env, settings: Settings, url: URL): Promise<{ title
   const stored = await getStoredSummary(env.DB, ws);
   const budget = await budgetState(env.DB, settings);
   const thisWeek = weekStartOf(Date.now(), settings.home_tz);
-  const tiles = headlineRows(p)
-    .map((r) => `<div class="tile"><div class="tl">${e(r.label)}</div><div class="tv">${e(r.value)}</div><div class="tb">${r.baseline ? e(r.baseline) : 'no baseline yet'}</div></div>`)
-    .join('');
+  const current = p.week_start === thisWeek;
   const devName = (id: string) => p.devices[id] ?? id.slice(-6);
 
-  const intake = `<section class="card"><h2>Intake</h2><p class="lede">Engaged time by category${p.complete ? '' : ' so far'}.</p>
-${hbars(p.intake.by_category.map((c) => ({ label: c.category, value: c.ms, text: min(c.ms), muted: c.category === 'unknown' })), 'Engaged time by category')}
-${dayColumns(p.intake.by_day.map((d) => ({ day: d.day, value: d.ms, text: colMin(d.ms) })), 'Engaged minutes per day')}
-<div class="stats">${stat('Background audio/video', min(p.intake.media_ms), 'not counted as reading')}${p.intake.by_device.slice(0, 3).map((d) => stat(devName(d.device_id), min(d.ms))).join('')}</div>
-${coverageNote(p.intake.coverage, 'engaged time (category)')}</section>`;
+  const intake = detail('What it was', p.intake.by_category[0] ? `mostly ${p.intake.by_category[0].category}` : '–', `<p class="lede">Time spent by category${p.complete ? '' : ' so far'}.</p>
+${hbars(p.intake.by_category.map((c) => ({ label: c.category, value: c.ms, text: min(c.ms), muted: c.category === 'unknown' })), 'Time spent by category')}
+<div class="stats">${stat('Background audio and video', min(p.intake.media_ms), 'not counted as reading')}${p.intake.by_device.slice(0, 3).map((d) => stat(devName(d.device_id), min(d.ms))).join('')}</div>
+${coverageNote(p.intake.coverage, 'time spent (category)')}`);
 
-  const checking = `<section class="card"><h2>Checking</h2><p class="lede">A check is a feed or news visit more than ${Math.round(settings.thresholds.check_gap_ms / 60000)} minutes after the last one on that site.</p>
+  const checking = detail('Checking', `${n1(p.checking.checks_per_day)} a day`, `<p class="lede">A check is a feed or news visit more than ${Math.round(settings.thresholds.check_gap_ms / 60000)} minutes after the last one on that site.</p>
 <div class="stats">${stat('Checks a day', n1(p.checking.checks_per_day))}${stat('Typical first check', p.checking.first_check_median_min === null ? '–' : formatClock(p.checking.first_check_median_min))}${stat('Late-night sessions', int(p.checking.late_night_sessions), `${String(settings.thresholds.late_night_start_hour).padStart(2, '0')}:00–${String(settings.thresholds.late_night_end_hour).padStart(2, '0')}:00, ${min(p.checking.late_night_ms)}`)}${stat('Longest session', min(p.checking.longest_session_ms), plural(p.checking.sessions, 'session', 'sessions'))}</div>
 ${dayColumns(p.checking.by_day.map((d) => ({ day: d.day, value: d.checks, text: int(d.checks) })), 'Checks per day')}
-<details><summary>First check each day and most-checked sites</summary><div class="tablewrap"><table><thead><tr><th>Day</th><th class="num">Checks</th><th class="num">First check</th></tr></thead><tbody>${p.checking.by_day.map((d) => `<tr><td>${e(shortDay(d.day))}</td><td class="num">${int(d.checks)}</td><td class="num">${d.first_check_min === null ? '–' : formatClock(d.first_check_min)}</td></tr>`).join('')}</tbody></table></div>
-${hbars(p.checking.top_sites.map((s) => ({ label: s.domain, value: s.checks, text: int(s.checks) })), 'Checks by site')}</details></section>`;
+<div class="tablewrap"><table><thead><tr><th>Day</th><th class="num">Checks</th><th class="num">First check</th></tr></thead><tbody>${p.checking.by_day.map((d) => `<tr><td>${e(shortDay(d.day))}</td><td class="num">${int(d.checks)}</td><td class="num">${d.first_check_min === null ? '–' : formatClock(d.first_check_min)}</td></tr>`).join('')}</tbody></table></div>
+<h3>Most-checked sites</h3>${hbars(p.checking.top_sites.map((s) => ({ label: s.domain, value: s.checks, text: int(s.checks) })), 'Checks by site')}`);
 
-  const depth = `<section class="card"><h2>Depth</h2><p class="lede">How article time split between reading in full, partly, and skimming.</p>
+  const articleTotal = p.depth.read_ms + p.depth.partial_ms + p.depth.skim_ms;
+  const depth = detail('Depth', `${pct(p.depth.read_share)} read in full`, `<p class="lede">How article time split between reading in full, partly, and skimming.</p>
 ${stacked([
     { label: 'Read', value: p.depth.read_ms, cls: 'k1', text: pct(p.depth.read_share) },
-    { label: 'Partly read', value: p.depth.partial_ms, cls: 'k3', text: pct(p.depth.read_ms + p.depth.partial_ms + p.depth.skim_ms ? p.depth.partial_ms / (p.depth.read_ms + p.depth.partial_ms + p.depth.skim_ms) : null) },
+    { label: 'Partly read', value: p.depth.partial_ms, cls: 'k3', text: pct(articleTotal ? p.depth.partial_ms / articleTotal : null) },
     { label: 'Skimmed', value: p.depth.skim_ms, cls: 'k2', text: pct(p.depth.skim_share) },
   ], 'Article time by read state')}
 <div class="stats">${stat('Article time', min(p.depth.article_ms))}${stat('Long reads finished', int(p.depth.long_reads_finished), `${int(p.depth.long_reads_opened)} opened (${settings.thresholds.long_read_words}+ words)`)}</div>
-${coverageNote(p.depth.coverage, 'article time (long enough to rate)')}</section>`;
+${coverageNote(p.depth.coverage, 'article time (long enough to rate)')}`);
 
-  const focus = `<section class="card"><h2>Focus</h2><p class="lede">How attention moved between pages, and time on more than one device at once.</p>
-<div class="stats">${stat('Switches per focused hour', n1(p.focus.switches_per_hour))}${stat('Typical focused stretch', p.focus.median_stretch_ms === null ? '–' : min(p.focus.median_stretch_ms))}${stat(`Stretches ≥ ${Math.round(settings.thresholds.stretch_min_ms / 60000)} min`, int(p.focus.long_stretches), `of ${int(p.focus.stretch_count)}`)}${stat('Focused time', min(p.focus.focused_ms))}</div>
-<h3>Overlap across devices</h3><div class="stats">${stat('Time on 2+ devices', min(p.overlap.total_ms))}${stat('Most at once', int(p.overlap.peak_devices || 0), p.overlap.peak_devices === 1 ? 'device' : 'devices')}</div>
+  const focus = detail('Focus', p.focus.median_stretch_ms === null ? '–' : `${min(p.focus.median_stretch_ms)} stretches`, `<p class="lede">How attention moved between pages, and time on more than one device at once.</p>
+<div class="stats">${stat('Switches per focused hour', n1(p.focus.switches_per_hour))}${stat('Typical focused stretch', p.focus.median_stretch_ms === null ? '–' : min(p.focus.median_stretch_ms))}${stat(`Stretches of ${Math.round(settings.thresholds.stretch_min_ms / 60000)} min or more`, int(p.focus.long_stretches), `of ${int(p.focus.stretch_count)}`)}${stat('Focused time', min(p.focus.focused_ms))}</div>
+<h3>Overlap across devices</h3><div class="stats">${stat('Time on 2 or more devices', min(p.overlap.total_ms))}${stat('Most at once', int(p.overlap.peak_devices || 0), p.overlap.peak_devices === 1 ? 'device' : 'devices')}</div>
 ${p.overlap.combos.length ? hbars(p.overlap.combos.slice(0, 5).map((c) => ({ label: c.devices.map(devName).join(' + '), value: c.ms, text: min(c.ms) })), 'Overlap by device combination') : ''}
-<p class="cov">Each device's own totals count in full; overlap is shown, never subtracted.</p></section>`;
+<p class="cov">Each device's own totals count in full; overlap is shown, never subtracted.</p>`);
 
   const cs = p.chosen_served;
-  const chosen = `<section class="card"><h2>Chosen vs served</h2><p class="lede">Whether you went looking for it, or a feed put it in front of you.</p>
-<h3>Feed items (${int(cs.unique_items)} unique)</h3>${stacked([
+  const chosen = detail('Chosen and served', `${pct(p.headline.chosen_share)} chosen`, `<p class="lede">Whether you went looking for it, or a feed put it in front of you.</p>
+<h3>Feed posts (${int(cs.unique_items)} different)</h3>${stacked([
     { label: 'Chosen', value: cs.impressions.chosen, cls: 'k1', text: int(cs.impressions.chosen) },
     { label: 'Served', value: cs.impressions.served, cls: 'k2', text: int(cs.impressions.served) },
-    { label: 'Blocked by Quiet Feed', value: cs.impressions.blocked, cls: 'k4', text: int(cs.impressions.blocked) },
+    { label: 'Hidden by Quiet Feed', value: cs.impressions.blocked, cls: 'k4', text: int(cs.impressions.blocked) },
     { label: 'Redirected', value: cs.impressions.redirect_blocked, cls: 'k3', text: int(cs.impressions.redirect_blocked) },
     { label: 'Unknown', value: cs.impressions.unknown, cls: 'k5', text: int(cs.impressions.unknown) },
-  ], 'Feed items by arrival')}
-<h3>Engaged time</h3>${stacked([
+  ], 'Feed posts by arrival')}
+<h3>Time spent</h3>${stacked([
     { label: 'Chosen', value: cs.engaged_ms.chosen, cls: 'k1', text: min(cs.engaged_ms.chosen) },
     { label: 'Served', value: cs.engaged_ms.served, cls: 'k2', text: min(cs.engaged_ms.served) },
     { label: 'Redirected', value: cs.engaged_ms.redirect_blocked, cls: 'k3', text: min(cs.engaged_ms.redirect_blocked) },
     { label: 'Unknown', value: cs.engaged_ms.unknown, cls: 'k5', text: min(cs.engaged_ms.unknown) },
-  ], 'Engaged time by arrival')}
-${cs.blocked_by.length ? `<h3>Hidden by Quiet Feed</h3>${hbars(cs.blocked_by.slice(0, 8).map((b) => ({ label: `${b.kind} · ${b.filter}`, value: b.items, text: int(b.items) })), 'Blocked items by kind and filter')}` : ''}
-${coverageNote(cs.coverage_time, 'engaged time (arrival)')}</section>`;
+  ], 'Time spent by arrival')}
+${cs.blocked_by.length ? `<h3>Hidden by Quiet Feed</h3>${hbars(cs.blocked_by.slice(0, 8).map((x) => ({ label: `${x.kind} (${x.filter})`, value: x.items, text: int(x.items) })), 'Hidden posts by kind and filter')}` : ''}
+${coverageNote(cs.coverage_time, 'time spent (arrival)')}`);
 
-  const range = `<section class="card"><h2>Range</h2><p class="lede">How many sources, and how concentrated.</p>
-<div class="stats">${stat('Sites', int(p.range.distinct_domains))}${stat('Top 3 sites', pct(p.range.top3_domain_share), 'of engaged time')}${stat('Accounts in feeds', int(p.range.distinct_accounts))}${stat('Top 3 accounts', pct(p.range.top3_account_share), 'of feed items')}</div>
-${hbars(p.range.top_domains.slice(0, 6).map((d) => ({ label: d.domain, value: d.ms, text: min(d.ms) })), 'Top sites by engaged time')}
-${p.range.top_accounts.length ? `<details><summary>Top accounts in feeds</summary>${hbars(p.range.top_accounts.slice(0, 8).map((a) => ({ label: a.account, value: a.impressions, text: int(a.impressions) })), 'Top accounts by items')}</details>` : ''}</section>`;
+  const range = detail('Range', `top 3 sites ${pct(p.range.top3_domain_share)}`, `<p class="lede">How many sources, and how concentrated.</p>
+<div class="stats">${stat('Sites', int(p.range.distinct_domains))}${stat('Top 3 sites', pct(p.range.top3_domain_share), 'of time spent')}${stat('Accounts in feeds', int(p.range.distinct_accounts))}${stat('Top 3 accounts', pct(p.range.top3_account_share), 'of feed posts')}</div>
+${p.range.top_accounts.length ? `<h3>Accounts in your feeds</h3>${hbars(p.range.top_accounts.slice(0, 8).map((a) => ({ label: a.account, value: a.impressions, text: int(a.impressions) })), 'Top accounts by posts')}` : ''}`);
 
-  const quality = `<section class="card"><h2>Source quality</h2><p class="lede">Average rating of news you visited (0–1, from your lists or labels).</p>
+  const quality = detail('Source quality', p.quality.mean === null ? 'not rated' : p.quality.mean.toFixed(2), `<p class="lede">Average rating of news you visited (0–1, from your lists or labels).</p>
 <div class="stats">${stat('Mean rating', p.quality.mean === null ? '–' : p.quality.mean.toFixed(2))}${stat('News visits', int(p.quality.news_visits))}${stat('Rated', int(p.quality.rated))}</div>
-${coverageNote(p.quality.coverage, 'news visits (rated)')}</section>`;
+${coverageNote(p.quality.coverage, 'news visits (rated)')}`);
 
-  const fresh = `<section class="card"><h2>Freshness</h2><p class="lede">When the articles you read were published.</p>
+  const fresh = detail('Freshness', p.freshness.within_48h_share === null ? 'no dates' : `${pct(p.freshness.within_48h_share)} from the last 2 days`, `<p class="lede">When the articles you read were published.</p>
 <div class="stats">${stat('Within 48 h', pct(p.freshness.within_48h_share), plural(p.freshness.within_48h, 'article', 'articles'))}${stat('Over a year old', pct(p.freshness.older_share), plural(p.freshness.older_than_year, 'article', 'articles'))}</div>
-${coverageNote(p.freshness.coverage, 'article visits (publish date)')}</section>`;
+${coverageNote(p.freshness.coverage, 'article visits (publish date)')}`);
 
   const g = p.goals;
-  const goals = `<section class="card wide"><h2>Goals</h2><p class="lede">Your own targets, with this week's actual values. <a href="/app/goals">Edit goals</a></p>
-${g.targets.length ? g.targets.map((t) => `<div class="goal"><div>${e(t.label)}${t.note ? `<div class="cov">${e(t.note)}</div>` : ''}</div><div class="gs">${t.actual === null ? 'not enough data' : t.unit === 'share' ? pct(t.actual) : `${e(String(t.actual))} ${e(t.unit)}`}${t.days_met !== undefined ? ` · ${t.days_met}/${t.days} days` : ''}${t.met === true ? ' · <span class="met">on target</span>' : t.met === false ? ' · off target' : ''}</div></div>`).join('') : '<p class="empty">No targets yet.</p>'}
-<h3>Valued and low-value sources</h3>${stacked([
+  const goals = `<section class="block"><h2>Your goals</h2>
+${g.targets.length ? `<ul class="goals">${g.targets.map((t) => `<li class="goal"><div>${e(t.label)}${t.note ? `<div class="cov">${e(t.note)}</div>` : ''}</div><div class="gs">${t.actual === null ? 'not enough data' : t.unit === 'share' ? pct(t.actual) : `${e(String(t.actual))} ${e(t.unit)}`}${t.days_met !== undefined ? `, ${t.days_met} of ${t.days} days` : ''}${t.met === true ? '<span class="met">on target</span>' : t.met === false ? '<span class="off">off target</span>' : ''}</div></li>`).join('')}</ul>` : '<p class="empty">No goals yet. <a href="/app/goals">Set one</a></p>'}
+${detail('Valued and low-value sources', `${min(g.valued_ms)} valued`, `${stacked([
     { label: 'Valued', value: g.valued_ms, cls: 'k1', text: min(g.valued_ms) },
     { label: 'Low value', value: g.low_ms, cls: 'k2', text: min(g.low_ms) },
     { label: 'Not tagged', value: Math.max(0, g.untagged_ms), cls: 'k5', text: min(Math.max(0, g.untagged_ms)) },
-  ], 'Engaged time by your source tags')}
-${g.topics.length ? `<h3>Topics</h3><div class="tablewrap"><table class="cards"><thead><tr><th>Topic</th><th>Intention</th><th class="num">Time</th><th class="num">Feed items</th><th class="num">Baseline</th></tr></thead><tbody>${g.topics.map((t) => `<tr><td>${e(t.topic)}${t.neglected ? ' <span class="pill alert">little this week</span>' : ''}</td><td>${t.intention === 'more' ? 'more of' : 'less of'}</td><td class="num" data-label="Time">${min(t.ms)}</td><td class="num" data-label="Feed items">${int(t.items)}</td><td class="num" data-label="Baseline">${t.baseline_ms === null ? '–' : min(t.baseline_ms)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="cov">Add “more of” and “less of” topics on the Goals page.</p>'}
-${coverageNote(p.labels, 'pages and feed items (topic labels)')}</section>`;
+  ], 'Time spent by your source tags')}
+${g.topics.length ? `<h3>Topics</h3><div class="tablewrap"><table class="cards"><thead><tr><th>Topic</th><th>Intention</th><th class="num">Time</th><th class="num">Feed posts</th><th class="num">Usual</th></tr></thead><tbody>${g.topics.map((t) => `<tr><td>${e(t.topic)}${t.neglected ? ' <span class="pill alert">little this week</span>' : ''}</td><td>${t.intention === 'more' ? 'more of' : 'less of'}</td><td class="num" data-label="Time">${min(t.ms)}</td><td class="num" data-label="Feed posts">${int(t.items)}</td><td class="num" data-label="Usual">${t.baseline_ms === null ? '–' : min(t.baseline_ms)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="cov">Add “more of” and “less of” topics on the <a href="/app/goals">Goals page</a>.</p>'}
+${coverageNote(p.labels, 'pages and feed posts (topic labels)')}`)}
+<p class="cov"><a href="/app/goals">Edit goals</a></p></section>`;
 
-  const narrative = stored?.narrative
-    ? `<div class="note"><p style="margin:0">${e(stored.narrative)}</p>${stored.question ? `<p class="question"><strong>A question for the week:</strong> ${e(stored.question)}</p>` : ''}</div>`
+  const letter = stored?.narrative
+    ? `<div class="letter"><p>${e(stored.narrative)}</p>${stored.question ? `<p class="q"><span>A question for the week</span>${e(stored.question)}</p>` : ''}</div>`
     : stored?.narrative_note
-      ? `<div class="note"><p style="margin:0">${e(stored.narrative_note)}</p></div>`
+      ? `<p class="cov">${e(stored.narrative_note)}</p>`
       : '';
-  const body = `<h1>${p.week_start === thisWeek ? 'This week' : 'Week of'} ${e(rangeLabel(p))}</h1>
-<div class="weeknav"><a class="btn" href="/app?week=${addDays(ws, -7)}" aria-label="Previous week">← Previous</a>${ws < thisWeek ? `<a class="btn" href="/app?week=${addDays(ws, 7)}" aria-label="Next week">Next →</a><a class="btn" href="/app">This week</a>` : ''}<span class="lede" style="margin:0">${p.complete ? 'Complete week' : `Day ${p.days_elapsed} of 7`} · times in ${e(settings.home_tz)}</span></div>
-${p.baseline.building ? `<p class="banner">${e(baselineSentence(p))}</p>` : `<p class="lede">${e(baselineSentence(p))}</p>`}
-${budget.reached ? `<p class="banner">The monthly AI budget ($${budget.cap.toFixed(2)}) is used up: labeling is paused until next month. Categories and topics will be partial.</p>` : ''}
-${!p.has_data ? '<p class="banner">Nothing recorded this week yet. Pair a device on the Devices page to start.</p>' : ''}
-${narrative}<div class="tiles">${tiles}</div>
-<div class="grid">${intake}${checking}${chosen}${depth}${focus}${range}${quality}${fresh}${goals}</div>`;
+  const nav = `<nav class="weeknav" aria-label="Weeks"><a class="btn" href="/app?week=${addDays(ws, -7)}" aria-label="Previous week">←</a>${ws < thisWeek ? `<a class="btn" href="/app?week=${addDays(ws, 7)}" aria-label="Next week">→</a>` : ''}<h1>${current ? 'This week' : 'Week of'} ${e(shortRange(p))}</h1>${ws < thisWeek ? '<a class="btn" href="/app">This week</a>' : ''}</nav>`;
+  const notices = `${p.baseline.building ? `<p class="banner">${e(baselineSentence(p))}</p>` : ''}${budget.reached ? `<p class="banner">The monthly AI budget ($${budget.cap.toFixed(2)}) is used up: labeling is paused until next month. Categories and topics will be partial.</p>` : ''}`;
+  const body = `${nav}${notices}
+<div class="report">
+<div class="lead-col"><p class="lead">${e(leadSentence(p, current))}</p>${!p.has_data && current ? '<p class="letter">Once a paired browser or phone sends something, this page fills in. <a href="/app/devices">Pair a device</a></p>' : letter}</div>
+<div class="facts-col">${factsLabel(p)}</div>
+<div class="rest-col">
+<section class="block"><h2>Day by day</h2>${dayBars(p)}</section>
+<section class="block"><h2>Where the time went</h2>${sourceList(p)}</section>
+${goals}
+<section class="block"><h2>More detail</h2>${chosen}${checking}${depth}${focus}${range}${intake}${quality}${fresh}</section>
+</div></div>`;
   return { title: 'Week', body };
 }
 
