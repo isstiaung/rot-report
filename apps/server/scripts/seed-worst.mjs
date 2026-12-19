@@ -187,6 +187,9 @@ export async function seedWorst({ base: BASE, cookie, sql }) {
         for (let i = 0; i < n; i++) {
           const blocked = rand() < 0.12;
           records[d.id].push({ ...b, type: 'item', id: rid('I'), visit_id: v, platform: f.platform, platform_item_id: `18${String(seq).padStart(17, '0')}`, kind: blocked ? pick(['ad', 'suggested_post', 'suggested_account']) : pick(['post', 'post', 'repost', 'link', 'video']), author: pick(f.authors), text: blocked ? '' : pick(W.itemTexts), first_seen_at: Math.min(t0 + i * 7_000, now - 60_000), dwell_ms: blocked ? 0 : Math.floor(rand() * 40_000), max_visible_pct: 100, action: rand() < 0.05 ? 'like' : 'none', arrival, ...(blocked ? { blocked_by: pick(W.blockedFilters) } : {}) });
+          // Some posts saved with Quiet Feed's Save (Bookmarks page): a link on the platform's own site, or none.
+          const last = records[d.id][records[d.id].length - 1];
+          if (!blocked && f.platform !== 'hn' && rand() < 0.08) Object.assign(last, { action: 'save', saved_at: Math.min(last.first_seen_at + 5_000, now - 30_000), ...(rand() < 0.8 ? { url: f.platform === 'x' ? `https://x.com/${last.author}/status/${last.platform_item_id}` : `https://www.instagram.com/p/C${last.platform_item_id.slice(-10)}/` } : {}) });
         }
         records[d.id].push({ ...b, type: 'focus_span', id: rid('S'), visit_id: v, started_at: t0, ended_at: t0 + engaged, kind: 'focused' });
         if (heavy && rand() < 0.3) records[d.id].push({ ...b, type: 'focus_span', id: rid('S'), visit_id: v, started_at: t0, ended_at: t0 + 40 * 60_000, kind: 'media' });
@@ -266,7 +269,7 @@ export async function seedOne({ base: BASE, cookie }) {
   const b = base(d);
   const records = [
     { ...b, type: 'visit', id: '01ONEVISITFEED000000000000', source: 'extension', url: 'https://x.com/', domain: 'x.com', title: 'x.com', excerpt: '', word_count: 0, page_type: 'feed', surface: 'x:following', arrival: 'chosen', started_at: t0, last_heartbeat_at: t0 + 60_000, open_ms: 60_000, engaged_ms: 60_000, max_scroll_pct: 100, read_state: 'n/a', blocker_active: false, feed_mode: 'normal' },
-    { ...b, type: 'item', id: '01ONEITEM00000000000000000', visit_id: '01ONEVISITFEED000000000000', platform: 'x', platform_item_id: '1', kind: 'post', author: 'ShashiTharoor', text: 'One post.', first_seen_at: t0 + 1000, dwell_ms: 4000, max_visible_pct: 100, action: 'none', arrival: 'chosen' },
+    { ...b, type: 'item', id: '01ONEITEM00000000000000000', visit_id: '01ONEVISITFEED000000000000', platform: 'x', platform_item_id: '1', kind: 'post', author: 'ShashiTharoor', text: 'One post.', first_seen_at: t0 + 1000, dwell_ms: 4000, max_visible_pct: 100, action: 'save', saved_at: t0 + 3000, url: 'https://x.com/ShashiTharoor/status/1', arrival: 'chosen' },
     { ...b, type: 'focus_span', id: '01ONESPAN00000000000000000', visit_id: '01ONEVISITFEED000000000000', started_at: t0, ended_at: t0 + 60_000, kind: 'focused' },
     { ...b, type: 'visit', id: '01ONEVISITART0000000000000', source: 'extension', url: 'https://thehindu.com/a/1', domain: 'thehindu.com', title: 'One long read', excerpt: 'One.', word_count: 3000, page_type: 'article', arrival: 'chosen', started_at: t0 + 120_000, last_heartbeat_at: t0 + 1_020_000, open_ms: 900_000, engaged_ms: 900_000, max_scroll_pct: 100, read_state: 'read', blocker_active: false, feed_mode: 'normal', published_at: new Date(t0 - 3_600_000).toISOString() },
   ];

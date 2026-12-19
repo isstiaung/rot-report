@@ -6,7 +6,7 @@ import { EXPORT_TABLES } from './export';
 import { getIdentity } from './identity';
 import { resolveWeek } from './mcp-tools';
 import { type Coverage, type WeekPanels, computeWeek } from './panels';
-import { search } from './queries';
+import { bookmarks, search } from './queries';
 import { CATEGORIES, NON_SOURCE_PLATFORMS, type Settings, loadSettings } from './settings';
 import { addDays, formatClock, formatMinutes, weekBounds, weekStartOf } from './time';
 import { listMachineTokens } from './tokens';
@@ -99,6 +99,7 @@ const NAV = [
   ['/app/sources', 'Sources'],
   ['/app/goals', 'Goals'],
   ['/app/search', 'Search'],
+  ['/app/bookmarks', 'Bookmarks'],
   ['/app/health', 'Health'],
   ['/app/devices', 'Devices'],
   ['/app/settings', 'Settings'],
@@ -150,7 +151,7 @@ button[data-label]::after{content:attr(data-label) / "";display:block;height:0;o
 .k1{background:var(--c1)}.k2{background:var(--c2)}.k3{background:var(--c3)}.k4{background:var(--c4)}.k5{background:var(--c5)}
 svg.cols{width:100%;height:auto;max-height:9rem}svg .col{fill:var(--c1)}svg .axis{fill:var(--faint);font-size:10px}svg .val{fill:var(--muted);font-size:9px}
 .cov{color:var(--faint);font-size:.8rem;margin:.5rem 0 0}.cov.partial{color:var(--warn)}
-.empty{color:var(--faint)}
+.empty{color:var(--faint)}ul.bookmarks{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.75rem}ul.bookmarks p{margin:.35rem 0}.btn[aria-current=page]{background:var(--track);font-weight:600}
 .banner{background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:.6rem .9rem;margin:0 0 1rem}
 .note{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c3);border-radius:10px;padding:.9rem 1rem;margin:0 0 1rem}
 .question{font-size:1.1rem;margin-top:.4rem}
@@ -588,6 +589,39 @@ ${r ? `<div class="grid" style="margin-top:1rem"><section class="card brk"><h2>P
   return { title: 'Search', body };
 }
 
+const PLATFORM_NAMES: Record<string, string> = { x: 'X', instagram: 'Instagram' };
+
+/** Posts saved with Quiet Feed's Save (decided 12-19), newest save first, 50 a page. */
+async function bookmarksPage(env: Env, settings: Settings, url: URL) {
+  const platform = url.searchParams.get('platform') ?? '';
+  const pf = platform in PLATFORM_NAMES ? platform : '';
+  const cursor = (url.searchParams.get('after') ?? '').slice(0, 100) || undefined;
+  const r = await bookmarks(env.DB, { platform: pf || undefined, limit: 50, cursor });
+  const tz = settings.home_tz;
+  const qs = (o: Record<string, string>) => {
+    const p = new URLSearchParams(Object.entries(o).filter(([, v]) => v));
+    const s = p.toString();
+    return s ? `?${s}` : '';
+  };
+  const filters = ([['', 'All'], ...Object.entries(PLATFORM_NAMES)] as [string, string][])
+    .map(([id, label]) => `<a class="btn small"${id === pf ? ' aria-current="page"' : ''} href="/app/bookmarks${e(qs({ platform: id }))}">${e(label)}</a>`)
+    .join(' ');
+  const rows = r.bookmarks
+    .map((b) => {
+      const who = `${e(PLATFORM_NAMES[b.platform] ?? b.platform)}${b.author ? ` · ${e(b.author)}` : ''}`;
+      const link = b.url && /^https?:\/\//.test(b.url) ? `<a href="${e(b.url)}" rel="noreferrer noopener" target="_blank">Open post</a>` : '';
+      return `<li class="card brk"><p><strong>${who}</strong> <span class="hint">saved ${dateTime(Date.parse(b.saved_at), tz)}${b.category ? ` · ${e(b.category)}` : ''}</span></p>${b.text ? (b.text.length > 280 ? `<p>${e(b.text.slice(0, 260).trimEnd())}…</p><details><summary>Show all</summary><p>${e(b.text)}</p></details>` : `<p>${e(b.text)}</p>`) : ''}${link ? `<p>${link}</p>` : ''}</li>`;
+    })
+    .join('');
+  const empty = cursor
+    ? '<p class="empty">No more bookmarks.</p>'
+    : '<p class="empty">No bookmarks yet. Posts you save with Quiet Feed’s Save on X or Instagram show up here.</p>';
+  const body = `<h1>Bookmarks</h1><p class="hint">Posts you saved with Quiet Feed, newest first. Text follows your text settings.</p><p>${filters}</p>
+${rows ? `<ul class="bookmarks">${rows}</ul>` : empty}
+${r.next_cursor ? `<p><a class="btn" href="/app/bookmarks${e(qs({ platform: pf, after: r.next_cursor }))}">Older</a></p>` : ''}`;
+  return { title: 'Bookmarks', body };
+}
+
 // ------------------------------------------------------------------------------------------- entry
 
 export async function handleDashboard(request: Request, env: Env, path: string): Promise<Response> {
@@ -625,6 +659,9 @@ export async function handleDashboard(request: Request, env: Env, path: string):
       break;
     case '/app/search':
       page = await searchPage(env, url);
+      break;
+    case '/app/bookmarks':
+      page = await bookmarksPage(env, settings, url);
       break;
     case '/app/email': {
       const ws = addDays(weekStartOf(Date.now(), settings.home_tz), -7);

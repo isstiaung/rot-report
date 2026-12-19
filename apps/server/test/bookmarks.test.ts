@@ -1,9 +1,10 @@
 // 0.1.8: bookmarks. A save arrives as an item record with saved_at and url.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { handleRequest } from '../src/app';
 import { ingestRecords } from '../src/ingest';
 import { mcpTools } from '../src/mcp-tools';
 import { type Settings, saveSettings } from '../src/settings';
-import { type TestEnv, item, makeEnv, visit } from './helpers';
+import { type TestEnv, item, makeEnv, req, visit } from './helpers';
 
 let t: TestEnv;
 beforeAll(async () => {
@@ -59,5 +60,18 @@ describe('bookmarks', () => {
     const p1 = await tools.bookmarks({ platform: 'x', limit: 1 });
     const p2 = await tools.bookmarks({ platform: 'x', limit: 1, cursor: p1.next_cursor! });
     expect(p2.bookmarks[0]?.platform_item_id).not.toBe(p1.bookmarks[0]?.platform_item_id);
+  });
+
+  it('shows saved posts on the dashboard Bookmarks page, escaped, with links only to the post', async () => {
+    await resetSettings();
+    const v = visit({ url: 'https://x.com/home', domain: 'x.com', page_type: 'feed', surface: 'x:home' });
+    await ingestRecords(t.env, [v, item({ visit_id: v.id, platform: 'x', platform_item_id: '777', author: 'writer', text: '<b>bold</b> claim', action: 'save', saved_at: now, url: 'https://x.com/writer/status/777' })], { tokenId: null, now });
+    const html = await (await handleRequest(req('/app/bookmarks?platform=x'), t.env)).text();
+    expect(html).toContain('&#60;b&#62;bold&#60;/b&#62; claim');
+    expect(html).not.toContain('<b>bold</b>');
+    expect(html).toContain('href="https://x.com/writer/status/777"');
+    expect(html).toContain('<a href="/app/bookmarks" aria-current="page">Bookmarks</a>');
+    const empty = await (await handleRequest(req(`/app/bookmarks?after=${encodeURIComponent(btoa('0:0'))}`), t.env)).text();
+    expect(empty).toContain('No more bookmarks.');
   });
 });
