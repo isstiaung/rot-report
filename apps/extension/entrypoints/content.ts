@@ -31,7 +31,9 @@ export default defineContentScript({
       return undefined;
     };
     browser.runtime.onMessage.addListener(onPing as never);
-    ctx.onInvalidated(() => browser.runtime.onMessage.removeListener(onPing as never));
+    // Runs once the extension is reloaded or removed, when this page's script is orphaned and `browser.runtime` can be
+    // gone entirely: optional chaining, so cleanup never throws.
+    ctx.onInvalidated(() => browser.runtime?.onMessage?.removeListener(onPing as never));
     // "Pair this browser" on a Rot Report dashboard. The worker takes the server address from this page's origin and
     // only opens the extension's settings for the user to confirm; it never pairs on its own.
     const onPairOffer = () => {
@@ -133,6 +135,12 @@ async function run(ctx: { isInvalid: boolean; onInvalidated(cb: () => void): voi
   };
 
   await tryBoot();
+  // The extension may have been reloaded or removed while booting (the awaits above): this script is orphaned then,
+  // and its extension APIs can be undefined. Stop here instead of throwing on them.
+  if (ctx.isInvalid || !browser.runtime?.onMessage || !browser.storage?.onChanged) {
+    stop();
+    return;
+  }
 
   // ---- messages from the service worker (full mode) ------------------------------------------
   browser.runtime.onMessage.addListener((raw: unknown, _sender: unknown, sendResponse: (r: unknown) => void) => {
