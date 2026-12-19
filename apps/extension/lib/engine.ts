@@ -203,6 +203,13 @@ export class Engine {
     });
   }
 
+  /** Upload as soon as possible; an upload already running may have read the buffer before the newest record, so run after it. */
+  private syncAfterCurrent(): void {
+    const run = () => void this.sync();
+    if (this.syncing) void this.syncing.finally(run);
+    else run();
+  }
+
   sync(force = false): Promise<SyncOutcome | undefined> {
     if (this.syncing) return this.syncing;
     this.syncing = (async () => {
@@ -532,7 +539,10 @@ export class Engine {
         browser.tabs.sendMessage(save.tabId, msg, { frameId: 0 }),
         new Promise((r) => setTimeout(() => r({ ok: false, reason: 'timeout' }), 2500)),
       ])) as Partial<SaveReply> | undefined;
-      return reply?.ok === true ? { ok: true } : { ok: false, reason: (reply as { reason?: string } | undefined)?.reason ?? 'no_collector' };
+      if (reply?.ok !== true) return { ok: false, reason: (reply as { reason?: string } | undefined)?.reason ?? 'no_collector' };
+      // A save is something the user did on purpose and looks for on the dashboard: upload it now, not with the next batch.
+      this.syncAfterCurrent();
+      return { ok: true };
     } catch {
       return { ok: false, reason: 'no_collector' };
     }

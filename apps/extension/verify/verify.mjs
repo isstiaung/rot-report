@@ -332,10 +332,10 @@ try {
   check('bookmarks: a save from Quiet Feed is answered ok', okReply?.ok === true, JSON.stringify(okReply));
   const noReply = await save({ type: 'save', tabId: xTab, platform: 'x', item_id: '186900000000000099', url: postUrl, at: savedAt });
   check('bookmarks: a save for a post not on the page is answered not ok (Quiet Feed then uses the site bookmark)', noReply?.ok === false, JSON.stringify(noReply));
+  // No manual sync: a kept save uploads at once instead of waiting for the next 30 s batch.
+  const savedRec = await until(() => [...server.state.records.values()].find((r) => r.type === 'item' && r.platform_item_id === '186900000000000030' && r.saved_at === savedAt), 5000);
   await options.bringToFront();
-  await options.click('#sync');
-  const savedRec = await until(() => [...server.state.records.values()].find((r) => r.type === 'item' && r.platform_item_id === '186900000000000030' && r.saved_at === savedAt), 15000);
-  check('bookmarks: the save reaches the server with its time and link', savedRec?.action === 'save' && savedRec.url === postUrl, JSON.stringify(savedRec && { action: savedRec.action, saved_at: savedRec.saved_at, url: savedRec.url }));
+  check('bookmarks: the save reaches the server within seconds, with its time and link', savedRec?.action === 'save' && savedRec.url === postUrl, JSON.stringify(savedRec && { action: savedRec.action, saved_at: savedRec.saved_at, url: savedRec.url }));
   await xp.close();
   await ctx.unroute('https://x.com/**');
 
