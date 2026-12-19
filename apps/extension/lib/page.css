@@ -82,18 +82,23 @@ label > span { display: block; margin-bottom: 4px; color: var(--muted); }
 code, .mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
 td.mono { white-space: nowrap; }
 .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
+/* Wide enough for "synced", "waiting" and "retrying", so the usual answer replaces the "…" placeholder in place. */
+#health { min-width: 5.25em; text-align: center; }
 .pill.ok { color: var(--ok); border-color: var(--ok); }
 .pill.bad { color: var(--bad); border-color: var(--bad); }
 .pill.warn { color: var(--served); border-color: var(--served); }
 .bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line); margin: 6px 0; }
 .bar > span { display: block; height: 100%; }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; min-height: 1lh; }
 .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 .list li:last-child { border-bottom: 0; }
 .list li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .list li span:last-child { flex-shrink: 0; white-space: nowrap; }
+/* Top-five lists keep the height of five rows (3 px padding, a line, 1 px rule; the last row has no rule), so the
+   cards below don't move when the rows arrive or when Today/This week swaps a longer list for a shorter one. */
+.list.top5 { min-height: calc(5 * (1.45em + 7px) - 1px); }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; min-height: 30px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -111,7 +116,28 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   dt { margin-top: 6px; }
   dt:empty { display: none; }
 }
+/* A status line that is filled in later keeps one line of space while empty. */
+.line { min-height: 1lh; }
+/* One line exactly: a long message ends in "…" (its full text is the title) instead of pushing what's below. */
+.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Buttons whose label changes: every label in one grid cell, only the current one visible, so the width is the
+   longest label's (the hidden ones are also left out of the accessible name). */
+.labels { display: inline-grid; }
+.labels > * { grid-area: 1 / 1; visibility: hidden; }
+.labels > [data-on] { visibility: visible; }
 .hidden { display: none !important; }
+/* Until main.ts runs: the cards of the last visit, marked on <html> by public/layout.js (see lastLayout in page.ts). */
+html[data-paired='true'] :is(#paired, #dashboard),
+html[data-paired='false'] #unpaired,
+html[data-pair='true'] #pairCard,
+html[data-conn='true'] #connCard { display: revert !important; }
+html[data-paired='true'] #unpaired,
+html[data-paired='false'] :is(#paired, #dashboard),
+html[data-pair='false'] #pairCard,
+html[data-conn='false'] #connCard { display: none !important; }
 .banner { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--bad); color: var(--bad); margin: 10px 0; }
 .banner.info { border-color: var(--line); color: var(--fg); background: var(--card); }
 .banner.info strong { color: var(--accent); }
+/* Notices that can appear after the page is drawn sit at the end of the page and stick to the bottom of the window. */
+.dock { position: sticky; bottom: 0; }
+.dock .banner { margin: 10px 0 0; background: var(--card); box-shadow: 0 -4px 12px rgb(0 0 0 / 0.08); }

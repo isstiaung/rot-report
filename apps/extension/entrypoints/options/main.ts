@@ -1,8 +1,8 @@
 import { browser } from 'wxt/browser';
-import { CORE_VERSION } from '../../lib/bundled';
+import { BUNDLED_DEFINITIONS, CORE_VERSION } from '../../lib/bundled';
 import { loadDefsState } from '../../lib/definitions';
 import { Db } from '../../lib/idb';
-import { $, ask, bufferedCount, esc, fmtAgo, fmtCount, fmtWhen, openUrl, syncNow } from '../../lib/page';
+import { $, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtWhen, lastLayout, openUrl, saveLayout, syncNow } from '../../lib/page';
 import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus } from '../../lib/store';
 import { K, type ActionResult, type ActiveDefinition, type PairOffer } from '../../lib/types';
@@ -10,6 +10,8 @@ import { K, type ActionResult, type ActiveDefinition, type PairOffer } from '../
 const db = new Db();
 /** A dashboard asked to pair this browser: the pairing form stays open, filled in, until Connect or Cancel. */
 let offer: PairOffer | null = null;
+/** Set by takeOffer: focus Connect once render() has shown the pairing card (a hidden button can't take focus). */
+let focusConnect = false;
 
 async function takeOffer(): Promise<void> {
   const got = (await browser.storage.local.get(K.pairOffer))[K.pairOffer] as PairOffer | undefined;
@@ -24,7 +26,7 @@ async function takeOffer(): Promise<void> {
   $('#offerServer').textContent = got.serverUrl;
   $('#offerReplace').textContent = current && current.serverUrl !== got.serverUrl ? ` This replaces the connection to ${current.serverUrl}.` : '';
   $('#offer').classList.remove('hidden');
-  ($('#pair') as HTMLButtonElement).focus();
+  focusConnect = true;
 }
 
 /** Ends a message with a full stop unless it has its own, so the next sentence doesn't run into it. */
@@ -55,14 +57,14 @@ async function render() {
   else [h.textContent, h.className] = [st.lastSyncAt ? 'synced' : 'waiting', 'pill ok'];
 
   $('#repair').classList.toggle('hidden', !(config && st.needsRepair));
-  $('#pairCard').classList.toggle('hidden', !!config && !st.needsRepair && !offer);
-  $('#connCard').classList.toggle('hidden', !config);
-  if (config) {
-    $('#cServer').textContent = config.serverUrl;
-    $('#cDevice').textContent = config.deviceName ?? '(unnamed)';
-    $('#cPaired').textContent = fmtWhen(config.pairedAt);
+  const cards = { pair: !config || st.needsRepair || !!offer, conn: !!config };
+  showCards(cards);
+  const conn = config ? { server: config.serverUrl, device: config.deviceName ?? '(unnamed)', paired: fmtWhen(config.pairedAt) } : undefined;
+  saveLayout('options', { ...cards, ...conn });
+  if (conn) {
+    showConn(conn);
     const su = $('#serverUrl') as HTMLInputElement;
-    if (!su.value) su.value = config.serverUrl;
+    if (!su.value) su.value = conn.server;
   }
 
   const why = caps?.missing.length ? `missing ${esc(caps.missing.join(', '))}` : 'switched on below';
@@ -105,10 +107,36 @@ async function render() {
   $('#exAllowed').textContent = listOf(s?.exclusions?.allowed_hosts ?? []);
   const domains = Object.entries(s?.text_policy?.domains ?? {});
   $('#exPolicy').textContent = `default ${s?.text_policy?.default ?? 'title_only'} (full on supported sites and articles)${domains.length ? `; ${listOf(domains.map(([d, p]) => `${d}: ${p}`))}` : ''}`;
+  if (focusConnect && !$('#pairCard').classList.contains('hidden')) {
+    focusConnect = false;
+    ($('#pair') as HTMLButtonElement).focus();
+  }
   document.body.dataset.ready = '1';
 }
 
+type Layout = { pair: boolean; conn: boolean; server: string; device: string; paired: string };
+
+function showCards({ pair, conn }: { pair: boolean; conn: boolean }) {
+  $('#pairCard').classList.toggle('hidden', !pair);
+  $('#connCard').classList.toggle('hidden', !conn);
+}
+
+/** The connection card's text: long server addresses and device names wrap, so the card's height depends on it. */
+function showConn({ server, device, paired }: { server: string; device: string; paired: string }) {
+  $('#cServer').textContent = server;
+  $('#cDevice').textContent = device;
+  $('#cPaired').textContent = paired;
+}
+
 async function main() {
+  // Before any read: the cards of the last visit (a fresh install has none: pairing, not connected yet), and one
+  // row per bundled site definition, so the page already has its usual shape when the reads fill it in.
+  const last = lastLayout<Layout>('options');
+  showCards({ pair: last?.pair ?? true, conn: last?.conn ?? false });
+  clearLayoutMarks();
+  if (last?.conn && typeof last.server === 'string' && typeof last.device === 'string' && typeof last.paired === 'string')
+    showConn({ server: last.server, device: last.device, paired: last.paired });
+  $('#defs').innerHTML = BUNDLED_DEFINITIONS.map((d) => `<tr><td>${esc(d.id)}</td><td class="mono">—</td><td>—</td></tr>`).join('');
   $('#pairForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = $('#pair') as HTMLButtonElement;

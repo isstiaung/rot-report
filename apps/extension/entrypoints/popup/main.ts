@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { domainOf, semverLte } from '@info-diet/core';
 import { Db } from '../../lib/idb';
-import { $, ask, bufferedCount, esc, fmtAgo, fmtCount, fmtDuration, openOptions, openUrl, syncNow } from '../../lib/page';
+import { $, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtDuration, lastLayout, openOptions, openUrl, saveLayout, syncNow } from '../../lib/page';
 import { localSummaries, type Summary } from '../../lib/rollup';
 import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus, getTags } from '../../lib/store';
@@ -64,11 +64,22 @@ function render() {
   $('#topDomains').innerHTML =
     s.topDomains.map((d) => `<li><span title="${esc(d.domain)}">${esc(d.domain)}</span><span class="num">${fmtDuration(d.engagedMs)}</span></li>`).join('') ||
     '<li><span class="muted">No sites yet</span></li>';
-  $('#topAccounts').innerHTML = s.topAccounts.map((a) => `<li><span title="${esc(a.account)}">${esc(a.account)}</span><span class="num">${fmtCount(a.items)} ${a.items === 1 ? 'item' : 'items'}</span></li>`).join('');
+  $('#topAccounts').innerHTML =
+    s.topAccounts.map((a) => `<li><span title="${esc(a.account)}">${esc(a.account)}</span><span class="num">${fmtCount(a.items)} ${a.items === 1 ? 'item' : 'items'}</span></li>`).join('') ||
+    '<li><span class="muted">No feed accounts yet</span></li>';
 }
 
-async function renderStatus() {
+// Each part of the popup is read first (load*) and written after (show*), so that on open every read finishes
+// before anything is written: the page changes once, from its placeholders to the data, not in four steps.
+
+type StatusView = { st: Awaited<ReturnType<typeof getStatus>>; caps: Awaited<ReturnType<typeof getCapabilities>>; n: number };
+
+async function loadStatus(): Promise<StatusView> {
   const [st, caps, n] = await Promise.all([getStatus(), getCapabilities(), bufferedCount()]);
+  return { st, caps, n };
+}
+
+function showStatus({ st, caps, n }: StatusView) {
   const h = $('#health');
   if (!config) {
     h.textContent = 'not connected';
@@ -90,9 +101,16 @@ async function renderStatus() {
   $('#syncLine').textContent = bits.join(' · ');
 }
 
+async function renderStatus() {
+  showStatus(await loadStatus());
+}
+
 /** The server says which extension release is newest; an unpacked extension can't update itself, so say so. */
-async function renderUpdate(db: Db) {
-  const latest = (await loadSettings(db).catch(() => undefined))?.settings.client_updates?.extension;
+async function loadUpdate(db: Db) {
+  return (await loadSettings(db).catch(() => undefined))?.settings.client_updates?.extension;
+}
+
+function showUpdate(latest: Awaited<ReturnType<typeof loadUpdate>>) {
   const current = browser.runtime.getManifest().version;
   const behind = !!latest?.latest && /^\d+\.\d+\.\d+$/.test(latest.latest) && !semverLte(latest.latest, current);
   $('#update').classList.toggle('hidden', !behind);
@@ -104,7 +122,9 @@ async function renderUpdate(db: Db) {
   $('#updateBtn').onclick = () => url && void openUrl(url);
 }
 
-async function renderTag() {
+type TagView = { domain: string; t: Awaited<ReturnType<typeof getTags>>[string] | undefined };
+
+async function loadTag(): Promise<TagView> {
   let cur: { url: string; title: string } | null = null;
   try {
     cur = await ask<{ url: string; title: string } | null>({ type: 'currentTab' });
@@ -112,31 +132,52 @@ async function renderTag() {
     /* no worker */
   }
   const domain = cur ? domainOf(cur.url) : '';
+  const tags = await getTags();
+  return { domain, t: domain ? tags[`domain:${domain}`] : undefined };
+}
+
+function showTag({ domain, t }: TagView) {
   tagTarget = domain || null;
   $('#tagTarget').textContent = domain || 'No web page open';
   $('#tagTarget').title = domain;
-  const tags = await getTags();
-  const t = domain ? tags[`domain:${domain}`] : undefined;
   $('#tagValued').setAttribute('aria-pressed', String(t?.valued === true));
   $('#tagLow').setAttribute('aria-pressed', String(t?.valued === false));
   $('#tagState').textContent = t ? (t.valued ? 'tagged valued' : 'tagged low value') : '';
+  $('#tagState').title = '';
   for (const id of ['#tagValued', '#tagLow', '#tagClear']) ($(id) as HTMLButtonElement).disabled = !domain;
+}
+
+async function renderTag() {
+  showTag(await loadTag());
+}
+
+/** Every label the Sync button can show sits in the same grid cell, so the button is as wide as the longest one and the buttons beside it never move. */
+const SYNC_LABEL = { idle: 0, busy: 1, done: 2, failed: 3 } as const;
+function syncLabel(which: keyof typeof SYNC_LABEL) {
+  [...$('#syncLabels').children].forEach((el, i) => el.toggleAttribute('data-on', i === SYNC_LABEL[which]));
 }
 
 async function setTag(valued: boolean | null) {
   if (!tagTarget) return;
   $('#tagState').textContent = 'saving…';
   const r = await ask({ type: 'tag', target_type: 'domain', target: tagTarget, valued }).catch((e): ActionResult => ({ ok: false, error: String(e) }));
-  if (!r.ok) $('#tagState').textContent = `failed: ${r.error}`;
+  if (!r.ok) $('#tagState').textContent = $('#tagState').title = `failed: ${r.error}`;
   else await renderTag();
 }
 
+/** Paired: the stats and the dashboard button; unpaired: the connect card. */
+function showPaired(paired: boolean) {
+  $('#unpaired').classList.toggle('hidden', paired);
+  $('#paired').classList.toggle('hidden', !paired);
+  $('#dashboard').classList.toggle('hidden', !paired);
+  ($('#sync') as HTMLButtonElement).disabled = !paired;
+}
+
 async function main() {
+  // Before any read: the layout of the last open (a fresh install has none and isn't paired yet).
+  showPaired(lastLayout<{ paired: boolean }>('popup')?.paired === true);
+  clearLayoutMarks();
   config = await getConfig();
-  $('#unpaired').classList.toggle('hidden', !!config);
-  $('#paired').classList.toggle('hidden', !config);
-  $('#dashboard').classList.toggle('hidden', !config);
-  ($('#sync') as HTMLButtonElement).disabled = !config;
 
   $('#connect').onclick = () => void openOptions();
   $('#repairBtn').onclick = () => void openOptions();
@@ -150,20 +191,24 @@ async function main() {
   $('#sync').onclick = async () => {
     const b = $('#sync') as HTMLButtonElement;
     b.disabled = true;
-    b.textContent = 'Syncing…';
+    syncLabel('busy');
     const r = await syncNow().catch((e): ActionResult => ({ ok: false, error: String(e) }));
-    b.textContent = r.ok ? 'Synced' : 'Sync failed';
-    setTimeout(() => ((b.textContent = 'Sync now'), (b.disabled = false)), 1500);
+    syncLabel(r.ok ? 'done' : 'failed');
+    setTimeout(() => (syncLabel('idle'), (b.disabled = false)), 1500);
     await renderStatus();
   };
 
-  await renderStatus();
+  // Read everything, then write it in one go (see load*/show* above).
+  const db = config ? new Db() : null;
+  const [status, update, sums, tag] = await Promise.all([loadStatus(), db && loadUpdate(db), db && localSummaries(db), db && loadTag()]);
+  showPaired(!!config);
+  saveLayout('popup', { paired: !!config });
+  showStatus(status);
   if (config) {
-    const db = new Db();
-    await renderUpdate(db);
-    summaries = await localSummaries(db);
+    showUpdate(update ?? undefined);
+    summaries = sums;
     render();
-    await renderTag();
+    if (tag) showTag(tag);
   }
   document.body.dataset.ready = '1';
 }

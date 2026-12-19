@@ -127,6 +127,7 @@ h1{font-size:1.5rem;margin:.2rem 0 .3rem}h2{font-size:1.05rem;margin:0 0 .6rem}h
 .btn,button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:.45rem .8rem;border-radius:7px;cursor:pointer;text-decoration:none;display:inline-block;min-height:2.25rem}
 .btn.primary,button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 button.small{padding:.2rem .5rem;min-height:1.8rem;font-size:.85rem}button[aria-pressed=true]{background:var(--track);font-weight:600}
+button[data-label]::after{content:attr(data-label) / "";display:block;height:0;overflow:hidden;visibility:hidden;font-weight:600}
 .danger{border-color:#c0392b;color:#c0392b}
 .grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(min(20rem,100%),1fr))}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem}
@@ -153,6 +154,7 @@ table{width:100%;border-collapse:collapse;font-size:.88rem}th,td{text-align:left
 th{color:var(--muted);font-weight:600}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .brk{overflow-wrap:anywhere}
 .tablewrap{overflow-x:auto}
+table.fixed{table-layout:fixed}col.c-num{width:6.5rem}col.c-cat{width:24%}col.c-tag{width:30%}
 .goal{display:flex;justify-content:space-between;gap:.75rem;padding:.45rem 0;border-bottom:1px solid var(--line)}.goal:last-child{border:0}
 .goal>:first-child{min-width:0;overflow-wrap:anywhere}.goal .gs{font-size:.8rem;color:var(--muted);text-align:right;flex:0 1 auto;max-width:55%}.goal .met{color:var(--good)}
 label{display:block;font-weight:600;font-size:.88rem;margin:.6rem 0 .2rem}.hint{color:var(--faint);font-size:.8rem;font-weight:400}
@@ -170,7 +172,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:.85rem}
 @media (max-width:48rem){nav.main{-webkit-mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent);mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent)}}
 @media (max-width:40rem){.hbars li{grid-template-columns:1fr auto;row-gap:.1rem}.hbars .hl{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}.tile .tv{font-size:1.15rem}h1{font-size:1.3rem}
 .goal{flex-direction:column;gap:.1rem}.goal .gs{text-align:left;max-width:none}
-table.cards thead{display:none}table.cards,table.cards tbody{display:block}
+table.cards thead,table.cards colgroup{display:none}table.cards,table.cards tbody{display:block}
 table.cards tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .9rem;padding:.55rem 0;border-bottom:1px solid var(--line)}
 table.cards td{display:block;border:0;padding:0;text-align:left}table.cards td:first-child{flex:1 1 100%;font-weight:600;overflow-wrap:anywhere}
 table.cards td.wide{flex:1 1 100%}table.cards td[data-label]::before{content:attr(data-label) " ";color:var(--faint);font-size:.78rem;font-weight:400}
@@ -193,8 +195,16 @@ function readForm(form,base){const out=structuredClone(base);for(const el of for
 document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-action]');if(!b)return;const d=b.dataset;
  try{
   if(d.action==='tag'){await api('/api/tags','POST',{target_type:d.type,target:d.target,valued:d.valued==='null'?null:d.valued==='true'});for(const s of b.parentElement.querySelectorAll('[data-action=tag]'))s.setAttribute('aria-pressed',String(s===b&&d.valued!=='null'));toast('Saved')}
-  else if(d.action==='pair'||d.action==='pair-here'){const here=d.action==='pair-here';const name=document.getElementById('pair-name').value.trim()||(here?'This browser':'New device');const r=await api('/api/pairing-codes','POST',{device_name:name});const o=document.getElementById('pair-out');o.hidden=false;o.querySelector('.code').textContent=r.code;o.querySelector('.exp').textContent='Valid for '+Math.round(r.expiresInSeconds/60)+' minutes, once.';const hint=o.querySelector('.how');if(here){const offer=document.getElementById('rr-pair-offer');offer.dataset.code=r.code;offer.dataset.name=name;document.dispatchEvent(new CustomEvent('rotreport:pair-offer'));hint.textContent="The Rot Report extension should open its settings with this filled in: check the address and click Connect. If nothing opens, the extension isn't installed or enabled in this browser.";}else{hint.textContent="On the other device, enter this code with this server's address: "+location.origin;}}
-  else if(d.action==='token'){const name=document.getElementById('token-name').value.trim();if(!name)return toast('Give the token a name');const r=await api('/api/tokens','POST',{name});const o=document.getElementById('token-out');o.hidden=false;o.querySelector('code').textContent=r.token}
+  else if(d.action==='pair'||d.action==='pair-here'){const here=d.action==='pair-here';const name=document.getElementById('pair-name').value.trim()||(here?'This browser':'New device');
+   /* Shown at its final size on the click, filled when the code arrives: nothing below moves a second later. */
+   const o=document.getElementById('pair-out'),code=o.querySelector('.code'),exp=o.querySelector('.exp'),hint=o.querySelector('.how');o.hidden=false;code.textContent='…';exp.textContent='Getting a code…';
+   hint.textContent=here?"The Rot Report extension should open its settings with this filled in: check the address and click Connect. If nothing opens, the extension isn't installed or enabled in this browser.":"On the other device, enter this code with this server's address: "+location.origin;
+   let r;try{r=await api('/api/pairing-codes','POST',{device_name:name})}catch(err){code.textContent='–';exp.textContent='No code: '+err.message;throw err}
+   code.textContent=r.code;exp.textContent='Valid for '+Math.round(r.expiresInSeconds/60)+' minutes, once.';if(here){const offer=document.getElementById('rr-pair-offer');offer.dataset.code=r.code;offer.dataset.name=name;document.dispatchEvent(new CustomEvent('rotreport:pair-offer'))}}
+  else if(d.action==='token'){const name=document.getElementById('token-name').value.trim();if(!name)return toast('Give the token a name');
+   /* Same for the token: a placeholder as long as a token (idt_ and 43 characters), so it wraps the same. */
+   const o=document.getElementById('token-out'),c=o.querySelector('code');o.hidden=false;c.textContent='·'.repeat(47);
+   let r;try{r=await api('/api/tokens','POST',{name})}catch(err){c.textContent='–';throw err}c.textContent=r.token}
   else if(d.action==='revoke-token'){if(!confirm('Revoke this token? The device stops syncing until it is paired again.'))return;await api('/api/tokens/'+d.id,'DELETE',{});location.reload()}
   else if(d.action==='revoke-grant'){if(!confirm('Disconnect this app? It will need to sign in again.'))return;await api('/api/grants/'+encodeURIComponent(d.id),'DELETE',{});location.reload()}
   else if(d.action==='test-email'){const r=await api('/api/test-email','POST',{});toast(r.sent?'Test email sent':'Not sent: '+r.error)}
@@ -367,14 +377,14 @@ async function sourcesPage(env: Env, settings: Settings, url: URL) {
     .bind(since, wb.end)
     .all<{ account: string; items: number; dwell: number; valued: number | null }>();
   const tagButtons = (type: string, target: string, valued: number | null) =>
-    `<span class="tags" role="group" aria-label="Tag ${e(target)}"><button class="small" data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="true" aria-pressed="${valued === 1}">Valued</button> <button class="small" data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="false" aria-pressed="${valued === 0}">Low value</button> <button class="small" data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="null" aria-pressed="false">Clear</button></span>`;
+    `<span class="tags" role="group" aria-label="Tag ${e(target)}"><button class="small" data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="true" data-label="Valued" aria-pressed="${valued === 1}">Valued</button> <button class="small" data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="false" data-label="Low value" aria-pressed="${valued === 0}">Low value</button> <button class="small" data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="null" data-label="Clear" aria-pressed="false">Clear</button></span>`;
   const catSelect = (domain: string, cat: string | null, origin: string | null) =>
     `<select data-action="category" data-type="domain" data-target="${e(domain)}" aria-label="Category for ${e(domain)}"><option value="">${cat && origin !== 'user' ? `(${e(cat)}, ${e(origin ?? '')})` : '—'}</option>${CATEGORIES.map((c) => `<option${origin === 'user' && cat === c ? ' selected' : ''}>${c}</option>`).join('')}</select>`;
   const body = `<h1>Sources</h1><p class="lede">The last four weeks up to ${e(rangeLabel({ days: wb.days } as WeekPanels))}. Tag what you value; set a category to override rules and AI labels.</p>
-<div class="grid"><section class="card wide"><h2>Sites</h2><div class="tablewrap"><table class="cards"><thead><tr><th>Site</th><th class="num">Time</th><th>Category</th><th>Your tag</th></tr></thead><tbody>
+<div class="grid"><section class="card wide"><h2>Sites</h2><div class="tablewrap"><table class="cards fixed"><colgroup><col><col class="c-num"><col class="c-cat"><col class="c-tag"></colgroup><thead><tr><th>Site</th><th class="num">Time</th><th>Category</th><th>Your tag</th></tr></thead><tbody>
 ${domains.map((d) => `<tr><td class="brk">${e(d.domain)}</td><td class="num">${min(d.ms)}</td><td>${catSelect(d.domain, d.category, d.category_origin)}</td><td>${tagButtons('domain', d.domain, d.valued)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No visits yet.</td></tr>'}
 </tbody></table></div></section>
-<section class="card wide"><h2>Accounts in feeds</h2><div class="tablewrap"><table class="cards"><thead><tr><th>Account</th><th class="num">Items seen</th><th class="num">Dwell</th><th>Your tag</th></tr></thead><tbody>
+<section class="card wide"><h2>Accounts in feeds</h2><div class="tablewrap"><table class="cards fixed"><colgroup><col><col class="c-num"><col class="c-num"><col class="c-tag"></colgroup><thead><tr><th>Account</th><th class="num">Items seen</th><th class="num">Dwell</th><th>Your tag</th></tr></thead><tbody>
 ${accounts.map((a) => `<tr><td class="brk">${e(a.account)}</td><td class="num" data-label="Items">${int(a.items)}</td><td class="num" data-label="Dwell">${min(a.dwell)}</td><td class="wide">${tagButtons('account', a.account, a.valued)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No feed items yet.</td></tr>'}
 </tbody></table></div></section></div>`;
   return { title: 'Sources', body };

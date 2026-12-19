@@ -45,6 +45,33 @@ export function fmtWhen(ms?: number): string {
   return ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 }
 
+/**
+ * Which cards a page showed last time (and, for the options page, the connection's own text, which rarely changes),
+ * kept in the page's own localStorage because that can be read synchronously, before the first paint (storage.local
+ * and IndexedDB can't): public/layout.js reads it in <head>. A page draws the same thing straight away and corrects
+ * it only if the reads say otherwise, which happens when the state really changed (paired, disconnected, re-pair).
+ */
+export function lastLayout<T extends Record<string, unknown>>(page: string): Partial<T> | null {
+  try {
+    return JSON.parse(localStorage.getItem(`layout:${page}`) ?? 'null') as T | null;
+  } catch {
+    return null;
+  }
+}
+
+/** Once main.ts has set the cards' classes itself: drop public/layout.js's marks, so the classes alone decide. */
+export function clearLayoutMarks(): void {
+  for (const k of ['paired', 'pair', 'conn']) document.documentElement.removeAttribute(`data-${k}`);
+}
+
+export function saveLayout(page: string, layout: Record<string, unknown>): void {
+  try {
+    localStorage.setItem(`layout:${page}`, JSON.stringify(layout));
+  } catch {
+    /* storage off: the next open draws the default first, as before */
+  }
+}
+
 /** Message the service worker. */
 export async function ask<T = ActionResult>(msg: ToSw): Promise<T> {
   return (await browser.runtime.sendMessage(msg)) as T;

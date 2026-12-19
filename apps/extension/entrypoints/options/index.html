@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="manifest.open_in_tab" content="true" />
     <title>Rot Report settings</title>
+    <script src="/layout.js"></script>
     <style>
       body { max-width: 720px; margin: 0 auto; }
     </style>
@@ -15,10 +16,11 @@
       <span id="health" class="pill">…</span>
     </header>
 
-    <div id="repair" class="banner hidden">The server rejected this device's token (it was revoked or is wrong). Pair this device again below.</div>
-
+    <!-- As written here: a fresh install. /layout.js has the last visit's cards drawn instead, so the status fills
+         in place instead of jumping when the reads finish. -->
     <section class="card" id="pairCard">
       <h2>Connect to your server</h2>
+      <div id="repair" class="banner hidden">The server rejected this device's token (it was revoked or is wrong). Pair this device again below.</div>
       <p class="muted">On your dashboard, open Devices → Pair a device to get a code. It works once and expires after 10 minutes.</p>
       <div id="offer" class="banner hidden">Your Rot Report dashboard at <strong id="offerServer" class="mono"></strong> asked to pair this browser. Click Connect only if you just pressed “Pair this browser” there.<span id="offerReplace"></span> <button id="offerCancel" type="button">Cancel</button></div>
       <form id="pairForm">
@@ -27,15 +29,15 @@
         <label><span>Device name (optional)</span><input id="deviceName" type="text" placeholder="Brave on laptop" /></label>
         <button id="pair" class="primary" type="submit">Connect</button>
       </form>
-      <p id="pairMsg" class="muted"></p>
+      <p id="pairMsg" class="muted line" aria-live="polite"></p>
     </section>
 
     <section class="card hidden" id="connCard">
       <h2>Connection</h2>
       <dl>
-        <dt>Server</dt><dd id="cServer" class="mono"></dd>
-        <dt>Device</dt><dd id="cDevice"></dd>
-        <dt>Paired</dt><dd id="cPaired"></dd>
+        <dt>Server</dt><dd id="cServer" class="mono">—</dd>
+        <dt>Device</dt><dd id="cDevice">—</dd>
+        <dt>Paired</dt><dd id="cPaired">—</dd>
       </dl>
       <div class="row" style="margin-top: 8px">
         <button id="dashboard">Open dashboard ↗</button>
@@ -45,24 +47,25 @@
 
     <section class="card">
       <h2>Status</h2>
-      <dl>
-        <dt>Mode</dt><dd id="sMode"></dd>
-        <dt></dt><dd><label style="margin: 0"><input id="forceContentOnly" type="checkbox" /> Content-script-only mode (use it if engaged time looks wrong on this browser: it stops relying on tab, window and timer APIs)</label></dd>
-        <dt>Last sync</dt><dd id="sLastSync"></dd>
-        <dt>Last attempt</dt><dd id="sLastAttempt"></dd>
-        <dt>Next retry</dt><dd id="sNext"></dd>
-        <dt>Waiting to upload</dt><dd id="sBuffered" class="num"></dd>
-        <dt>Last error</dt><dd id="sError"></dd>
-        <dt>Rejected by server</dt><dd id="sRejected"></dd>
-        <dt>Settings fetched</dt><dd id="sSettings"></dd>
-        <dt>Device id</dt><dd id="sDevice" class="mono"></dd>
-        <dt>Version</dt><dd id="sVersion"></dd>
-      </dl>
-      <div class="row" style="margin-top: 8px">
+      <!-- Actions first: the values below change while a sync runs, and must not move these buttons. -->
+      <div class="row">
         <button id="sync">Sync now</button>
         <button id="refresh">Refresh settings + definitions</button>
       </div>
-      <p id="syncMsg" class="muted"></p>
+      <p id="syncMsg" class="muted line" aria-live="polite"></p>
+      <dl>
+        <dt>Mode</dt><dd id="sMode">—</dd>
+        <dt></dt><dd><label style="margin: 0"><input id="forceContentOnly" type="checkbox" /> Content-script-only mode (use it if engaged time looks wrong on this browser: it stops relying on tab, window and timer APIs)</label></dd>
+        <dt>Last sync</dt><dd id="sLastSync">—</dd>
+        <dt>Last attempt</dt><dd id="sLastAttempt">—</dd>
+        <dt>Next retry</dt><dd id="sNext">—</dd>
+        <dt>Waiting to upload</dt><dd id="sBuffered" class="num">—</dd>
+        <dt>Last error</dt><dd id="sError">—</dd>
+        <dt>Rejected by server</dt><dd id="sRejected">—</dd>
+        <dt>Settings fetched</dt><dd id="sSettings">—</dd>
+        <dt>Device id</dt><dd id="sDevice" class="mono">—</dd>
+        <dt>Version</dt><dd id="sVersion">—</dd>
+      </dl>
     </section>
 
     <section class="card">
@@ -71,16 +74,16 @@
         <thead><tr><th>Site</th><th>Version</th><th>From</th></tr></thead>
         <tbody id="defs"></tbody>
       </table>
-      <p class="muted" id="defsMeta"></p>
+      <p class="muted line" id="defsMeta"></p>
     </section>
 
     <section class="card">
       <h2>Exclusions</h2>
       <p class="muted">Never recorded: banking, health and payment pages; webmail and chat; document editors; password managers, sign-in and SSO pages; localhost, private IPs and intranet hosts; private surfaces on supported sites (X and Instagram DMs). Private windows are recorded only if you turn on "Allow in Private" for Rot Report in brave://extensions (off by default).</p>
       <dl>
-        <dt>Your extra hosts</dt><dd id="exExtra"></dd>
-        <dt>Allowed defaults</dt><dd id="exAllowed"></dd>
-        <dt>Text policy</dt><dd id="exPolicy"></dd>
+        <dt>Your extra hosts</dt><dd id="exExtra">—</dd>
+        <dt>Allowed defaults</dt><dd id="exAllowed">—</dd>
+        <dt>Text policy</dt><dd id="exPolicy">—</dd>
       </dl>
       <p class="muted">Edit these on the dashboard (Settings). This device picks changes up within 6 hours, or now with "Refresh".</p>
     </section>

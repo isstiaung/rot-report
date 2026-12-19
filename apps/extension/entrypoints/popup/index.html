@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Rot Report</title>
+    <script src="/layout.js"></script>
     <style>
       body { min-width: 320px; max-width: 460px; margin: 0 auto; }
     </style>
@@ -14,22 +15,12 @@
       <span id="health" class="pill">…</span>
     </header>
 
-    <section id="unpaired" class="card hidden">
+    <!-- As written here: a fresh install. /layout.js has the last open's layout drawn instead (paired: the stats,
+         with placeholders), so the data fills in place instead of pushing the footer down. -->
+    <section id="unpaired" class="card">
       <p>This browser isn't connected to your Rot Report server yet. Nothing is being recorded.</p>
       <button id="connect" class="primary">Connect to your server</button>
     </section>
-
-    <div id="repair" class="banner hidden">
-      The server rejected this device's token. Nothing is uploaded until you pair again.
-      <button id="repairBtn">Pair again</button>
-    </div>
-
-    <div id="update" class="banner info hidden">
-      <strong>Version <span id="updateVersion"></span> is available</strong> (you have <span id="updateCurrent"></span>).
-      Unzip it over the same folder, then press Reload in the browser's extensions page. Don't remove the extension:
-      that deletes anything not yet uploaded and the pairing.
-      <button id="updateBtn">Get it</button>
-    </div>
 
     <main id="paired" class="hidden">
       <div class="spread" style="margin-top: 10px">
@@ -61,34 +52,51 @@
       <section class="card">
         <h2>Reading</h2>
         <div id="reads" class="num">—</div>
-        <div class="muted" id="media"></div>
+        <div class="muted line" id="media"></div>
       </section>
 
       <section class="card">
         <h2>Top sources</h2>
-        <ul class="list" id="topDomains"></ul>
-        <ul class="list" id="topAccounts" style="margin-top: 6px"></ul>
+        <ul class="list top5" id="topDomains"></ul>
+        <ul class="list top5" id="topAccounts" style="margin-top: 6px"></ul>
       </section>
 
       <section class="card" id="tagCard">
         <h2>This page's source</h2>
-        <div class="spread"><span id="tagTarget" class="mono">—</span><span id="tagState" class="muted"></span></div>
+        <div id="tagTarget" class="mono">—</div>
         <div class="row" style="margin-top: 6px">
           <button id="tagValued" aria-pressed="false">Valued</button>
           <button id="tagLow" aria-pressed="false">Low value</button>
           <button id="tagClear">Clear</button>
         </div>
+        <div id="tagState" class="muted line clip" style="margin-top: 6px" aria-live="polite"></div>
       </section>
     </main>
 
     <footer>
       <div class="row" style="margin-top: 6px">
-        <button id="sync">Sync now</button>
+        <button id="sync"><span class="labels" id="syncLabels"><span data-on>Sync now</span><span>Syncing…</span><span>Synced</span><span>Sync failed</span></span></button>
         <button id="dashboard" class="hidden">All devices ↗</button>
         <button id="options">Settings</button>
       </div>
-      <p class="muted" id="syncLine"></p>
+      <p class="muted line" id="syncLine"></p>
     </footer>
+
+    <!-- Late notices dock at the bottom of the window: they take space only at the end of the page, so nothing
+         above them moves when they appear, and they stay in view when the popup scrolls. -->
+    <div class="dock">
+      <div id="repair" class="banner hidden">
+        The server rejected this device's token. Nothing is uploaded until you pair again.
+        <button id="repairBtn">Pair again</button>
+      </div>
+
+      <div id="update" class="banner info hidden">
+        <strong>Version <span id="updateVersion"></span> is available</strong> (you have <span id="updateCurrent"></span>).
+        Unzip it over the same folder, then press Reload in the browser's extensions page. Don't remove the extension:
+        that deletes anything not yet uploaded and the pairing.
+        <button id="updateBtn">Get it</button>
+      </div>
+    </div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>
