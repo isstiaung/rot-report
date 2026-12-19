@@ -92,6 +92,8 @@ export const TICK_MS = 1_000;
 const CLICK_NAV_MS = 2_000;
 /** Mutation batches are processed this long after the last one. */
 const MUTATION_DEBOUNCE_MS = 150;
+/** Minimum time between two analyses of the same page (it walks the page's main text). */
+const REANALYZE_MS = 60_000;
 /** IntersectionObserver thresholds: fine near 0 so the "50% of viewport" rule works for very tall items. */
 export const IO_THRESHOLDS = [0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.125, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1];
 
@@ -143,6 +145,9 @@ interface Visit {
   emitted: boolean;
   /** The page was visible at some point. A tab loaded in the background and never looked at emits nothing. */
   seen: boolean;
+  /** When the page was last analysed (non-adapter pages), and the main element found then. */
+  analyzedAt?: number;
+  main?: Element | null;
   lastHeartbeatAt?: number;
   lastActiveAt: number;
   lastEngagedMs: number;
@@ -183,6 +188,8 @@ export function createCollector(opts: CollectorOptions): Collector {
   let waitForRootTimer: ReturnType<typeof setInterval> | null = null;
   let ticker: ReturnType<typeof setInterval> | null = null;
   let mutationTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The DOM changed since the last page analysis. */
+  let pageDirty = true;
   let lastScrollMeasure = 0;
   let lastPointerMove = 0;
   const cleanups: Array<() => void> = [];
@@ -313,12 +320,20 @@ export function createCollector(opts: CollectorOptions): Collector {
       setPageType(v, pt);
       return;
     }
+    // Page analysis walks the main content, so it runs only when it can matter: once when the visit is first seen,
+    // then at most once a minute while the tab is visible and the page has changed.
+    const t = now();
+    if (v.analyzedAt !== undefined && (!pageDirty || !visible() || t - v.analyzedAt < REANALYZE_MS)) return;
+    if (v.analyzedAt === undefined && !visible()) return;
     let url: URL;
     try {
       url = new URL(win.location.href);
     } catch {
       return;
     }
+    pageDirty = false;
+    v.analyzedAt = t;
+    v.main = mainContent(doc);
     const info = analyzePage(doc, url, settings.caps.excerpt);
     v.title = info.title;
     v.excerpt = info.excerpt;
@@ -334,7 +349,7 @@ export function createCollector(opts: CollectorOptions): Collector {
   }
 
   function measureScroll(v: Visit): void {
-    const target = !v.adapter && v.pageType === 'article' ? mainContent(doc) : null;
+    const target = !v.adapter && v.pageType === 'article' ? (v.main?.isConnected ? v.main : null) : null;
     v.maxScroll = Math.max(v.maxScroll, scrollPct(win, doc, target));
   }
 
@@ -746,6 +761,7 @@ export function createCollector(opts: CollectorOptions): Collector {
   }
 
   function onMutations(): void {
+    pageDirty = true;
     if (mutationTimer !== null) return;
     mutationTimer = setTimeout(() => {
       mutationTimer = null;
@@ -884,10 +900,12 @@ export function createCollector(opts: CollectorOptions): Collector {
       if (started) checkPage(now(), 'definitions');
     },
 
-    flush() {
+    flush(reason) {
       if (!started) return;
       const t = now();
       if (win.location.href !== lastHref) checkPage(t, 'route');
+      // A history update (pages can fire many a second) only needs the URL check above, not a forced record.
+      if (reason === 'route') return;
       heartbeat(t, true);
     },
 

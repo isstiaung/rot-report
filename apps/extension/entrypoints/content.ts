@@ -16,6 +16,8 @@ type Collector = ReturnType<typeof createCollector>;
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   runAt: 'document_idle',
+  // Don't announce the extension (and its id) to the page with window.postMessage.
+  noScriptStartedPostMessage: true,
   main(ctx) {
     // Private windows are measured like any other when Brave's "Allow in Private" is on for the extension
     // (off by default: then the browser never runs this script there).

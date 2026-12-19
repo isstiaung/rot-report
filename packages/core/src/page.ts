@@ -72,19 +72,21 @@ export function mainContent(doc: Document): Element | null {
   return doc.querySelector('main, [role="main"], #content, #main') ?? doc.body;
 }
 
-/** Visible-ish text of an element, without navigation, scripts and widgets. */
+/**
+ * Visible-ish text of an element, without navigation, scripts and widgets. Reads the live tree and never clones it:
+ * a clone inside the page's document is not inert (custom elements re-run their constructors, <video> clones load and
+ * autoplay, <img> clones refetch), which leaked playing videos and memory on pages like YouTube (fixed in 0.1.7).
+ */
 export function readableText(el: Element): string {
-  const clone = el.cloneNode(true) as Element;
-  for (const x of Array.from(clone.querySelectorAll(STRIP))) x.remove();
   // Join text nodes with spaces: textContent would glue "…end.</p><p>Start…" into one word.
   const parts: string[] = [];
   const walk = (n: Node): void => {
     for (let c = n.firstChild; c; c = c.nextSibling) {
       if (c.nodeType === 3) parts.push(c.nodeValue ?? '');
-      else if (c.nodeType === 1) walk(c);
+      else if (c.nodeType === 1 && !(c as Element).matches(STRIP)) walk(c);
     }
   };
-  walk(clone);
+  walk(el);
   return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
 
