@@ -14,6 +14,11 @@ const ext = path.resolve(here, '../.output/chrome-mv3');
 const out = path.resolve(here, 'out');
 const profile = path.resolve(here, '.profile');
 const EXPECTED_ID = 'nhcejipnkmlobheepoiljoggjffamkjp';
+// A stand-in for Quiet Feed: an empty extension with Quiet Feed's public manifest key, so it gets Quiet Feed's id
+// (fgiehgdneefdcgabpdmoapggegmmoimm), the only sender Rot Report accepts saves from (lib/bookmarks.ts).
+const QF_ID = 'fgiehgdneefdcgabpdmoapggegmmoimm';
+const QF_KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtjIjxX9aL+ueNJ5/kq4goR3VK9wn+bfxEM3j/CL42eUARoCCwpDOlDDWYjy6hB4SNWqpMHjKf3Kpwd/UL+RdPfJlnfWsWG4Me9TjNR+U1tnF5IF5sH4qn9cVyADtyXYZxBb6VZifjlObP8mCtp/cPLSsioJmyB+IJBpUOBPivSBhjKNcKVV3VWYU6O2m7XRAsaTpMVdb9tmuh8tzTrts/GuPVB+Uq17YvsjdtnLV2JjGup0FSltS/AV+1ShPMCDNDYLs4cac7xeEKMYA3czZlg6lZwkFpkAi/TY9zTuQhgvYGeUPSAsrReT0AcfDCathV7DgPu/nPpeUyLBtbQ8D3wIDAQAB';
+const qfStub = path.resolve(here, 'out', 'quiet-feed-stub');
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 if (!fs.existsSync(path.join(ext, 'manifest.json'))) {
@@ -22,6 +27,10 @@ if (!fs.existsSync(path.join(ext, 'manifest.json'))) {
 }
 fs.rmSync(profile, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
+fs.mkdirSync(qfStub, { recursive: true });
+fs.writeFileSync(path.join(qfStub, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Quiet Feed stand-in', version: '0.0.1', key: QF_KEY, background: { service_worker: 'sw.js' } }));
+fs.writeFileSync(path.join(qfStub, 'sw.js'), '// sends saves from verify.mjs\n');
+const xFixture = fs.readFileSync(path.resolve(here, '../../../sites/x/fixtures/desktop-home-2026-12.html'), 'utf8');
 
 const checks = [];
 const check = (name, ok, detail = '', soft = false) => {
@@ -67,12 +76,14 @@ const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chromium', // full Chromium in new headless mode; headless-shell can't load extensions
   headless: !process.env.HEADED,
   viewport: { width: 1200, height: 900 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  args: [`--disable-extensions-except=${ext},${qfStub}`, `--load-extension=${ext},${qfStub}`],
 });
 
 try {
-  let [sw] = ctx.serviceWorkers();
-  if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 15000 });
+  const swFor = async (extId) =>
+    ctx.serviceWorkers().find((w) => new URL(w.url()).host === extId) ??
+    ctx.waitForEvent('serviceworker', { predicate: (w) => new URL(w.url()).host === extId, timeout: 15000 });
+  const sw = await swFor(EXPECTED_ID);
   const id = new URL(sw.url()).host;
   check('service worker running', !!sw, sw.url());
   check('extension id pinned by manifest key', id === EXPECTED_ID, id);
@@ -305,6 +316,28 @@ try {
     return v.length ? v : null;
   }, 15000);
   check('the re-injected content script measures the already-open page', askVisit?.some((v) => v.engaged_ms > 0), askVisit ? askVisit.map((v) => `engaged ${v.engaged_ms}`).join(', ') : 'no /ask visit after re-inject');
+
+  // 4d. Bookmarks: Quiet Feed's Save, sent straight to this extension, is recorded on the post and answered ok.
+  await ctx.route('https://x.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: xFixture }));
+  const xp = await ctx.newPage();
+  await xp.goto('https://x.com/home', { waitUntil: 'domcontentloaded', timeout: 20000 });
+  await xp.bringToFront();
+  await sleep(2500);
+  const xTab = await sw.evaluate(() => chrome.tabs.query({ url: 'https://x.com/*' }).then((t) => t[0]?.id));
+  const qf = await swFor(QF_ID);
+  const save = (m) => qf.evaluate(([to, msg]) => chrome.runtime.sendMessage(to, msg), [EXPECTED_ID, m]);
+  const savedAt = Date.now();
+  const postUrl = 'https://x.com/user3/status/186900000000000030';
+  const okReply = await save({ type: 'save', tabId: xTab, platform: 'x', item_id: '186900000000000030', url: postUrl, at: savedAt });
+  check('bookmarks: a save from Quiet Feed is answered ok', okReply?.ok === true, JSON.stringify(okReply));
+  const noReply = await save({ type: 'save', tabId: xTab, platform: 'x', item_id: '186900000000000099', url: postUrl, at: savedAt });
+  check('bookmarks: a save for a post not on the page is answered not ok (Quiet Feed then uses the site bookmark)', noReply?.ok === false, JSON.stringify(noReply));
+  await options.bringToFront();
+  await options.click('#sync');
+  const savedRec = await until(() => [...server.state.records.values()].find((r) => r.type === 'item' && r.platform_item_id === '186900000000000030' && r.saved_at === savedAt), 15000);
+  check('bookmarks: the save reaches the server with its time and link', savedRec?.action === 'save' && savedRec.url === postUrl, JSON.stringify(savedRec && { action: savedRec.action, saved_at: savedRec.saved_at, url: savedRec.url }));
+  await xp.close();
+  await ctx.unroute('https://x.com/**');
 
   // 5. Revoked token → 401 → re-pair shown, uploads stop.
   server.state.revoked = true;

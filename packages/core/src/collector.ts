@@ -82,6 +82,12 @@ export interface Collector {
   debug(): CollectorDebug;
   /** The tracked feed item containing `el` (e.g. a clicked link), for opener-item inheritance. */
   itemFor(el: Element): { platform: string; platform_item_id: string; arrival: Arrival } | null;
+  /**
+   * A bookmark (Quiet Feed's Save): marks the item saved, with its time and permalink, and emits it at once.
+   * Synchronous. True once recorded and emitted to the sink; false if nothing is being recorded here (not running,
+   * excluded or private page, no site adapter) or `item_id` isn't an item seen on this page.
+   */
+  recordSave(save: { item_id: string; url: string; at: number }): boolean;
 }
 
 /** Heartbeat interval while engaged (collector-api.md). */
@@ -113,6 +119,8 @@ interface ItemState {
   markerAction?: string;
   /** Clicked (acted on) before the tracker called it seen. */
   forcedSeenAt?: number;
+  savedAt?: number;
+  savedUrl?: string;
   blockedAt?: number;
   blockedKind?: string;
   lastSent?: string;
@@ -480,11 +488,13 @@ export function createCollector(opts: CollectorOptions): Collector {
       arrival: itemArrival(v, kind),
       blocked_by: blocked ? snap.blockedBy : undefined,
       text_truncated: text.truncated || undefined,
+      saved_at: st.savedAt,
+      url: policy === 'none' ? undefined : st.savedUrl,
     });
   }
 
   function itemKey(r: ItemRecord): string {
-    return [r.kind, r.author, r.text, r.media_type, r.dwell_ms, r.max_visible_pct, r.action, r.blocked_by, r.arrival].join('\u0001');
+    return [r.kind, r.author, r.text, r.media_type, r.dwell_ms, r.max_visible_pct, r.action, r.blocked_by, r.arrival, r.saved_at, r.url].join('\u0001');
   }
 
   function emitItems(v: Visit, t: number, only?: string): void {
@@ -927,6 +937,25 @@ export function createCollector(opts: CollectorOptions): Collector {
       ticker = null;
       mutationTimer = null;
       currentKey = '';
+    },
+
+    recordSave(save) {
+      const v = visit;
+      if (!started || !v || v.ended || !v.adapter || typeof save?.item_id !== 'string') return false;
+      const st = v.items.get(save.item_id);
+      if (!st) return false;
+      const t = now();
+      let url: string | undefined;
+      try {
+        const u = new URL(String(save.url));
+        if ((u.protocol === 'https:' || u.protocol === 'http:') && v.adapter.matchesHost(u.hostname)) url = normalizeUrl(u.href, []) || undefined;
+      } catch {
+        /* no usable link: still a save */
+      }
+      st.savedAt = typeof save.at === 'number' && Number.isFinite(save.at) ? save.at : t;
+      if (url) st.savedUrl = url;
+      setAction(v, save.item_id, 'save', t, true);
+      return true;
     },
 
     itemFor(el) {

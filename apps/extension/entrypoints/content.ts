@@ -19,6 +19,9 @@ export default defineContentScript({
   // Don't announce the extension (and its id) to the page with window.postMessage.
   noScriptStartedPostMessage: true,
   main(ctx) {
+    // Some frames get no extension messaging (sandboxed frames such as claude.ai's artifact viewer, or a page left
+    // over from before the extension was reloaded). Nothing can be recorded there: do nothing, quietly.
+    if (!browser.runtime?.id || !browser.runtime.onMessage) return;
     // Private windows are measured like any other when Brave's "Allow in Private" is on for the extension
     // (off by default: then the browser never runs this script there).
     // Answer the service worker's "is a live copy here?" ping, so re-injection after an update skips this tab.
@@ -45,7 +48,8 @@ export default defineContentScript({
   },
 });
 
-const send = (msg: ToSw): Promise<any> => browser.runtime.sendMessage(msg);
+const send = (msg: ToSw): Promise<any> =>
+  browser.runtime?.id ? browser.runtime.sendMessage(msg) : Promise.reject(new Error('extension context unavailable'));
 
 async function run(ctx: { isInvalid: boolean; onInvalidated(cb: () => void): void }): Promise<void> {
   // A prerendered page isn't being looked at yet: wait until it is shown.
@@ -59,18 +63,24 @@ async function run(ctx: { isInvalid: boolean; onInvalidated(cb: () => void): voi
   // ---- record shipping ------------------------------------------------------------
   let queue: CaptureRecord[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const flushQueue = () => {
+  /** Sends queued records to the worker; resolves once it has them. */
+  const flushQueue = (): Promise<void> => {
     if (timer) clearTimeout(timer);
     timer = undefined;
-    if (!queue.length || ctx.isInvalid) return;
+    if (!queue.length || ctx.isInvalid) return Promise.resolve();
     const records = queue;
     queue = [];
     const page = { url: location.href, title: document.title, visible: document.visibilityState === 'visible' };
-    send({ type: 'records', records, page }).catch(() => {
-      // The worker may be restarting; put them back once and try on the next flush.
-      if (!ctx.isInvalid) queue = records.concat(queue).slice(-2000);
-    });
+    return send({ type: 'records', records, page }).then(
+      () => undefined,
+      (e) => {
+        // The worker may be restarting; put them back once and try on the next flush.
+        if (!ctx.isInvalid) queue = records.concat(queue).slice(-2000);
+        throw e;
+      },
+    );
   };
+  const flushQuietly = () => void flushQueue().catch(() => {});
   let microtask = false;
   const sink = (r: CaptureRecord) => {
     queue.push(r);
@@ -81,10 +91,10 @@ async function run(ctx: { isInvalid: boolean; onInvalidated(cb: () => void): voi
         microtask = true;
         queueMicrotask(() => {
           microtask = false;
-          flushQueue();
+          flushQuietly();
         });
       }
-    } else timer ??= setTimeout(flushQueue, 1000);
+    } else timer ??= setTimeout(flushQuietly, 1000);
   };
 
   // ---- start / stop -------------------------------------------------------------------
@@ -104,7 +114,7 @@ async function run(ctx: { isInvalid: boolean; onInvalidated(cb: () => void): voi
   const stop = () => {
     collector?.stop();
     collector = null;
-    flushQueue();
+    flushQuietly();
   };
 
   const tryBoot = async (): Promise<boolean> => {
@@ -125,8 +135,20 @@ async function run(ctx: { isInvalid: boolean; onInvalidated(cb: () => void): voi
   await tryBoot();
 
   // ---- messages from the service worker (full mode) ------------------------------------------
-  browser.runtime.onMessage.addListener((raw: unknown) => {
+  browser.runtime.onMessage.addListener((raw: unknown, _sender: unknown, sendResponse: (r: unknown) => void) => {
     const m = raw as ToContent;
+    // A bookmark from Quiet Feed, via the worker: answer ok only once the save is recorded and with the worker.
+    if (m?.type === 'recordSave') {
+      if (!collector?.recordSave({ item_id: m.item_id, url: m.url, at: m.at })) {
+        sendResponse({ ok: false, reason: collector ? 'unknown_item' : 'not_recording' });
+        return undefined;
+      }
+      flushQueue().then(
+        () => sendResponse({ ok: true }),
+        () => sendResponse({ ok: false, reason: 'not_queued' }),
+      );
+      return true;
+    }
     if (m?.type === 'hints') collector?.setHints(m.hints);
     if (m?.type === 'route') collector?.flush('route');
     else if (m?.type === 'settings') collector?.updateSettings(m.settings);
@@ -176,9 +198,9 @@ async function run(ctx: { isInvalid: boolean; onInvalidated(cb: () => void): voi
 
   // ---- leaving the page -------------------------------------------------------------------------
   // The collector ends the visit on pagehide itself; anything still queued goes out with it.
-  addEventListener('pagehide', () => queueMicrotask(flushQueue));
+  addEventListener('pagehide', () => queueMicrotask(flushQuietly));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushQueue();
+    if (document.visibilityState === 'hidden') flushQuietly();
   });
   ctx.onInvalidated(() => {
     // Extension reloaded or removed: stop observing; records can no longer be delivered.

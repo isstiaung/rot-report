@@ -100,6 +100,7 @@ export type ToContent =
   | { type: 'settings'; settings: DeviceSettings }
   | { type: 'definitions'; definitions: SiteDefinition[] }
   | { type: 'stop' }
+  | { type: 'recordSave'; item_id: string; url: string; at: number }
   | { type: 'route' };
 
 export interface ActionResult {

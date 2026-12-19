@@ -471,6 +471,7 @@ sequenceDiagram
 
 **MCP server** (on the Worker; tools respect the token's scope):
 - `items_seen(since, until, platform?, kind?)`
+- `bookmarks(platform?)`: posts saved with Quiet Feed's Save, newest first
 - `visits(since, until, domain?)`
 - `search(query, since?)`
 - `weekly_summary(week?)`

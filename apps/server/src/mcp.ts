@@ -51,6 +51,17 @@ function createServer() {
   );
 
   server.registerTool(
+    'bookmarks',
+    {
+      description:
+        'Posts the user saved (bookmarked with Quiet Feed\'s Save), newest first: platform, author, text, link, when saved, labels. Paginated.',
+      inputSchema: { platform: z.string().optional().describe('Site id: x or instagram'), ...page },
+      annotations: ro,
+    },
+    (a) => guard(() => tools.bookmarks(a))
+  );
+
+  server.registerTool(
     'visits',
     {
       description: 'Page visits between since and until, oldest first: URL, title, engaged time, read state, arrival, category and topics. Optional domain filter (includes subdomains). Paginated.',

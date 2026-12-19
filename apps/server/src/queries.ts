@@ -70,6 +70,46 @@ export async function itemsSeen(db: D1Database, a: ItemsSeenArgs) {
   };
 }
 
+export interface BookmarksArgs {
+  platform?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+/** Saved posts (Quiet Feed's Save), newest save first; one row per post even if it was saved on several visits. */
+export async function bookmarks(db: D1Database, a: BookmarksArgs) {
+  const where = ['i.saved_at IS NOT NULL', 'i.rid = (SELECT j.rid FROM item j WHERE j.platform = i.platform AND j.platform_item_id = i.platform_item_id AND j.saved_at IS NOT NULL ORDER BY j.saved_at DESC, j.rid DESC LIMIT 1)'];
+  const binds: unknown[] = [];
+  if (a.platform) where.push('i.platform = ?'), binds.push(a.platform);
+  const cur = decodeCursor(a.cursor);
+  if (cur) where.push('(i.saved_at < ? OR (i.saved_at = ? AND i.rid < ?))'), binds.push(cur[0], cur[0], cur[1]);
+  const limit = lim(a.limit);
+  const { results } = await db
+    .prepare(
+      `SELECT i.rid, i.platform, i.platform_item_id, i.kind, i.author, i.text, i.media_type, i.url, i.saved_at,
+         i.first_seen_at, i.dwell_ms, i.arrival, l.category AS category, l.topics AS topics
+       FROM item i LEFT JOIN label l ON l.target_type = 'item' AND l.target = i.platform || ':' || i.platform_item_id
+       WHERE ${where.join(' AND ')} ORDER BY i.saved_at DESC, i.rid DESC LIMIT ?`
+    )
+    .bind(...binds, limit + 1)
+    .all<{
+      rid: number; platform: string; platform_item_id: string; kind: string; author: string | null; text: string | null;
+      media_type: string | null; url: string | null; saved_at: number; first_seen_at: number; dwell_ms: number; arrival: string;
+      category: string | null; topics: string | null;
+    }>();
+  const page = results.slice(0, limit);
+  return {
+    bookmarks: page.map(({ rid: _rid, topics, text, ...r }) => ({
+      ...r,
+      saved_at: new Date(r.saved_at).toISOString(),
+      first_seen_at: new Date(r.first_seen_at).toISOString(),
+      text: text && text.length > RESPONSE_TEXT_CHARS ? `${text.slice(0, RESPONSE_TEXT_CHARS)}…` : text,
+      topics: parseTopics(topics),
+    })),
+    next_cursor: results.length > limit ? encodeCursor(page[page.length - 1]!.saved_at, page[page.length - 1]!.rid) : null,
+  };
+}
+
 export interface VisitsArgs {
   since: number;
   until: number;

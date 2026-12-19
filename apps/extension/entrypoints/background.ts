@@ -2,6 +2,7 @@
 // optional API is guarded so the worker still runs where Brave Nightly on Android lacks one.
 import { browser } from 'wxt/browser';
 import { Engine, REFRESH_ALARM, SYNC_ALARM } from '../lib/engine';
+import { QUIET_FEED_ID } from '../lib/bookmarks';
 import { errStr } from '../lib/http';
 import { pingWith, reinjectContentScripts } from '../lib/reinject';
 import type { ActionResult, ToSw } from '../lib/types';
@@ -67,6 +68,15 @@ export default defineBackground({
       handle().then(sendResponse, (e) => sendResponse({ ok: false, error: errStr(e) }));
       return true; // async response
     });
+
+    // ---- bookmarks from Quiet Feed (only its extension id; externally_connectable blocks web pages) ----
+    guard(() =>
+      b.runtime.onMessageExternal.addListener((raw: unknown, sender: any, sendResponse: (r: unknown) => void) => {
+        if (sender?.id !== QUIET_FEED_ID) return false;
+        engine.externalSave(raw).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
+        return true;
+      }),
+    );
 
     // ---- tabs, windows, navigation, idle (full mode) --------------------------------
     guard(() =>

@@ -2,7 +2,7 @@
 import { dailyAggregates } from './daily';
 import type { Env } from './env';
 import { computeWeek } from './panels';
-import { itemsSeen, search, visits } from './queries';
+import { bookmarks, itemsSeen, search, visits } from './queries';
 import { loadSettings, type Settings } from './settings';
 import { addDays, isDay, parseInstant, weekStartOf } from './time';
 import { getStoredSummary } from './weekly';
@@ -33,6 +33,9 @@ export function mcpTools(env: Env) {
     async items_seen(a: { since: string; until: string; platform?: string; kind?: string; limit?: number; cursor?: string; full_text?: boolean }) {
       const s = await loadSettings(db);
       return itemsSeen(db, { ...range(s, a.since, a.until), platform: a.platform, kind: a.kind, limit: a.limit, cursor: a.cursor, full_text: a.full_text });
+    },
+    async bookmarks(a: { platform?: string; limit?: number; cursor?: string }) {
+      return bookmarks(db, { platform: a.platform, limit: a.limit, cursor: a.cursor });
     },
     async visits(a: { since: string; until: string; domain?: string; limit?: number; cursor?: string }) {
       const s = await loadSettings(db);

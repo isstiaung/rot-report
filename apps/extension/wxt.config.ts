@@ -35,6 +35,8 @@ export default defineConfig({
     // Private windows: Brave's own "Allow in Private" switch decides (off by default). Turn it on
     // in brave://extensions to have private browsing measured too.
     incognito: 'spanning',
+    // Only Quiet Feed's extension may message this one (its Save, lib/bookmarks.ts); no web page can.
+    externally_connectable: { ids: ['fgiehgdneefdcgabpdmoapggegmmoimm'] },
   },
   zip: {
     artifactTemplate: 'rot-report-{{version}}-{{browser}}.zip',

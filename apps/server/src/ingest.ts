@@ -85,6 +85,8 @@ export interface Item extends Common {
   arrival: (typeof ARRIVALS)[number];
   blocked_by: string | null;
   text_truncated: boolean;
+  saved_at: number | null;
+  url: string | null;
 }
 
 export interface FocusSpan extends Common {
@@ -106,6 +108,19 @@ function reqStr(r: Record<string, unknown>, k: string, max: number, pattern?: Re
   const v = r[k];
   if (typeof v !== 'string' || !v || v.length > max || (pattern && !pattern.test(v))) throw new Invalid(`invalid_${k}`);
   return v;
+}
+/** A saved item's permalink: kept only if it is an http(s) link on that platform's own site; otherwise dropped. */
+function itemUrl(v: string | null, platform: string): string | null {
+  if (!v) return null;
+  const host = PLATFORM_HOSTS[platform];
+  try {
+    const u = new URL(v);
+    const h = u.hostname.toLowerCase();
+    const onSite = !!host && (h === host || h.endsWith(`.${host}`) || (platform === 'x' && (h === 'twitter.com' || h.endsWith('.twitter.com'))));
+    return (u.protocol === 'https:' || u.protocol === 'http:') && onSite && !u.username && !u.password ? u.href : null;
+  } catch {
+    return null;
+  }
 }
 function optStr(r: Record<string, unknown>, k: string, max: number): string | null {
   const v = r[k];
@@ -246,6 +261,8 @@ export function validateRecord(raw: unknown, now: number, skew = 0): Validation 
         arrival: oneOf(r, 'arrival', ARRIVALS),
         blocked_by,
         text_truncated: bool(r, 'text_truncated'),
+        saved_at: r.saved_at === undefined || r.saved_at === null ? null : timestamp(r, 'saved_at', now, skew)!,
+        url: itemUrl(optStr(r, 'url', 500), r.platform as string),
       };
       return { ok: true, record: it };
     }
@@ -331,8 +348,8 @@ ON CONFLICT(id) DO UPDATE SET
 
 const ITEM_UPSERT = `INSERT INTO item (id, visit_id, platform, platform_item_id, kind, surface, author, text, media_type,
   first_seen_at, dwell_ms, max_visible_pct, action, arrival, blocked_by, text_truncated, device_id, tz, utc_offset_min,
-  local_day, collector_version, received_at, updated_at)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  local_day, collector_version, received_at, updated_at, saved_at, url)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(visit_id, platform, platform_item_id) DO UPDATE SET
   dwell_ms = max(item.dwell_ms, excluded.dwell_ms),
   max_visible_pct = max(item.max_visible_pct, excluded.max_visible_pct),
@@ -347,6 +364,8 @@ ON CONFLICT(visit_id, platform, platform_item_id) DO UPDATE SET
   arrival = CASE WHEN item.arrival = 'unknown' THEN excluded.arrival ELSE item.arrival END,
   blocked_by = CASE WHEN item.blocked_by IS NULL OR excluded.blocked_by IS NULL THEN NULL ELSE excluded.blocked_by END,
   text_truncated = max(item.text_truncated, excluded.text_truncated),
+  saved_at = coalesce(item.saved_at, excluded.saved_at),
+  url = coalesce(excluded.url, item.url),
   updated_at = excluded.updated_at`;
 
 const SPAN_INSERT = `INSERT OR IGNORE INTO focus_span (id, device_id, visit_id, started_at, ended_at, kind, tz, utc_offset_min,
@@ -430,6 +449,7 @@ export async function ingestRecords(
       if (p === 'none') {
         r.text = null;
         r.author = null;
+        r.url = null;
       } else if (p === 'title_only') r.text = null;
     }
     kept.push(r);
@@ -488,7 +508,8 @@ export async function ingestRecords(
         db.prepare(ITEM_UPSERT).bind(
           r.id, r.visit_id, r.platform, r.platform_item_id, r.kind, r.surface, r.author, r.text, r.media_type,
           r.first_seen_at, r.dwell_ms, r.max_visible_pct, r.action, r.arrival, r.blocked_by, r.text_truncated ? 1 : 0,
-          r.device_id, r.tz, r.utc_offset_min, localDay(r.first_seen_at, r.tz), r.collector_version, now, now
+          r.device_id, r.tz, r.utc_offset_min, localDay(r.first_seen_at, r.tz), r.collector_version, now, now,
+          r.saved_at, r.url
         )
       );
     } else {

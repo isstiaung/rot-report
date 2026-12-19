@@ -1,0 +1,28 @@
+// Bookmarks from Quiet Feed (decided 2026-12-19): its Save sends { type: "save", … } straight to this extension
+// (externally_connectable, Quiet Feed's id only). The worker hands it to the collector in that tab, which records it
+// on the item; only a confirmed recording answers ok: true, and anything else makes Quiet Feed use the site's bookmark.
+
+/** Quiet Feed's extension id, pinned by its manifest key. */
+export const QUIET_FEED_ID = 'fgiehgdneefdcgabpdmoapggegmmoimm';
+
+export interface ExternalSave {
+  tabId: number;
+  platform: 'x' | 'instagram';
+  item_id: string;
+  url: string;
+  at: number;
+}
+
+export type SaveReply = { ok: true } | { ok: false; reason: string };
+
+/** Validates a message from Quiet Feed; null if it isn't a well-formed save. */
+export function parseExternalSave(raw: unknown): ExternalSave | null {
+  const m = raw as Partial<ExternalSave> & { type?: unknown };
+  if (!m || typeof m !== 'object' || m.type !== 'save') return null;
+  if (!Number.isInteger(m.tabId) || (m.tabId as number) < 0) return null;
+  if (m.platform !== 'x' && m.platform !== 'instagram') return null;
+  if (typeof m.item_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(m.item_id)) return null;
+  if (typeof m.url !== 'string' || m.url.length > 500) return null;
+  if (typeof m.at !== 'number' || !Number.isFinite(m.at)) return null;
+  return { tabId: m.tabId as number, platform: m.platform, item_id: m.item_id, url: m.url, at: m.at };
+}

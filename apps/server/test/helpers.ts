@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { getPlatformProxy } from 'wrangler';
 import type { Env } from '../src/env';
@@ -33,8 +33,9 @@ export interface TestEnv {
 
 export async function makeEnv(): Promise<TestEnv> {
   const proxy = await getPlatformProxy<Env>({ configPath: `${root}/wrangler.jsonc`, persist: false, remoteBindings: false, envFiles: [] });
-  const sql = readFileSync(`${root}/migrations/0001_init.sql`, 'utf8');
-  for (const stmt of splitSql(sql)) await proxy.env.DB.prepare(stmt).run();
+  for (const f of readdirSync(`${root}/migrations`).filter((n) => n.endsWith('.sql')).sort()) {
+    for (const stmt of splitSql(readFileSync(`${root}/migrations/${f}`, 'utf8'))) await proxy.env.DB.prepare(stmt).run();
+  }
   const sent: TestEnv['sent'] = [];
   const grants = new Map<string, { id: string; clientId: string; userId: string; scope: string[]; createdAt: number }>();
   const env = {

@@ -7,6 +7,7 @@ import { RecordBuffer } from './buffer';
 import { BUNDLED_DEFINITIONS, CORE_VERSION, PUBLIC_KEYS } from './bundled';
 import { effectiveDefinitions, loadDefsState, updateDefinitions } from './definitions';
 import { apiUrl, authHeaders, errorFrom, errStr, normalizeServerUrl, NOT_A_SERVER, pairFailureMessage, plainNetworkError } from './http';
+import { parseExternalSave, type SaveReply } from './bookmarks';
 import { Db } from './idb';
 import { localDay } from './merge';
 import { stepMedia, type MediaState } from './media';
@@ -514,6 +515,28 @@ export class Engine {
   }
 
   // ---- pages: pairing, tags, status ------------------------------------------------------------
+
+  /**
+   * A bookmark from Quiet Feed (lib/bookmarks.ts). Answers ok only after the collector in that tab has recorded the
+   * save on the item and handed the record to this worker; anything else means "not kept" and Quiet Feed falls back
+   * to the site's own bookmark.
+   */
+  async externalSave(raw: unknown): Promise<SaveReply> {
+    const save = parseExternalSave(raw);
+    if (!save) return { ok: false, reason: 'bad_message' };
+    if (!(await getConfig())?.token) return { ok: false, reason: 'unpaired' };
+    if ((await getStatus()).needsRepair) return { ok: false, reason: 'repair_needed' };
+    const msg: ToContent = { type: 'recordSave', item_id: save.item_id, url: save.url, at: save.at };
+    try {
+      const reply = (await Promise.race([
+        browser.tabs.sendMessage(save.tabId, msg, { frameId: 0 }),
+        new Promise((r) => setTimeout(() => r({ ok: false, reason: 'timeout' }), 2500)),
+      ])) as Partial<SaveReply> | undefined;
+      return reply?.ok === true ? { ok: true } : { ok: false, reason: (reply as { reason?: string } | undefined)?.reason ?? 'no_collector' };
+    } catch {
+      return { ok: false, reason: 'no_collector' };
+    }
+  }
 
   /**
    * A dashboard's "Pair this browser" button (via the content script). Nothing is paired here: the offer is stored and

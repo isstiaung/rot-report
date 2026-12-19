@@ -72,6 +72,10 @@ export interface ItemRecord extends RecordBase {
   arrival: Arrival;
   blocked_by?: string;
   text_truncated?: boolean;
+  /** When the user saved it as a bookmark (Quiet Feed's Save, via recordSave). */
+  saved_at?: number;
+  /** The item's permalink, given with a save. Omitted when the site's text policy is `none`. */
+  url?: string;
 }
 
 export type CaptureRecord = VisitRecord | FocusSpanRecord | ItemRecord;
