@@ -333,6 +333,35 @@ try {
   check('re-pair needed: browsing records nothing new', heldAfter <= heldBefore, `${heldBefore} → ${heldAfter} buffered`);
   await paused.close();
 
+  // 5b. One-click pairing from the dashboard: opens settings filled in, the user confirms, the old token is replaced.
+  const dash = await ctx.newPage();
+  await dash.goto(`${server.url}/app/devices`, { waitUntil: 'domcontentloaded' });
+  await sleep(800);
+  const optionsCountBefore = ctx.pages().filter((p) => p.url().includes('/options.html')).length;
+  await dash.click('#here');
+  const offerPage = await until(async () => {
+    for (const p of ctx.pages()) {
+      if (!p.url().includes('/options.html')) continue;
+      if (await p.isVisible('#offer').catch(() => false)) return p;
+    }
+    return null;
+  }, 10000);
+  check('"Pair this browser" opens the extension settings with a confirm banner', !!offerPage, `${optionsCountBefore} options page(s) before`);
+  if (offerPage) {
+    const filled = await offerPage.evaluate(() => [document.querySelector('#serverUrl').value, document.querySelector('#code').value, document.querySelector('#offerServer').textContent]);
+    check('the offer fills in the page origin and code, and names the server', filled[0] === server.url && filled[1] === PAIR_CODE && filled[2] === server.url, JSON.stringify(filled));
+    const callsBefore = server.state.calls.length;
+    await offerPage.click('#pair');
+    await offerPage.waitForFunction(() => /Connected|Not connected/.test(document.querySelector('#pairMsg')?.textContent ?? ''), null, { timeout: 15000 });
+    const msg = await offerPage.textContent('#pairMsg');
+    check('confirming pairs the browser', /Connected as One click/.test(msg), msg);
+    const pairCall = server.state.calls.slice(callsBefore).find((c) => c.path === '/pair');
+    check('pairing again sends the current token so the server can replace it', pairCall?.auth === `Bearer ${store.config.token}`, pairCall?.auth);
+    const st2 = (await offerPage.evaluate(() => chrome.storage.local.get('status'))).status;
+    check('re-pairing clears "re-pair needed"', !st2?.needsRepair, JSON.stringify(st2));
+  }
+  await dash.close();
+
   // 6. Disconnect forgets token + buffer.
   options.once('dialog', (d) => d.accept());
   await options.click('#disconnect');

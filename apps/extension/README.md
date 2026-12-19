@@ -87,7 +87,11 @@ The options page and the popup show which mode is active, and which APIs are mis
 
 ## Pairing
 
-1. On your dashboard (`<server>/app`), open Devices → **Pair a device**. It shows a 10-character code, valid once for 10 minutes.
+**One click (0.1.7):** in this browser, open your dashboard's Devices page and click **Pair this browser**. The extension opens its settings with your server's address and a code filled in; check the address and click **Connect**. The address always comes from the page you clicked on (the browser reports it, the page can't fake it), and nothing pairs until you confirm. Pairing again from the same browser replaces its old token on the server.
+
+**By hand** (another browser or a phone):
+
+1. On your dashboard (`<server>/app`), open Devices → **Code for another device**. It shows a 10-character code, valid once for 10 minutes.
 2. In the extension's options page, enter the server URL (`https://…`; `http://` is allowed only for `localhost`), the code, and optionally a device name. Then click **Connect**. Only the domain is used, so pasting the dashboard link (`https://…/app/devices`) works too. An address that isn't a Rot Report server gets a plain message saying so.
 3. The extension calls `POST /pair` and stores the returned **ingest token** in `chrome.storage.local`. The token is send-only: it can upload records, read `/settings` and `/definitions/*`, and set tags. It can't read your data.
 

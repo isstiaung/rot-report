@@ -50,6 +50,19 @@ describe('pairing (PRD §12)', () => {
     expect((await pair('GUESS2', '10.9.9.8')).status).toBe(400);
   });
 
+  it('pairing again with the current token replaces it; without one nothing else is revoked', async () => {
+    await t.env.DB.prepare('DELETE FROM pair_attempt').run();
+    const { code } = await createPairingCode(t.env, 'Brave');
+    const first = (await (await pair(code, '10.4.4.4')).json()) as { token: string; token_id: string };
+    const { code: again } = await createPairingCode(t.env, 'Brave');
+    const res = await handleRequest(req('/pair', { method: 'POST', token: first.token, body: JSON.stringify({ code: again }), headers: { 'CF-Connecting-IP': '10.4.4.4' } }), t.env);
+    expect(res.status).toBe(201);
+    const second = (await res.json()) as { token_id: string };
+    const rows = await t.env.DB.prepare('SELECT id, revoked_at FROM machine_token WHERE id IN (?, ?)').bind(first.token_id, second.token_id).all<{ id: string; revoked_at: number | null }>();
+    expect(rows.results.find((r) => r.id === first.token_id)?.revoked_at).not.toBeNull();
+    expect(rows.results.find((r) => r.id === second.token_id)?.revoked_at).toBeNull();
+  });
+
   it('reads a typed code the Crockford way: O is 0, I and L are 1, case and dashes ignored', async () => {
     await t.env.DB.prepare('DELETE FROM pair_attempt').run();
     let code = '';

@@ -45,6 +45,7 @@ export function startMockServer(port = 0) {
         const body = JSON.parse(raw || '{}');
         const norm = (s) => String(s ?? '').toUpperCase().replace(/-/g, '');
         if (norm(body.code) !== norm(PAIR_CODE)) return send(400, { error: 'invalid_or_expired_code' });
+        state.revoked = false; // a fresh pairing gets a working token
         return send(201, { token: TOKEN, token_id: 'tok_1', device_name: body.device_name || 'Mock device' });
       }
       if (req.method === 'POST' && url.pathname === '/ingest') {
@@ -80,6 +81,12 @@ export function startMockServer(port = 0) {
         if (!authed()) return send(401, { error: 'unauthorized' });
         state.tags.push(JSON.parse(raw));
         return send(200, { ok: true });
+      }
+      if (req.method === 'GET' && url.pathname === '/app/devices') {
+        // The dashboard's "Pair this browser" button, as apps/server/src/dashboard.ts renders it.
+        res.writeHead(200, { 'content-type': 'text/html' });
+        return res.end(`<!doctype html><title>devices</title><button id="here">Pair this browser</button><div id="rr-pair-offer" hidden></div>
+<script>document.getElementById('here').onclick=()=>{const o=document.getElementById('rr-pair-offer');o.dataset.code='${PAIR_CODE}';o.dataset.name='One click';document.dispatchEvent(new CustomEvent('rotreport:pair-offer'))}</script>`);
       }
       if (req.method === 'GET' && url.pathname === '/app') {
         res.writeHead(200, { 'content-type': 'text/html' });

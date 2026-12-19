@@ -20,6 +20,7 @@
     <section class="card" id="pairCard">
       <h2>Connect to your server</h2>
       <p class="muted">On your dashboard, open Devices → Pair a device to get a code. It works once and expires after 10 minutes.</p>
+      <div id="offer" class="banner hidden">Your Rot Report dashboard at <strong id="offerServer" class="mono"></strong> asked to pair this browser. Click Connect only if you just pressed “Pair this browser” there.<span id="offerReplace"></span> <button id="offerCancel" type="button">Cancel</button></div>
       <form id="pairForm">
         <label><span>Server URL</span><input id="serverUrl" type="url" placeholder="https://rotreport.example.com" autocomplete="url" required /></label>
         <label><span>Pairing code</span><input id="code" type="text" placeholder="ABCDE-12345" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required /></label>

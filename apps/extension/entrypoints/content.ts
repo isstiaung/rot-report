@@ -29,6 +29,16 @@ export default defineContentScript({
     };
     browser.runtime.onMessage.addListener(onPing as never);
     ctx.onInvalidated(() => browser.runtime.onMessage.removeListener(onPing as never));
+    // "Pair this browser" on a Rot Report dashboard. The worker takes the server address from this page's origin and
+    // only opens the extension's settings for the user to confirm; it never pairs on its own.
+    const onPairOffer = () => {
+      const el = document.getElementById('rr-pair-offer');
+      const code = el?.getAttribute('data-code');
+      if (!code || ctx.isInvalid) return;
+      void send({ type: 'pairOffer', code, deviceName: el?.getAttribute('data-name') ?? undefined }).catch(() => {});
+    };
+    document.addEventListener('rotreport:pair-offer', onPairOffer);
+    ctx.onInvalidated(() => document.removeEventListener('rotreport:pair-offer', onPairOffer));
     const early = exclusionReason(location.href);
     if (early && HOST_REASONS.has(early)) return;
     void run(ctx);

@@ -5,9 +5,27 @@ import { Db } from '../../lib/idb';
 import { $, ask, bufferedCount, esc, fmtAgo, fmtWhen, openUrl, syncNow } from '../../lib/page';
 import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus } from '../../lib/store';
-import { K, type ActionResult, type ActiveDefinition } from '../../lib/types';
+import { K, type ActionResult, type ActiveDefinition, type PairOffer } from '../../lib/types';
 
 const db = new Db();
+/** A dashboard asked to pair this browser: the pairing form stays open, filled in, until Connect or Cancel. */
+let offer: PairOffer | null = null;
+
+async function takeOffer(): Promise<void> {
+  const got = (await browser.storage.local.get(K.pairOffer))[K.pairOffer] as PairOffer | undefined;
+  if (!got) return;
+  await browser.storage.local.remove(K.pairOffer);
+  if (Date.now() - got.at > 10 * 60_000) return;
+  offer = got;
+  ($('#serverUrl') as HTMLInputElement).value = got.serverUrl;
+  ($('#code') as HTMLInputElement).value = got.code;
+  if (got.deviceName) ($('#deviceName') as HTMLInputElement).value = got.deviceName;
+  const current = await getConfig();
+  $('#offerServer').textContent = got.serverUrl;
+  $('#offerReplace').textContent = current && current.serverUrl !== got.serverUrl ? ` This replaces the connection to ${current.serverUrl}.` : '';
+  $('#offer').classList.remove('hidden');
+  ($('#pair') as HTMLButtonElement).focus();
+}
 
 async function render() {
   const [config, st, caps, n, settings, defsState, local] = await Promise.all([
@@ -27,7 +45,7 @@ async function render() {
   else [h.textContent, h.className] = [st.lastSyncAt ? 'synced' : 'waiting', 'pill ok'];
 
   $('#repair').classList.toggle('hidden', !(config && st.needsRepair));
-  $('#pairCard').classList.toggle('hidden', !!config && !st.needsRepair);
+  $('#pairCard').classList.toggle('hidden', !!config && !st.needsRepair && !offer);
   $('#connCard').classList.toggle('hidden', !config);
   if (config) {
     $('#cServer').textContent = config.serverUrl;
@@ -94,7 +112,11 @@ async function main() {
     }).catch((err): ActionResult => ({ ok: false, error: String(err) }));
     btn.disabled = false;
     $('#pairMsg').textContent = r.ok ? `Connected${r.deviceName ? ` as ${r.deviceName}` : ''}. Pages you open from now on are recorded.` : `Not connected: ${r.error}`;
-    if (r.ok) ($('#code') as HTMLInputElement).value = '';
+    if (r.ok) {
+      ($('#code') as HTMLInputElement).value = '';
+      offer = null;
+      $('#offer').classList.add('hidden');
+    }
     await render();
   });
   $('#disconnect').onclick = async () => {
@@ -127,7 +149,18 @@ async function main() {
   $('#forceContentOnly').addEventListener('change', async (e) => {
     await browser.storage.local.set({ [K.forceContentOnly]: (e.target as HTMLInputElement).checked });
   });
-  browser.storage.onChanged.addListener((_c, area) => area === 'local' && void render());
+  $('#offerCancel').onclick = async () => {
+    offer = null;
+    $('#offer').classList.add('hidden');
+    ($('#code') as HTMLInputElement).value = '';
+    await render();
+  };
+  browser.storage.onChanged.addListener((c, area) => {
+    if (area !== 'local') return;
+    if (c[K.pairOffer]?.newValue) void takeOffer().then(render);
+    else void render();
+  });
+  await takeOffer();
   await render();
 }
 

@@ -89,6 +89,7 @@ export type ToSw =
   | { type: 'itemOpen'; openerItem: OpenerItem; href: string }
   | { type: 'syncNow' }
   | { type: 'pair'; serverUrl: string; code: string; deviceName?: string }
+  | { type: 'pairOffer'; code: string; deviceName?: string }
   | { type: 'disconnect' }
   | { type: 'tag'; target_type: 'domain' | 'account'; target: string; valued: boolean | null }
   | { type: 'currentTab' }
@@ -115,4 +116,13 @@ export const K = {
   tags: 'tags',
   activeDefinitions: 'activeDefinitions',
   forceContentOnly: 'forceContentOnly',
+  pairOffer: 'pairOffer',
 } as const;
+
+/** "Pair this browser" on a dashboard: the server is the page's own origin, as the browser reported it. */
+export interface PairOffer {
+  serverUrl: string;
+  code: string;
+  deviceName?: string;
+  at: number;
+}

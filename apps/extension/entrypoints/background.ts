@@ -49,6 +49,8 @@ export default defineBackground({
           }
           case 'pair':
             return engine.pair(msg.serverUrl, msg.code, msg.deviceName);
+          case 'pairOffer':
+            return engine.offerPairing(sender, msg.code, msg.deviceName);
           case 'disconnect':
             return engine.disconnect();
           case 'tag':

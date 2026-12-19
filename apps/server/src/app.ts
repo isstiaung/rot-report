@@ -15,7 +15,7 @@ import type { Env } from './env';
 import { MAX_INGEST_BYTES, MAX_INGEST_RECORDS, ingestRecords } from './ingest';
 import { normalizeTagTarget, setUserTag } from './labels';
 import { deviceSettingsResponse, loadSettings } from './settings';
-import { bearerMachineToken, consumeQuota, redeemPairingCode } from './tokens';
+import { bearerMachineToken, consumeQuota, redeemPairingCode, revokeMachineToken } from './tokens';
 import { errorJson, json, notFound } from './util';
 
 export async function handleRequest(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -31,7 +31,10 @@ export async function handleRequest(request: Request, env: Env, ctx?: ExecutionC
     const body = (await request.json().catch(() => ({}))) as { code?: unknown; device_name?: unknown };
     const ip = request.headers.get('CF-Connecting-IP') ?? 'local';
     const reported = typeof body.device_name === 'string' ? body.device_name : null;
+    // A device pairing again sends its current token: that token is replaced, so old ones don't pile up.
+    const previous = await bearerMachineToken(env, request);
     const result = await redeemPairingCode(env, typeof body.code === 'string' ? body.code : '', ip, reported);
+    if (result.ok && previous && previous.id !== result.tokenId) await revokeMachineToken(env, previous.id);
     return result.ok
       ? json({ token: result.token, token_id: result.tokenId, device_name: result.deviceName }, 201)
       : errorJson(result.error, result.status);

@@ -29,6 +29,7 @@ import {
   type OpenerItem,
   type SiteDefinition,
   type ToContent,
+  type PairOffer,
   type Tombstone,
 } from './types';
 
@@ -514,6 +515,26 @@ export class Engine {
 
   // ---- pages: pairing, tags, status ------------------------------------------------------------
 
+  /**
+   * A dashboard's "Pair this browser" button (via the content script). Nothing is paired here: the offer is stored and
+   * the options page opens with it filled in, for the user to confirm. The server address is the origin of the page
+   * the browser says sent it, never something the page supplies, so a site can only offer its own address.
+   */
+  async offerPairing(sender: { url?: string; frameId?: number } | undefined, code: string, deviceName?: string): Promise<ActionResult> {
+    if (!sender?.url || (sender.frameId !== undefined && sender.frameId !== 0)) return { ok: false, error: 'not a page' };
+    let serverUrl: string;
+    try {
+      serverUrl = normalizeServerUrl(new URL(sender.url).origin);
+    } catch (e) {
+      return { ok: false, error: errStr(e) };
+    }
+    if (typeof code !== 'string' || !/^[0-9A-Za-z-]{6,24}$/.test(code.trim())) return { ok: false, error: 'bad code' };
+    const offer: PairOffer = { serverUrl, code: code.trim(), deviceName: typeof deviceName === 'string' ? deviceName.slice(0, 80) : undefined, at: Date.now() };
+    await browser.storage.local.set({ [K.pairOffer]: offer });
+    await browser.runtime.openOptionsPage();
+    return { ok: true };
+  }
+
   async pair(serverUrl: string, code: string, deviceName?: string): Promise<ActionResult> {
     let base: string;
     try {
@@ -526,7 +547,11 @@ export class Engine {
     try {
       const body: Record<string, string> = { code: clean };
       if (deviceName?.trim()) body.device_name = deviceName.trim();
-      res = await fetch(apiUrl({ serverUrl: base }, '/pair'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      // Pairing again with the same server: send the current token so the server replaces it. Never to another server.
+      const current = await getConfig();
+      const headers: Record<string, string> = { 'content-type': 'application/json' };
+      if (current?.token && current.serverUrl === base) headers.authorization = `Bearer ${current.token}`;
+      res = await fetch(apiUrl({ serverUrl: base }, '/pair'), { method: 'POST', headers, body: JSON.stringify(body) });
     } catch (e) {
       return { ok: false, error: `Couldn’t reach ${base}. Check the address and your connection (${errStr(e)}).` };
     }
