@@ -16,7 +16,8 @@ instagram.com, desktop and mobile web layouts. Mobile is below 768 px, Instagram
   - text: the caption: `h1[dir=auto]` on post pages, `span._aacu[dir=auto]` in the feed. `_aacu` is a generated class, the most fragile selector here.
   - media_type: `video` | `carousel` | `image`.
 - **Kinds (first match):**
-  - `ad`: an exact "Sponsored" label in one of 12 languages, or an ad-info link.
+  - `ad`: an exact "Ad" label (the phone layout's, seen 2026-12-19) or an exact "Sponsored" label in one of 12 languages, or an ad-info link. A post whose own text is exactly "Ad" would also count as an ad; accepted as rare.
+  - **Known gap:** Quiet Feed saw a phone-layout video ad with no `/p/` or `/reel/` link. Without one there is no id, so such an ad isn't an item at all: neither counted as an ad nor as blocked. Needs a phone capture of an ad to fix.
   - `suggested_post`: an exact "Suggested for you" label.
   - `reel`: the item has a `/reel/` link.
   - else `post`. Posts after the "Suggested posts" heading can't be told apart from inside the post, so they count as `post`.
