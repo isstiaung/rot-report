@@ -24,6 +24,10 @@ const NUM = new Intl.NumberFormat('en-IN');
 const int = (x: number | null | undefined) => (x === null || x === undefined || !Number.isFinite(x) ? '–' : NUM.format(Math.round(x)));
 const usd = (x: number) => `$${x.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const plural = (n: number, one: string, many: string) => `${int(n)} ${n === 1 ? one : many}`;
+/** Escaped text with each duration kept on one line ("146 h 22 min", not "146 h 22 / min"). A span, not no-break spaces: serif no-break spaces set wide. */
+const keepDurations = (s: string) => e(s).replace(/\d+ h(?: \d+ min)?|\d+ min/g, '<span class="nw">$&</span>');
+/** Escaped host name with a break opportunity before each dot, so a long domain wraps at "…indiatimes / .com", not mid-word. */
+const host = (s: string) => e(s).replace(/\./g, '<wbr>.');
 /** Minutes for a day-column label: whole minutes under 100, else hours with one decimal (23.6h, not 1418m). */
 const colMin = (ms: number) => {
   const m = Math.round(ms / 60000);
@@ -193,16 +197,16 @@ details summary{cursor:pointer;color:var(--muted);font-size:.85rem;padding:.45re
 .weeknav{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.4rem 0 1.4rem}.weeknav h1{font-size:1rem;font-weight:600;color:var(--muted);margin:0 .4rem;font-variant-numeric:tabular-nums}
 .weeknav .btn{min-width:2.5rem;text-align:center}
 .report{display:grid;gap:1.5rem 3.5rem;grid-template-columns:minmax(0,1fr) 22.5rem;grid-template-areas:"lead facts" "rest facts";align-items:start}
-.lead-col{grid-area:lead;min-width:0}.facts-col{grid-area:facts;position:sticky;top:4.75rem}.rest-col{grid-area:rest;min-width:0}
+.lead-col{grid-area:lead;min-width:0}.facts-col{grid-area:facts;position:sticky;top:4.75rem}@media (max-height:42rem){.facts-col{position:static}}.rest-col{grid-area:rest;min-width:0}
 .lead{font-family:var(--serif);font-size:1.9rem;line-height:1.28;letter-spacing:-.005em;margin:0;max-width:30ch;text-wrap:pretty}
 .letter{font-family:var(--serif);font-size:1.13rem;line-height:1.65;max-width:36rem;margin-top:1.4rem}.letter p{margin:0 0 .9rem}
 .letter .q span{display:block;font-family:var(--sans);font-size:.85rem;font-weight:650;color:var(--muted);margin-bottom:.15rem}
-.facts{background:var(--label-bg);color:var(--label-ink);border:1px solid var(--label-ink);padding:.35rem .55rem .5rem;font-family:var(--sans);font-variant-numeric:tabular-nums;line-height:1.3}
-.facts h2{font-size:2.45rem;font-weight:900;letter-spacing:-.035em;line-height:1;margin:0 0 .1rem;white-space:nowrap}
+.facts{container-type:inline-size;background:var(--label-bg);color:var(--label-ink);border:1px solid var(--label-ink);padding:.35rem .55rem .5rem;font-family:var(--sans);font-variant-numeric:tabular-nums;line-height:1.3}
+.facts h2{font-size:min(2.45rem,13.5cqi);font-weight:900;letter-spacing:-.035em;line-height:1;margin:0 0 .1rem;white-space:nowrap}
 .facts .serv{margin:0;padding:.1rem 0 .3rem;border-top:1px solid var(--label-ink);border-bottom:10px solid var(--label-ink);font-size:.95rem}
 .facts .serv b{font-weight:900;font-size:1.08rem}.facts .serv b+b{float:right}
-.facts .cal{display:flex;justify-content:space-between;align-items:flex-end;gap:.5rem;padding:.2rem 0 .15rem;border-bottom:5px solid var(--label-ink);font-weight:900;font-size:1.5rem;line-height:1.05}
-.facts .cal small{display:block;font-size:.72rem;font-weight:700;letter-spacing:0;margin-bottom:.1rem}.facts .cal .big{font-size:1.9rem;white-space:nowrap}
+.facts .cal{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:0 .5rem;padding:.2rem 0 .15rem;border-bottom:5px solid var(--label-ink);font-weight:900;font-size:1.5rem;line-height:1.05}
+.facts .cal>span:first-child{white-space:nowrap}.facts .cal small{display:block;font-size:.72rem;font-weight:700;letter-spacing:0;margin-bottom:.1rem}.facts .cal .big{font-size:1.9rem;white-space:nowrap;margin-left:auto}
 .facts .dvh{display:flex;justify-content:space-between;gap:.5rem;font-size:.8rem;padding:.2rem 0;border-bottom:1px solid var(--label-ink)}
 .facts .r{display:flex;justify-content:space-between;align-items:baseline;gap:.75rem;padding:.2rem 0;border-bottom:1px solid var(--label-ink);font-size:.93rem}
 .facts .r b{font-weight:800}.facts .r.sub{padding-left:1.1rem}.facts .r.rule{border-bottom-width:5px}.facts .of{font-weight:400}
@@ -212,14 +216,14 @@ details summary{cursor:pointer;color:var(--muted);font-size:.85rem;padding:.45re
 figure.days{margin:0;max-width:34rem}figure.days svg{width:100%;height:auto;display:block}
 figure.days .col{fill:var(--c1)}figure.days .future{fill:var(--line)}figure.days .zero{fill:var(--c5)}figure.days .avg{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;opacity:.7}
 figure.days .axis{fill:var(--muted);font-size:10px;font-family:var(--sans)}figure.days .axis.later{fill:var(--faint);opacity:.7}figure.days .val{fill:var(--muted);font-size:9.5px;font-family:var(--sans);font-variant-numeric:tabular-nums}
-figure.days figcaption{font-size:.82rem;color:var(--muted);margin-top:.35rem}.dash{display:inline-block;width:1.2rem;border-top:1.5px dashed var(--ink);vertical-align:middle;margin-right:.4rem;opacity:.7}
+@media (max-width:30rem){figure.days .axis{font-size:11.5px}figure.days .val{font-size:11px}}figure.days figcaption{font-size:.82rem;color:var(--muted);margin-top:.35rem}.dash{display:inline-block;width:1.2rem;border-top:1.5px dashed var(--ink);vertical-align:middle;margin-right:.4rem;opacity:.7}
 ol.sources{list-style:none;margin:0;padding:0;max-width:34rem}ol.sources li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem .75rem;padding:.45rem 0}
 .sources .st{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}.sources .sb{grid-column:1/-1;height:4px;border-radius:2px;background:var(--track);overflow:hidden}.sources .sb span{display:block;height:100%;background:var(--c1);border-radius:2px}
-ul.goals{list-style:none;margin:0;padding:0;max-width:34rem}.goal .gs .met,.goal .gs .off{display:block;font-weight:650}.goal .gs .met{color:var(--good)}.goal .gs .off{color:var(--off)}
-details.more{border-top:1px solid var(--line);max-width:40rem}details.more:last-child{border-bottom:1px solid var(--line)}
+ul.goals{list-style:none;margin:0;padding:0;max-width:34rem}.goal .gs .met,.goal .gs .off{display:block;font-weight:650}.nw{white-space:nowrap}.goal .gs .met{color:var(--good)}.goal .gs .off{color:var(--off)}
+details.more{border-top:1px solid var(--line);max-width:34rem}details.more:last-child{border-bottom:1px solid var(--line)}
 details.more>summary{list-style:none;display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.75rem 0;color:var(--ink);font-size:1rem}
-details.more>summary::-webkit-details-marker{display:none}details.more>summary .mt{font-weight:600}details.more>summary .mt::before{content:"+";display:inline-block;width:1.1rem;color:var(--muted);font-weight:400}
-details.more[open]>summary .mt::before{content:"–"}details.more>summary .mk{color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
+details.more>summary::-webkit-details-marker{display:none}details.more>summary .mt{font-weight:600;display:flex}details.more>summary .mt::before{content:"+";flex:0 0 1.1rem;color:var(--muted);font-weight:400}
+details.more[open]>summary .mt::before{content:"–"}details.more>summary .mk{color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;min-width:0;text-wrap:balance}
 details.more .mb{padding:0 0 1rem 1.1rem}
 @media (max-width:52rem){.report{grid-template-columns:minmax(0,1fr);grid-template-areas:"lead" "facts" "rest";gap:1.5rem}.facts-col{position:static;max-width:24rem}.lead{font-size:1.5rem}}
 @media (max-width:48rem){nav.main{-webkit-mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent);mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent)}}
@@ -381,7 +385,7 @@ ${sub('Feed posts seen', e(int(p.headline.impressions)), vsAmount(p.headline.imp
 ${sub('Hidden by Quiet Feed', e(int(cs.impressions.blocked)), '')}
 ${row('Checks a day', e(n1(p.headline.checks_per_day)), vsAmount(p.headline.checks_per_day, b?.checks_per_day))}
 ${row('Late-night sessions', e(int(p.checking.late_night_sessions)), '', ' rule')}
-${row('Read in full', `${e(pct(p.headline.read_share))} <span class="of">of articles</span>`, vsShare(p.headline.read_share, b?.read_share))}
+${row('Read in full', p.headline.read_share === null ? '–' : `${e(pct(p.headline.read_share))} <span class="of">of articles</span>`, vsShare(p.headline.read_share, b?.read_share))}
 ${row('Long reads finished', e(int(p.headline.long_reads_finished)), vsAmount(p.headline.long_reads_finished, b?.long_reads_finished ? b.long_reads_finished * f : null))}
 ${row('Sources', e(int(p.headline.distinct_sources)), f < 1 ? '' : vsAmount(p.headline.distinct_sources, b?.distinct_sources))}
 <p class="foot">${e(usualNote)}</p>
@@ -395,6 +399,7 @@ function dayBars(p: WeekPanels): string {
   const top = 18;
   const base = h - 20;
   const ms = p.intake.by_day.map((d) => d.ms);
+  if (!ms.some((x) => x > 0)) return '<p class="empty">No time recorded on any day yet.</p>';
   const usualDay = p.baseline.headline?.engaged_ms ? p.baseline.headline.engaged_ms / 7 : null;
   const elapsed = ms.slice(0, Math.max(1, p.days_elapsed || 7));
   const avg = usualDay ?? (elapsed.length ? elapsed.reduce((a, x) => a + x, 0) / elapsed.length : 0);
@@ -423,7 +428,7 @@ function sourceList(p: WeekPanels): string {
   if (!rows.length) return '<p class="empty">No sites yet.</p>';
   const max = Math.max(1, ...rows.map((r) => r.ms));
   return `<ol class="sources">${rows
-    .map((r) => `<li><span class="sn brk">${e(r.domain)}</span><span class="st">${e(min(r.ms))}</span><span class="sb" aria-hidden="true"><span style="width:${((r.ms / max) * 100).toFixed(1)}%"></span></span></li>`)
+    .map((r) => `<li><span class="sn brk">${host(r.domain)}</span><span class="st">${e(min(r.ms))}</span><span class="sb" aria-hidden="true"><span style="width:${((r.ms / max) * 100).toFixed(1)}%"></span></span></li>`)
     .join('')}</ol>`;
 }
 
@@ -505,7 +510,7 @@ ${coverageNote(p.freshness.coverage, 'article visits (publish date)')}`);
 
   const g = p.goals;
   const goals = `<section class="block"><h2>Your goals</h2>
-${g.targets.length ? `<ul class="goals">${g.targets.map((t) => `<li class="goal"><div>${e(t.label)}${t.note ? `<div class="cov">${e(t.note)}</div>` : ''}</div><div class="gs">${t.actual === null ? 'not enough data' : t.unit === 'share' ? pct(t.actual) : `${e(String(t.actual))} ${e(t.unit)}`}${t.days_met !== undefined ? `, ${t.days_met} of ${t.days} days` : ''}${t.met === true ? '<span class="met">on target</span>' : t.met === false ? '<span class="off">off target</span>' : ''}</div></li>`).join('')}</ul>` : '<p class="empty">No goals yet. <a href="/app/goals">Set one</a></p>'}
+${g.targets.length ? `<ul class="goals">${g.targets.map((t) => `<li class="goal"><div>${host(t.label)}${t.note ? `<div class="cov">${e(t.note)}</div>` : ''}</div><div class="gs"><span class="nw">${t.actual === null ? 'not enough data' : t.unit === 'share' ? pct(t.actual) : `${e(String(t.actual))} ${e(t.unit)}`}</span>${t.days_met !== undefined ? `, <span class="nw">${t.days_met} of ${t.days} days</span>` : ''}${t.met === true ? '<span class="met">on target</span>' : t.met === false ? '<span class="off">off target</span>' : ''}</div></li>`).join('')}</ul>` : '<p class="empty">No goals yet. <a href="/app/goals">Set one</a></p>'}
 ${detail('Valued and low-value sources', `${min(g.valued_ms)} valued`, `${stacked([
     { label: 'Valued', value: g.valued_ms, cls: 'k1', text: min(g.valued_ms) },
     { label: 'Low value', value: g.low_ms, cls: 'k2', text: min(g.low_ms) },
@@ -516,15 +521,15 @@ ${coverageNote(p.labels, 'pages and feed posts (topic labels)')}`)}
 <p class="cov"><a href="/app/goals">Edit goals</a></p></section>`;
 
   const letter = stored?.narrative
-    ? `<div class="letter"><p>${e(stored.narrative)}</p>${stored.question ? `<p class="q"><span>A question for the week</span>${e(stored.question)}</p>` : ''}</div>`
+    ? `<div class="letter"><p>${keepDurations(stored.narrative)}</p>${stored.question ? `<p class="q"><span>A question for the week</span>${e(stored.question)}</p>` : ''}</div>`
     : stored?.narrative_note
       ? `<p class="cov">${e(stored.narrative_note)}</p>`
       : '';
   const nav = `<nav class="weeknav" aria-label="Weeks"><a class="btn" href="/app?week=${addDays(ws, -7)}" aria-label="Previous week">←</a>${ws < thisWeek ? `<a class="btn" href="/app?week=${addDays(ws, 7)}" aria-label="Next week">→</a>` : ''}<h1>${current ? 'This week' : 'Week of'} ${e(shortRange(p))}</h1>${ws < thisWeek ? '<a class="btn" href="/app">This week</a>' : ''}</nav>`;
-  const notices = `${p.baseline.building ? `<p class="banner">${e(baselineSentence(p))}</p>` : ''}${budget.reached ? `<p class="banner">The monthly AI budget ($${budget.cap.toFixed(2)}) is used up: labeling is paused until next month. Categories and topics will be partial.</p>` : ''}`;
+  const notices = `${p.baseline.building && p.has_data ? `<p class="banner">${e(baselineSentence(p))}</p>` : ''}${budget.reached ? `<p class="banner">The monthly AI budget ($${budget.cap.toFixed(2)}) is used up: labeling is paused until next month. Categories and topics will be partial.</p>` : ''}`;
   const body = `${nav}${notices}
 <div class="report">
-<div class="lead-col"><p class="lead">${e(leadSentence(p, current))}</p>${!p.has_data && current ? '<p class="letter">Once a paired browser or phone sends something, this page fills in. <a href="/app/devices">Pair a device</a></p>' : letter}</div>
+<div class="lead-col"><p class="lead">${keepDurations(leadSentence(p, current))}</p>${!p.has_data && current ? '<p class="letter">Once a paired browser or phone sends something, this page fills in. <a href="/app/devices">Pair a device</a></p>' : letter}</div>
 <div class="facts-col">${factsLabel(p)}</div>
 <div class="rest-col">
 <section class="block"><h2>Day by day</h2>${dayBars(p)}</section>

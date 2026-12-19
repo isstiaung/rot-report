@@ -172,14 +172,16 @@ html[data-conn='false'] #connCard { display: none !important; }
   button:active:not(:disabled) { transform: none; }
 }
 /* The nutrition label: one panel per serving (today or this week), rules of 10, 5 and 1 px like the food label. */
-.facts { background: var(--label-bg); color: var(--label-ink); border: 1px solid var(--label-ink); padding: 4px 8px 7px; margin: 10px 0; font-variant-numeric: tabular-nums; line-height: 1.3; }
-.facts h2 { font-size: 31px; font-weight: 900; letter-spacing: -0.035em; line-height: 1; margin: 0 0 2px; color: inherit; white-space: nowrap; }
+.facts { container-type: inline-size; background: var(--label-bg); color: var(--label-ink); border: 1px solid var(--label-ink); padding: 4px 8px 7px; margin: 10px 0; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.facts h2 { font-size: min(31px, 13.5cqi); font-weight: 900; letter-spacing: -0.035em; line-height: 1; margin: 0 0 2px; color: inherit; white-space: nowrap; }
 .facts .serv { margin: 0; padding: 2px 0 4px; border-top: 1px solid var(--label-ink); border-bottom: 10px solid var(--label-ink); }
 .facts .serv b { font-weight: 900; font-size: 15px; }
 .facts .serv b + b { float: right; }
-.facts .cal { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; padding: 3px 0 2px; border-bottom: 5px solid var(--label-ink); font-weight: 900; font-size: 20px; line-height: 1.05; }
+.facts .cal { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0 8px; padding: 3px 0 2px; border-bottom: 5px solid var(--label-ink); font-weight: 900; font-size: 20px; line-height: 1.05; }
 .facts .cal small { display: block; font-size: 10px; font-weight: 700; margin-bottom: 1px; }
-.facts .cal .big { font-size: 25px; white-space: nowrap; }
+/* A long total ("142h 40m" at 200 % zoom) drops under "Time spent" instead of squeezing it onto three lines. */
+.facts .cal > span:first-child { white-space: nowrap; }
+.facts .cal .big { font-size: 25px; white-space: nowrap; margin-left: auto; }
 .facts .r { padding: 3px 0; border-bottom: 1px solid var(--label-ink); }
 .facts .r b { font-weight: 800; }
 .facts .r.sub { padding-left: 16px; }

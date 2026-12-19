@@ -35,12 +35,14 @@ function fixtures(now) {
   const domains = [LONG_DOMAIN, 'blogs.timesofindia.indiatimes.com', 'xn--i1b6b1a6a2e.xn--h2brj9c', 'navbharattimes.indiatimes.com', 'm.economictimes.indiatimes.com', 'x.com', 'instagram.com', 'm.youtube.com'];
   for (let i = 0; i < 1284; i++) {
     const feed = i % 3 === 0;
-    worstVisits.push(visit(i, domains[i % domains.length], 41_000 + (i % 7) * 1000, {
+    // About 6 1/2 minutes each: a 21-hour day and a 140-hour week on this device, the longest totals the label must hold.
+    const ms = 380_000 + (i % 7) * 2000;
+    worstVisits.push(visit(i, domains[i % domains.length], ms, {
       page_type: feed ? 'feed' : 'article',
       read_state: feed ? 'n/a' : ['read', 'partial', 'skim'][i % 3],
       arrival: ['chosen', 'served', 'redirect_blocked', 'unknown'][i % 4],
       started_at: now - i * 400_000,
-      last: now - i * 400_000 + 41_000,
+      last: now - i * 400_000 + ms,
       day: i < 200 ? today : day(now - (1 + (i % 5)) * DAY),
     }));
   }

@@ -244,7 +244,8 @@ try {
   check('popup renders today for this device', pages >= 1 && engaged !== '—', `engaged ${engaged}, pages ${pages}, checks ${await popup.textContent('#checks')}`);
   check('popup: top sources include HN', /news\.ycombinator\.com/.test(await popup.textContent('#topDomains')));
   check('popup: says a newer release exists (server reports 9.9.9) and how to update safely', (await popup.isVisible('#update')) && (await popup.textContent('#updateVersion')) === '9.9.9' && /Don't remove/.test(await popup.textContent('#update')));
-  check('popup: items line', /Feed items: \d+ seen/.test(await popup.textContent('#itemsLine')), await popup.textContent('#itemsLine'));
+  // The label's "Feed posts seen" and "Hidden by Quiet Feed" rows (the old "Feed items: n seen" line before the new look).
+  check('popup: feed posts row', /^[\d,]+$/.test(await popup.textContent('#seen')) && /^[\d,]+$/.test(await popup.textContent('#hidden')), `seen ${await popup.textContent('#seen')}, hidden ${await popup.textContent('#hidden')}`);
   const target = await popup.textContent('#tagTarget');
   check('popup: tag target is the last web page', target === 'news.ycombinator.com', target);
   await popup.click('#tagValued');
