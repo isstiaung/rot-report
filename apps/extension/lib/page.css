@@ -13,6 +13,7 @@
   --redirect: #3d6c99;
   --bad: #b3261e;
   --ok: #2f6f4f;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -63,14 +64,19 @@ button {
   /* A control, not content: a long press on a phone shouldn't select its label. */
   -webkit-user-select: none;
   user-select: none;
+  transition: transform 160ms var(--ease-out);
 }
 a { touch-action: manipulation; }
 /* Touch screens keep :hover after a tap, so the hover border only applies with a mouse; :active is the press
    feedback for every input (the tap highlight is off, on body). */
 @media (hover: hover) and (pointer: fine) {
-  button:hover { border-color: var(--muted); }
+  button:not(.primary, .danger, :disabled, [aria-pressed='true']):hover { border-color: var(--muted); }
 }
 button:active:not(:disabled):not([aria-pressed='true']) { background: var(--line); }
+/* The press itself: a slight shrink while held. Not on the Today/This week segments, which would pull away from
+   their shared border. */
+button:active:not(:disabled) { transform: scale(0.97); }
+.seg button:active { transform: none; }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.primary:active:not(:disabled) { background: var(--accent); opacity: 0.85; }
@@ -151,3 +157,8 @@ html[data-conn='false'] #connCard { display: none !important; }
 /* Notices that can appear after the page is drawn sit at the end of the page and stick to the bottom of the window. */
 .dock { position: sticky; bottom: 0; }
 .dock .banner { margin: 10px 0 0; background: var(--card); box-shadow: 0 -4px 12px rgb(0 0 0 / 0.08); }
+/* Reduced motion: the press keeps its colour change and drops the shrink. */
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+  button:active:not(:disabled) { transform: none; }
+}

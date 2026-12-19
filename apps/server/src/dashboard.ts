@@ -117,7 +117,7 @@ a{color:var(--accent)}a:focus-visible,button:focus-visible,input:focus-visible,s
 .skip{position:absolute;left:-9999px}.skip:focus{left:1rem;top:1rem;background:var(--card);padding:.5rem;z-index:10}
 header.top{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 .bar{max-width:72rem;margin:0 auto;padding:.6rem max(1rem,env(safe-area-inset-right,0px)) .6rem max(1rem,env(safe-area-inset-left,0px));display:flex;align-items:center;gap:1rem}
-.brand{font-weight:700;letter-spacing:.01em;white-space:nowrap;color:var(--ink);text-decoration:none}
+.brand{font-weight:700;letter-spacing:.01em;white-space:nowrap;color:var(--ink);text-decoration:none;padding:.35rem 0}
 nav.main{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;min-width:0;position:relative}.grid>*,.tiles>*{min-width:0}nav.main ul{display:flex;gap:.25rem;list-style:none;margin:0;padding:0}
 nav.main a{display:block;padding:.4rem .65rem;border-radius:6px;color:var(--muted);text-decoration:none;white-space:nowrap}
 nav.main a[aria-current=page]{background:var(--track);color:var(--ink);font-weight:600}nav.main a:active{background:var(--track)}
@@ -125,10 +125,12 @@ main{max-width:72rem;margin:0 auto;padding:1.25rem max(1rem,env(safe-area-inset-
 h1{font-size:1.5rem;margin:.2rem 0 .3rem}h2{font-size:1.05rem;margin:0 0 .6rem}h3{font-size:.95rem;margin:1rem 0 .4rem}
 .lede{color:var(--muted);margin:0 0 1rem}
 .weeknav{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.2rem 0 1rem}
-.btn,button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:.45rem .8rem;border-radius:7px;cursor:pointer;text-decoration:none;display:inline-block;min-height:2.25rem}
+.btn,button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:.45rem .8rem;border-radius:7px;cursor:pointer;text-decoration:none;display:inline-block;min-height:2.25rem;transition:transform .16s var(--ease-out)}
 .btn.primary,button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-.btn:active,button:active:not(:disabled){background:var(--track)}.btn.primary:active,button.primary:active:not(:disabled){background:var(--accent);opacity:.85}
-button.small{padding:.2rem .5rem;min-height:1.8rem;font-size:.85rem}button[aria-pressed=true]{background:var(--track);font-weight:600}
+.btn:active,button:active:not(:disabled){background:var(--track);transform:scale(.97)}button:disabled{opacity:.55;cursor:default}.btn.primary:active,button.primary:active:not(:disabled){background:var(--accent);opacity:.85}
+button.small{padding:.2rem .5rem;min-height:1.8rem;font-size:.85rem}
+@media (hover:hover) and (pointer:fine){:is(.btn,button):not(.primary,.danger,:disabled):hover{border-color:var(--faint)}:is(.btn,button).primary:not(:disabled):hover{opacity:.92}nav.main a:hover{color:var(--ink)}}
+@media (pointer:coarse){button.small{min-height:2.5rem;padding:.35rem .7rem}label.check{min-height:2.25rem}}button[aria-pressed=true]{background:var(--track);font-weight:600}
 button[data-label]::after{content:attr(data-label) / "";display:block;height:0;overflow:hidden;visibility:hidden;font-weight:600}
 .danger{border-color:#c0392b;color:#c0392b}
 .grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(min(20rem,100%),1fr))}
@@ -168,7 +170,7 @@ fieldset{border:1px solid var(--line);border-radius:10px;padding:.5rem 1rem 1rem
 .toast{position:fixed;bottom:calc(1rem + env(safe-area-inset-bottom,0px));left:50%;background:var(--ink);color:var(--bg);padding:.6rem 1rem;border-radius:8px;opacity:0;transform:translate(-50%,.5rem);transition:opacity .15s var(--ease-out),transform .15s var(--ease-out);pointer-events:none;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%);transition-duration:.2s}
 .code{font:600 1.8rem ui-monospace,Menlo,monospace;letter-spacing:.08em}
-details summary{cursor:pointer;color:var(--muted);font-size:.85rem}
+details summary{cursor:pointer;color:var(--muted);font-size:.85rem;padding:.45rem 0}
 .pill{display:inline-block;padding:.05rem .45rem;border-radius:99px;background:var(--track);font-size:.78rem;color:var(--muted)}
 .pill.alert{background:var(--warn-bg);color:var(--warn)}
 @media (max-width:48rem){nav.main{-webkit-mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent);mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent)}}
@@ -179,11 +181,13 @@ table.cards tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .9rem
 table.cards td{display:block;border:0;padding:0;text-align:left}table.cards td:first-child{flex:1 1 100%;font-weight:600;overflow-wrap:anywhere}
 table.cards td.wide{flex:1 1 100%}table.cards td[data-label]::before{content:attr(data-label) " ";color:var(--faint);font-size:.78rem;font-weight:400}
 table.cards td:empty{display:none}table.cards td.empty{font-weight:400}table.cards select{width:auto;max-width:100%}}
-@media (prefers-reduced-motion:reduce){.toast{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){.toast{transform:translateX(-50%)}.btn,button{transition:none}:is(.btn,button):active:not(:disabled){transform:none}}
 `;
 
 export const SCRIPT = `
 const toast=(m)=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),3200)};
+/* A message shown while the tab is in the background waits for you: its timer starts again when the tab is back. */
+document.addEventListener('visibilitychange',()=>{const t=document.getElementById('toast');if(!t.classList.contains('show'))return;clearTimeout(t._h);if(!document.hidden)t._h=setTimeout(()=>t.classList.remove('show'),3200)});
 const EXPIRED="Your sign-in has expired. Reload the page to sign in again.";
 const pl=(n,one,many)=>Number(n).toLocaleString('en-IN')+' '+(n===1?one:many);
 async function api(path,method='GET',body){let r;try{r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)})}catch{throw new Error(navigator.onLine===false?"You're offline.":EXPIRED)}if(r.redirected||r.type==='opaqueredirect')throw new Error(EXPIRED);let j=null;try{j=await r.json()}catch{if(r.ok)throw new Error(EXPIRED)}if(!r.ok)throw new Error((j&&(j.description||j.error))||('HTTP '+r.status));return j}
@@ -196,7 +200,9 @@ function readForm(form,base){const out=structuredClone(base);for(const el of for
  else if(t==='json'){v=JSON.parse(el.value)}else v=el.value;setPath(out,el.dataset.path,v)}return out}
 document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-action]');if(!b)return;const d=b.dataset;
  try{
-  if(d.action==='tag'){await api('/api/tags','POST',{target_type:d.type,target:d.target,valued:d.valued==='null'?null:d.valued==='true'});for(const s of b.parentElement.querySelectorAll('[data-action=tag]'))s.setAttribute('aria-pressed',String(s===b&&d.valued!=='null'));toast('Saved')}
+  if(d.action==='tag'){/* The tag shows as set on the click, and goes back if the server says no. */
+   const g=[...b.parentElement.querySelectorAll('[data-action=tag]')],was=g.map(s=>s.getAttribute('aria-pressed'));for(const s of g)s.setAttribute('aria-pressed',String(s===b&&d.valued!=='null'));
+   try{await api('/api/tags','POST',{target_type:d.type,target:d.target,valued:d.valued==='null'?null:d.valued==='true'})}catch(err){g.forEach((s,i)=>s.setAttribute('aria-pressed',was[i]));throw err}toast('Saved')}
   else if(d.action==='pair'||d.action==='pair-here'){const here=d.action==='pair-here';const name=document.getElementById('pair-name').value.trim()||(here?'This browser':'New device');
    /* Shown at its final size on the click, filled when the code arrives: nothing below moves a second later. */
    const o=document.getElementById('pair-out'),code=o.querySelector('.code'),exp=o.querySelector('.exp'),hint=o.querySelector('.how');o.hidden=false;code.textContent='…';exp.textContent='Getting a code…';

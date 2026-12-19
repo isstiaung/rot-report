@@ -167,9 +167,15 @@ async function main() {
     const c = await getConfig();
     if (c) await openUrl(`${c.serverUrl}/app`);
   };
+  // Sync and Refresh share one status line: both wait while either runs, so a second click doesn't start another.
+  const busy = (on: boolean) => {
+    for (const id of ['#sync', '#refresh']) ($(id) as HTMLButtonElement).disabled = on;
+  };
   $('#sync').onclick = async () => {
+    busy(true);
     $('#syncMsg').textContent = 'Syncing…';
     const r = await syncNow().catch((e): ActionResult => ({ ok: false, error: String(e) }));
+    busy(false);
     const o = r.outcome as { kind?: string; accepted?: number; error?: string; reason?: string } | undefined;
     $('#syncMsg').textContent = r.ok
       ? o?.kind === 'ok'
@@ -179,8 +185,10 @@ async function main() {
     await render();
   };
   $('#refresh').onclick = async () => {
+    busy(true);
     $('#syncMsg').textContent = 'Refreshing…';
     await ask({ type: 'refresh' }).catch(() => {});
+    busy(false);
     $('#syncMsg').textContent = 'Refreshed.';
     await render();
   };

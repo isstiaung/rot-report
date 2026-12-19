@@ -159,10 +159,17 @@ function syncLabel(which: keyof typeof SYNC_LABEL) {
 
 async function setTag(valued: boolean | null) {
   if (!tagTarget) return;
+  // The tag shows as set on the click; on failure the buttons go back to what is stored.
+  const was = [$('#tagValued').getAttribute('aria-pressed'), $('#tagLow').getAttribute('aria-pressed')];
+  $('#tagValued').setAttribute('aria-pressed', String(valued === true));
+  $('#tagLow').setAttribute('aria-pressed', String(valued === false));
   $('#tagState').textContent = 'saving…';
   const r = await ask({ type: 'tag', target_type: 'domain', target: tagTarget, valued }).catch((e): ActionResult => ({ ok: false, error: String(e) }));
-  if (!r.ok) $('#tagState').textContent = $('#tagState').title = `failed: ${r.error}`;
-  else await renderTag();
+  if (!r.ok) {
+    $('#tagValued').setAttribute('aria-pressed', was[0] ?? 'false');
+    $('#tagLow').setAttribute('aria-pressed', was[1] ?? 'false');
+    $('#tagState').textContent = $('#tagState').title = `failed: ${r.error}`;
+  } else await renderTag();
 }
 
 /** Paired: the stats and the dashboard button; unpaired: the connect card. */
