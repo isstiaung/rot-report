@@ -1,5 +1,5 @@
 /** Semver of @info-diet/core; goes into every record as `collector_version` and is compared with `min_core`. */
-export const COLLECTOR_VERSION = '0.1.8';
+export const COLLECTOR_VERSION = '0.1.9';
 
 /** a ≤ b for plain `x.y.z` semver strings. */
 export function semverLte(a: string, b: string): boolean {

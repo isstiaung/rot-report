@@ -1,7 +1,7 @@
 /** Runs one site definition against a page: layout, page type, surface, privacy, items, actions, overlays. */
 import type { PageType } from '../types';
 import type { ExtractedItem, HookContext, SiteHooks, SurfaceMatch } from './hooks';
-import { closest, evalCondition, extract, fieldValue, matches, qs, qsa, re, type MatchContext } from './match';
+import { closest, evalCondition, extract, fieldValue, idValue, matches, qs, qsa, re, type MatchContext } from './match';
 import type { DefAction, LayoutId, SiteDefinition } from './types';
 
 /** What the adapter needs from the page. Passed explicitly so fixtures can run without a live window. */
@@ -107,9 +107,9 @@ export class Adapter {
 
   extractItem(el: Element, env: PageEnv): ItemMatch | null {
     const items = this.def.items;
-    const id = extract(items.id, el);
-    if (!id) return null;
     const ctx = this.ctx(env, el);
+    const id = idValue(items.id, el, ctx);
+    if (!id) return null;
     const f = items.fields ?? {};
     const kind = (items.kinds ?? []).find((k) => evalCondition(k.if, ctx))?.kind ?? items.default_kind ?? 'other';
     let out: ExtractedItem | null = { id, kind };

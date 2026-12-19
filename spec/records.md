@@ -18,6 +18,7 @@ Device-level timeline. `kind`: `focused` (engaged time in a visit), `media` (an 
 
 ## `item`
 One feed item in one visit, keyed for merging by **(`visit_id`, `platform`, `platform_item_id`)**. `id` is a ULID made when first observed in that visit; resends reuse it.
+- `platform_item_id` is the site's own id for the item (a post code or status id) when it has one. A definition may fall back to a **namespaced** id, `<prefix>:<value>` (`site-definition.md`, `items.id`): Instagram ads with no post link are `ad:<advertiser>`, so two such ads from one advertiser in one visit merge into one item.
 - Seen items: `first_seen_at`, `dwell_ms` (grows), `max_visible_pct` (0–100), `text` ≤ 4,000 chars after policy.
 - Blocked items (Quiet Feed marker): `blocked_by` = filter id; **no** `text`, `dwell_ms = 0`, `first_seen_at` = when the blocked element was found. Only `platform_item_id`, `author`, `kind`, `blocked_by` carry information (D-2).
 - `arrival`: per item (D-5). `action`: `none` | `open` | `like` | `save` | `skip` | `reply`.

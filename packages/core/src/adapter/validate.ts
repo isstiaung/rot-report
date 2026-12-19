@@ -20,6 +20,8 @@ const PAGE_TYPE_ENUM = ['article', 'feed', 'reference', 'video', 'search', 'othe
 const ACTION_ENUM = ['open', 'like', 'save', 'skip', 'reply'];
 const FROM_ENUM = ['item', 'next_sibling', 'previous_sibling', 'parent', 'document'];
 const LAYOUT_ENUM = ['mobile', 'desktop'];
+/** `items.id` prefix: a short lowercase namespace and a colon (`ad:`), so a fallback id can't equal a real one. */
+const ID_PREFIX = /^[a-z]{1,12}:$/;
 
 type Errs = string[];
 
@@ -81,13 +83,14 @@ class V {
   }
 
   condition = (v: unknown, path: string): boolean => {
-    const keys = ['path', 'selector_exists', 'selector_absent', 'text_matches', 'attr_matches', 'any', 'all', 'not', 'layout'];
+    const keys = ['path', 'selector_exists', 'selector_absent', 'text_matches', 'attr_matches', 'closest_exists', 'any', 'all', 'not', 'layout'];
     if (!this.object(v, path, keys)) return false;
     let ok = true;
     if (Object.keys(v).length < 1) ok = this.err(path, 'must have at least 1 property');
     if ('path' in v && !this.regex(v.path, `${path}/path`)) ok = false;
     if ('selector_exists' in v && !this.string(v.selector_exists, `${path}/selector_exists`)) ok = false;
     if ('selector_absent' in v && !this.string(v.selector_absent, `${path}/selector_absent`)) ok = false;
+    if ('closest_exists' in v && !this.string(v.closest_exists, `${path}/closest_exists`)) ok = false;
     if ('text_matches' in v) {
       const t = v.text_matches;
       const p = `${path}/text_matches`;
@@ -114,9 +117,12 @@ class V {
     return ok;
   };
 
-  extractor = (v: unknown, path: string): boolean => {
-    if (!this.object(v, path, ['from', 'selector', 'closest', 'attr', 'text', 'regex'])) return false;
+  extractor = (v: unknown, path: string, idKeys = false): boolean => {
+    const keys = ['from', 'selector', 'closest', 'attr', 'text', 'regex'];
+    if (!this.object(v, path, idKeys ? [...keys, 'if', 'prefix'] : keys)) return false;
     let ok = true;
+    if ('if' in v && !this.condition(v.if, `${path}/if`)) ok = false;
+    if ('prefix' in v && !this.string(v.prefix, `${path}/prefix`, { pattern: ID_PREFIX })) ok = false;
     if ('from' in v && !this.enumOf(v.from, `${path}/from`, FROM_ENUM)) ok = false;
     if ('selector' in v && !this.string(v.selector, `${path}/selector`)) ok = false;
     if ('closest' in v && !this.string(v.closest, `${path}/closest`)) ok = false;
@@ -124,6 +130,17 @@ class V {
     if ('text' in v && v.text !== true) ok = this.err(`${path}/text`, 'must be true');
     if ('regex' in v && !this.regex(v.regex, `${path}/regex`)) ok = false;
     return ok;
+  };
+
+  /** `items.id`: an id extractor (extractor + `if` + `prefix`) or `{ first_of: [id extractor, …] }`. */
+  idValue = (v: unknown, path: string): boolean => {
+    if (isObj(v) && 'first_of' in v) {
+      if (!this.object(v, path, ['first_of'], ['first_of'])) return false;
+      const list = v.first_of;
+      if (Array.isArray(list) && list.length === 0) return this.err(`${path}/first_of`, 'must NOT have fewer than 1 items');
+      return this.array(list, `${path}/first_of`, (x, p) => this.extractor(x, p, true));
+    }
+    return this.extractor(v, path, true);
   };
 
   fieldValue = (v: unknown, path: string): boolean => {
@@ -212,7 +229,7 @@ export function validateDefinition(input: unknown, opts: ValidateOptions = {}): 
       const it = d.items;
       if (v.object(it, '/items', ['selector', 'id', 'fields', 'kinds', 'default_kind', 'actions'], ['selector', 'id'])) {
         if ('selector' in it) v.string(it.selector, '/items/selector', { minLength: 1 });
-        if ('id' in it) v.extractor(it.id, '/items/id');
+        if ('id' in it) v.idValue(it.id, '/items/id');
         if ('fields' in it && v.object(it.fields, '/items/fields', ['author', 'text', 'media_type'])) {
           const f = it.fields as Record<string, unknown>;
           for (const k of ['author', 'text', 'media_type']) if (k in f) v.fieldValue(f[k], `/items/fields/${k}`);

@@ -164,7 +164,7 @@
           "minLength": 1
         },
         "id": {
-          "$ref": "#/$defs/extractor"
+          "$ref": "#/$defs/idValue"
         },
         "fields": {
           "type": "object",
@@ -311,6 +311,10 @@
             }
           }
         },
+        "closest_exists": {
+          "type": "string",
+          "description": "The item element itself (or <html> for page conditions) or one of its ancestors matches this selector. Core 0.1.9."
+        },
         "any": {
           "type": "array",
           "items": {
@@ -363,6 +367,69 @@
           "type": "string"
         }
       }
+    },
+    "idExtractor": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "An items.id extractor: an extractor that may also have `if` and `prefix`.",
+      "properties": {
+        "from": {
+          "enum": [
+            "item",
+            "next_sibling",
+            "previous_sibling",
+            "parent",
+            "document"
+          ]
+        },
+        "selector": {
+          "type": "string"
+        },
+        "closest": {
+          "type": "string"
+        },
+        "attr": {
+          "type": "string"
+        },
+        "text": {
+          "const": true
+        },
+        "regex": {
+          "type": "string"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "Only try this extractor when the condition holds for the item. Core 0.1.9."
+        },
+        "prefix": {
+          "type": "string",
+          "pattern": "^[a-z]{1,12}:$",
+          "description": "Put before a non-empty result (e.g. \"ad:\"), so a fallback id can't equal a real one. Core 0.1.9."
+        }
+      }
+    },
+    "idValue": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/idExtractor"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "first_of"
+          ],
+          "properties": {
+            "first_of": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/idExtractor"
+              }
+            }
+          }
+        }
+      ]
     },
     "fieldValue": {
       "oneOf": [

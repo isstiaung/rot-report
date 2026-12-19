@@ -1,5 +1,5 @@
 /** Conditions and extractors (spec/site-definition.md). Pure DOM reads; nothing here mutates the page. */
-import type { Condition, ConstantList, Extractor, FieldValue, LayoutId } from './types';
+import type { Condition, ConstantList, Extractor, FieldValue, IdExtractor, IdValue, LayoutId } from './types';
 
 const regexCache = new Map<string, RegExp | null>();
 
@@ -91,6 +91,10 @@ export function evalCondition(c: Condition, ctx: MatchContext): boolean {
       return v !== null && r.test(v);
     })) return false;
   }
+  if (c.closest_exists !== undefined) {
+    const el = ctx.root.nodeType === 9 ? (ctx.root as Document).documentElement : (ctx.root as Element);
+    if (!el || !closest(el, c.closest_exists)) return false;
+  }
   if (c.any && !c.any.some((x) => evalCondition(x, ctx))) return false;
   if (c.all && !c.all.every((x) => evalCondition(x, ctx))) return false;
   if (c.not && evalCondition(c.not, ctx)) return false;
@@ -149,4 +153,23 @@ export function fieldValue(f: FieldValue | undefined, item: Element, ctx: MatchC
     return '';
   }
   return extract(f, item);
+}
+
+/** One `items.id` extractor: skipped (empty) unless its `if` holds; a non-empty result gets its `prefix`. */
+export function extractId(x: IdExtractor, item: Element, ctx: MatchContext): string {
+  if (x.if && !evalCondition(x.if, ctx)) return '';
+  const v = extract(x, item);
+  return v && x.prefix ? `${x.prefix}${v}` : v;
+}
+
+/** `items.id`: an extractor, or `first_of` several (first non-empty wins). Empty → not an item. */
+export function idValue(v: IdValue, item: Element, ctx: MatchContext): string {
+  if ('first_of' in v) {
+    for (const x of v.first_of) {
+      const id = extractId(x, item, ctx);
+      if (id) return id;
+    }
+    return '';
+  }
+  return extractId(v, item, ctx);
 }

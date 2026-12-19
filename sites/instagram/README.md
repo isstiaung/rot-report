@@ -11,13 +11,17 @@ instagram.com, desktop and mobile web layouts. Mobile is below 768 px, Instagram
   - grid tiles on Explore and profiles: a `div` whose direct child is a `/p/` or `/reel/` link with an image.
   - An element inside another item is not an item of its own.
 - **Id:** the post shortcode from the first `/p/`, `/reel/` or `/tv/` link.
+  - **Ads with no post link** (phone layout, 2026-12-20): `ad:<advertiser>`, from the first profile link (the same one `author` reads). Only when the item is an ad: the same "Ad"/"Sponsored" labels or ad-info link as the `ad` kind, or Quiet Feed's `data-ind-kind="ad"` on the item or a wrapper. An ordinary post that merely lacks a link is still not an item. Needs core 0.1.9 (`min_core`).
+  - Two such ads from one advertiser in one visit merge into one item (and share one label across visits). Accepted: there is nothing else to tell them apart by.
+  - The gate repeats the `ad` kind's label list: change both together.
 - **Fields:**
   - author: the first profile link (`/<user>/`) in the post.
   - text: the caption: `h1[dir=auto]` on post pages, `span._aacu[dir=auto]` in the feed. `_aacu` is a generated class, the most fragile selector here.
   - media_type: `video` | `carousel` | `image`.
 - **Kinds (first match):**
   - `ad`: an exact "Ad" label (the phone layout's, seen 2026-12-19) or an exact "Sponsored" label in one of 12 languages, or an ad-info link. A post whose own text is exactly "Ad" would also count as an ad; accepted as rare.
-  - **Known gap:** Quiet Feed saw a phone-layout video ad with no `/p/` or `/reel/` link. Without one there is no id, so such an ad isn't an item at all: neither counted as an ad nor as blocked. Needs a phone capture of an ad to fix.
+  - **Phone ads with no post link** (was a known gap, handled in 2026.12.20-2): Quiet Feed's accessibility tree on 2026-12-20 showed two phone-layout video ads with the account link, an exact "Ad" text under it, a "Shop now"/"Subscribe" CTA row, like/comment/share buttons and a caption, but **no timestamp**; Quiet Feed's Save found no post address either. They are now items with an `ad:` id (above). Fixture: `mobile-home-ad-nolink.html`.
+  - **Still unverified:** the real DOM of these ads (the release WebView has debugging off; the fixture is a reasoned synthetic): that the "Ad" text is its own element with exactly that text, that the first profile link is the advertiser's, and that no hidden `/p/` link exists. If an ad does carry a post link, the post-link id wins, which is fine.
   - `suggested_post`: an exact "Suggested for you" label.
   - `reel`: the item has a `/reel/` link.
   - else `post`. Posts after the "Suggested posts" heading can't be told apart from inside the post, so they count as `post`.

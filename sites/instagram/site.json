@@ -2,8 +2,8 @@
   "$schema": "../../spec/site-definition.schema.json",
   "id": "instagram",
   "name": "Instagram",
-  "version": "2026.12.20-1",
-  "min_core": "0.1.3",
+  "version": "2026.12.20-2",
+  "min_core": "0.1.9",
   "hosts": ["instagram.com"],
   "keep_params": [
     { "path": "^/$", "params": ["variant"] },
@@ -46,11 +46,24 @@
   ],
   "items": {
     "selector": "article, main div:has(> a[href*='/p/'] img), main div:has(> a[href*='/reel/'] img)",
-    "id": {
-      "selector": "a[href*='/p/'], a[href*='/reel/'], a[href*='/tv/']",
-      "attr": "href",
-      "regex": "/(?:p|reel|tv)/([A-Za-z0-9_-]+)"
-    },
+    "id": { "first_of": [
+      {
+        "selector": "a[href*='/p/'], a[href*='/reel/'], a[href*='/tv/']",
+        "attr": "href",
+        "regex": "/(?:p|reel|tv)/([A-Za-z0-9_-]+)"
+      },
+      {
+        "if": { "any": [
+          { "text_matches": { "selector": "span", "regex": "^(?:Ad|Sponsored|Publicidad|Patrocinado|Sponsorisé|Gesponsert|Sponsorizzato|Gesponsord|Sponsorlu|Sponsorowane|Bersponsor|Реклама|प्रायोजित)$" } },
+          { "selector_exists": "a[href*='/ads/about'], a[href^='https://www.facebook.com/ads/']" },
+          { "closest_exists": "[data-ind-kind='ad']" }
+        ] },
+        "selector": "a[href^='/'][href$='/']:not([href*='/p/']):not([href*='/reel/']):not([href*='/tv/']):not([href^='/explore/']):not([href^='/stories/'])",
+        "attr": "href",
+        "regex": "^/([A-Za-z0-9._]{1,30})/$",
+        "prefix": "ad:"
+      }
+    ] },
     "fields": {
       "author": {
         "selector": "a[href^='/'][href$='/']:not([href*='/p/']):not([href*='/reel/']):not([href*='/tv/']):not([href^='/explore/']):not([href^='/stories/'])",

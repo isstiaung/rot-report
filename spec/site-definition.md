@@ -64,6 +64,7 @@ An object; **all** keys present must hold:
 - `selector_exists` / `selector_absent`: CSS selector, relative to the item element inside `items`, else to `document`.
 - `text_matches`: `{ "selector"?: css, "regex": string }` — any matched element's trimmed `textContent` matches.
 - `attr_matches`: `{ "selector"?: css, "attr": name, "regex": string }`.
+- `closest_exists`: CSS selector that the item element itself or one of its **ancestors** matches (on the page: `<html>`). For markers another tool puts on a wrapper, such as Quiet Feed's `data-ind-kind`. Core 0.1.9.
 - `any`: Condition[] (at least one), `all`: Condition[], `not`: Condition.
 - `layout`: `"mobile"` | `"desktop"`.
 
@@ -74,6 +75,21 @@ An object; **all** keys present must hold:
 3. Read `attr` or, with `text: true`, the trimmed `textContent` (whitespace collapsed).
 4. `regex` → first capture group if any, else the whole match; no match → empty.
 Empty `id` → the element is not an item.
+
+**`items.id`** (core 0.1.9) is one extractor or `{ "first_of": [IdExtractor, …] }` (first non-empty wins). An id extractor may also carry:
+- `if`: a Condition, evaluated on the item like `kinds`; when it doesn't hold the extractor is skipped (empty).
+- `prefix`: put before a non-empty result. Must match `^[a-z]{1,12}:$` (e.g. `ad:`), so a fallback id can never equal a real one (a post code has no `:`).
+
+Use them for fallback ids that must only apply to some items. Instagram's phone-layout ads have no post link, so after the post-link extractor it tries the advertiser's profile link, only for an ad:
+```jsonc
+"id": { "first_of": [
+  { "selector": "a[href*='/p/']", "attr": "href", "regex": "/p/([A-Za-z0-9_-]+)" },
+  { "if": { "any": [ { "text_matches": { "selector": "span", "regex": "^(?:Ad|Sponsored)$" } },
+                     { "closest_exists": "[data-ind-kind='ad']" } ] },
+    "selector": "a[href^='/'][href$='/']", "attr": "href", "regex": "^/([A-Za-z0-9._]{1,30})/$", "prefix": "ad:" }
+] }                                                    // → "DSabc123", or "ad:brandname" for an ad with no post link
+```
+`if` and `prefix` are only allowed in `items.id`, not in field values.
 A field may instead be a **constant list** `[{ "if": Condition, "value": string }]` (first match wins), or **`{ "first_of": [Extractor, …] }`**: each extractor is tried in order and the first non-empty result wins (e.g. Hacker News authors: inside a comment, else in the row after a story).
 
 ## Regexes
@@ -81,3 +97,5 @@ JavaScript syntax, no flags except that they're compiled with `u`. Must not use 
 
 ## Validation
 `spec/site-definition.schema.json` (JSON Schema 2020-12). Core rejects any definition that fails it.
+
+**`min_core`:** a definition that uses syntax added in a core version must set `min_core` to that version (`closest_exists`, and `first_of`/`if`/`prefix` in `items.id`: **0.1.9**). Devices on an older core skip it before downloading it (`needs core …`) and keep the definition they have; an older core given it anyway rejects it as invalid (unknown property).

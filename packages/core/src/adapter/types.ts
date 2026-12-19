@@ -21,6 +21,8 @@ export interface Condition {
   selector_absent?: string;
   text_matches?: { selector?: string; regex: string };
   attr_matches?: { selector?: string; attr: string; regex: string };
+  /** The root itself (the item element, or `<html>` on the page) or one of its ancestors matches this selector. */
+  closest_exists?: string;
   any?: Condition[];
   all?: Condition[];
   not?: Condition;
@@ -43,6 +45,16 @@ export interface FirstOf {
 }
 export type FieldValue = Extractor | ConstantList | FirstOf;
 
+/** An `items.id` extractor: may be gated by a condition on the item and namespaced with a prefix (core 0.1.9). */
+export interface IdExtractor extends Extractor {
+  /** Only tried when this holds for the item (same context as `kinds`). */
+  if?: Condition;
+  /** Put before a non-empty result, e.g. `ad:` → `ad:brandname`. Lowercase letters then `:`. */
+  prefix?: string;
+}
+/** `items.id`: one extractor, or several where the first non-empty result wins. */
+export type IdValue = IdExtractor | { first_of: IdExtractor[] };
+
 export interface SiteDefinition {
   $schema?: string;
   id: string;
@@ -57,7 +69,7 @@ export interface SiteDefinition {
   private_surfaces?: Condition[];
   items: {
     selector: string;
-    id: Extractor;
+    id: IdValue;
     fields?: { author?: FieldValue; text?: FieldValue; media_type?: FieldValue };
     kinds?: Array<{ if: Condition; kind: Kind }>;
     default_kind?: Kind;
