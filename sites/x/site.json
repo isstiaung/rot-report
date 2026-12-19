@@ -2,7 +2,7 @@
   "$schema": "../../spec/site-definition.schema.json",
   "id": "x",
   "name": "X",
-  "version": "2026.12.19-1",
+  "version": "2026.12.19-2",
   "min_core": "0.1.4",
   "hosts": ["x.com", "twitter.com"],
   "keep_params": [
@@ -78,7 +78,8 @@
         "if": { "any": [
           { "selector_exists": "[data-testid='placementTracking'] article[data-testid='tweet']" },
           { "text_matches": { "selector": "article[data-testid='tweet'] span", "regex": "^(?:Ad|Promoted)$" } },
-          { "text_matches": { "selector": "[id$='-promoted']", "regex": "\\S" } }
+          { "text_matches": { "selector": "[id$='-promoted']", "regex": "\\S" } },
+          { "text_matches": { "selector": "div[role='article'][data-href] span", "regex": "^(?:Ad|Promoted)$" } }
         ] },
         "kind": "ad"
       },
@@ -95,9 +96,15 @@
         { "text_matches": { "selector": "[id$='-social']", "regex": "(?:[Rr]eposted|[Rr]etweeted)$" } }
       ] }, "kind": "repost" },
       {
-        "if": { "all": [
-          { "selector_exists": "[data-testid='socialContext']" },
-          { "not": { "text_matches": { "selector": "[data-testid='socialContext']", "regex": "^Pinned$" } } }
+        "if": { "any": [
+          { "all": [
+            { "selector_exists": "[data-testid='socialContext']" },
+            { "not": { "text_matches": { "selector": "[data-testid='socialContext']", "regex": "^Pinned$" } } }
+          ] },
+          { "all": [
+            { "selector_exists": "[id$='-social']" },
+            { "not": { "text_matches": { "selector": "[id$='-social']", "regex": "^Pinned$" } } }
+          ] }
         ] },
         "kind": "suggested_post"
       },

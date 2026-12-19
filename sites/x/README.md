@@ -5,7 +5,8 @@ x.com and twitter.com, desktop and mobile web layouts (mobile below 700 px).
 > **Every selector here is unverified. Replace the fixtures with captures from the probe extension (spikes/2-nightly-probe).**
 > Nobody has logged in to check them. The fixtures are **synthetic**: built by hand from memory of X's DOM (`data-testid` hooks, `cellInnerDiv` virtualised timeline cells, `css-175oi2r` class names). User text is scrubbed (letters → x, digits → 0). X's own UI labels (`Ad`, `… reposted`, `Pinned`, `For you`, `Following`, `Follow`) are kept, because kind and surface rules read them. The probe's scrubber turns those labels into `xx` as well (see "Fixtures" below).
 
-- **Last verified live:** never.
+- **Last verified live:** 2026-12-18, desktop Home (For you) in X's 2026-12 layout: posts, reposts and quotes from a logged-in capture (kept in the gitignored `fixtures/local/`). Nothing else has been checked live.
+- **Two layouts.** The old one uses `data-testid` hooks. The 2026-12 one has none: an item is `li > div[role="article"][data-href*="/status/"]`, its parts are elements whose ids end in `-author`, `-text`, `-time`, `-social` and `-attachments`, and its buttons carry `data-engagement-action`. Every rule below has a branch for each.
 - **Items:** a timeline cell `div[data-testid="cellInnerDiv"]` that holds a post (`article[data-testid="tweet"]`) or an account card (`[data-testid="UserCell"]`). The item is the cell, not the article, because:
   - Quiet Feed marks the cell (`data-ind-hidden`, `data-ind-action`);
   - promoted posts are wrapped in `placementTracking` inside the cell.
@@ -15,11 +16,11 @@ x.com and twitter.com, desktop and mobile web layouts (mobile below 700 px).
   - text: the first `tweetText`, which is the post's own text, not a quoted post's.
   - media_type: `video` | `image` | `link` (card) | `text`.
 - **Kinds (first match):**
-  - `ad`: `placementTracking` around the article, or an exact `Ad`/`Promoted` label.
+  - `ad`: `placementTracking` around the article, or an exact `Ad`/`Promoted` label (in the 2026-12 layout, any span in the post). **Unverified in the 2026-12 layout:** no capture has had an ad yet. The test page `desktop-home-2026-12-kinds.html` puts the label where the timestamp is, which is a guess.
   - `other`: account cards on follower lists.
   - `suggested_account`: account cards anywhere else, e.g. "Who to follow".
   - `repost`: social context "… reposted".
-  - `suggested_post`: any other social context except `Pinned`, e.g. "… liked".
+  - `suggested_post`: any other social context except `Pinned`, e.g. "… liked" (`socialContext`, or the `-social` line in the 2026-12 layout). **Unverified in the 2026-12 layout.**
   - `reply`: posts on a `/status/` page other than the focal post (the focal post is `article[tabindex="-1"]`).
   - `quote`: a `role=link` card with its own `User-Name`.
   - else `post`.
