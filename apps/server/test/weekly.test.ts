@@ -85,7 +85,7 @@ describe('weekly email', () => {
     ]);
     const html = await (await handleRequest(req('/app?week=2026-12-14'), t.env)).text();
     expect(html).toContain('Hidden by Quiet Feed');
-    expect(html).toContain('xAds · ad');
+    expect(html).toContain('ad · xAds'); // kind first: labels sharing a long filter prefix stay distinguishable when truncated
   });
 
   it('Monday job: waits for running labels, then sends once (home time zone)', async () => {

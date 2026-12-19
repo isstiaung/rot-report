@@ -18,6 +18,16 @@ import { baselineSentence, getStoredSummary, headlineRows, renderWeeklyEmail } f
 const pct = (x: number | null | undefined, digits = 0) => (x === null || x === undefined || !Number.isFinite(x) ? '–' : `${(x * 100).toFixed(digits)}%`);
 const min = (ms: number) => formatMinutes(ms);
 const n1 = (x: number | null | undefined) => (x === null || x === undefined ? '–' : (Math.round(x * 10) / 10).toString());
+/** Counts and money grouped for an Indian reader (12,843; 1,28,431), the user's locale. */
+const NUM = new Intl.NumberFormat('en-IN');
+const int = (x: number | null | undefined) => (x === null || x === undefined || !Number.isFinite(x) ? '–' : NUM.format(Math.round(x)));
+const usd = (x: number) => `$${x.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const plural = (n: number, one: string, many: string) => `${int(n)} ${n === 1 ? one : many}`;
+/** Minutes for a day-column label: whole minutes under 100, else hours with one decimal (23.6h, not 1418m). */
+const colMin = (ms: number) => {
+  const m = Math.round(ms / 60000);
+  return m < 100 ? `${m}m` : `${(Math.round(m / 6) / 10).toString()}h`;
+};
 const dateTime = (ms: number | null | undefined, tz: string) =>
   ms ? new Date(ms).toLocaleString('en-GB', { timeZone: tz, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–';
 const shortDay = (day: string) => {
@@ -46,7 +56,7 @@ function hbars(rows: { label: string; value: number; text: string; muted?: boole
   if (!rows.length) return '<p class="empty">Nothing recorded.</p>';
   return `<ul class="hbars" aria-label="${e(caption)}">${rows
     .map(
-      (r) => `<li><span class="hl">${e(r.label)}</span><span class="track"><span class="fill${r.muted ? ' muted' : ''}" style="width:${((r.value / max) * 100).toFixed(1)}%"></span></span><span class="hv">${e(r.text)}</span></li>`
+      (r) => `<li><span class="hl" title="${e(r.label)}">${e(r.label)}</span><span class="track"><span class="fill${r.muted ? ' muted' : ''}" style="width:${((r.value / max) * 100).toFixed(1)}%"></span></span><span class="hv">${e(r.text)}</span></li>`
     )
     .join('')}</ul>`;
 }
@@ -79,7 +89,7 @@ function dayColumns(days: { day: string; value: number; text: string }[], captio
 }
 
 function stat(label: string, value: string, sub?: string): string {
-  return `<div class="stat"><div class="sl">${e(label)}</div><div class="sv">${e(value)}</div>${sub ? `<div class="ss">${e(sub)}</div>` : ''}</div>`;
+  return `<div class="stat"><div class="sl" title="${e(label)}">${e(label)}</div><div class="sv">${e(value)}</div>${sub ? `<div class="ss">${e(sub)}</div>` : ''}</div>`;
 }
 
 // ------------------------------------------------------------------------------------------- layout
@@ -107,7 +117,7 @@ a{color:var(--accent)}a:focus-visible,button:focus-visible,input:focus-visible,s
 header.top{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 .bar{max-width:72rem;margin:0 auto;padding:.6rem 1rem;display:flex;align-items:center;gap:1rem}
 .brand{font-weight:700;letter-spacing:.01em;white-space:nowrap;color:var(--ink);text-decoration:none}
-nav.main{overflow-x:auto;scrollbar-width:none;min-width:0}.grid>*,.tiles>*{min-width:0}nav.main ul{display:flex;gap:.25rem;list-style:none;margin:0;padding:0}
+nav.main{overflow-x:auto;scrollbar-width:none;min-width:0;position:relative}.grid>*,.tiles>*{min-width:0}nav.main ul{display:flex;gap:.25rem;list-style:none;margin:0;padding:0}
 nav.main a{display:block;padding:.4rem .65rem;border-radius:6px;color:var(--muted);text-decoration:none;white-space:nowrap}
 nav.main a[aria-current=page]{background:var(--track);color:var(--ink);font-weight:600}
 main{max-width:72rem;margin:0 auto;padding:1.25rem 1rem 4rem}
@@ -118,14 +128,14 @@ h1{font-size:1.5rem;margin:.2rem 0 .3rem}h2{font-size:1.05rem;margin:0 0 .6rem}h
 .btn.primary,button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 button.small{padding:.2rem .5rem;min-height:1.8rem;font-size:.85rem}button[aria-pressed=true]{background:var(--track);font-weight:600}
 .danger{border-color:#c0392b;color:#c0392b}
-.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(20rem,1fr))}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(min(20rem,100%),1fr))}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem}
 .card.wide{grid-column:1/-1}
 .tiles{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr));margin-bottom:1rem}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem}
 .tile .tl{color:var(--muted);font-size:.82rem}.tile .tv{font-size:1.35rem;font-weight:650;margin:.1rem 0}.tile .tb{color:var(--faint);font-size:.8rem}
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(8rem,1fr));gap:.6rem;margin:.4rem 0 .6rem}
-.stat .sl{color:var(--muted);font-size:.8rem}.stat .sv{font-size:1.1rem;font-weight:600}.stat .ss{color:var(--faint);font-size:.78rem}
+.stat .sl{color:var(--muted);font-size:.8rem;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.stat .sv{font-size:1.1rem;font-weight:600}.stat .ss{color:var(--faint);font-size:.78rem}
 .hbars{list-style:none;margin:.3rem 0;padding:0}.hbars li{display:grid;grid-template-columns:minmax(5rem,9rem) 1fr auto;gap:.5rem;align-items:center;margin:.25rem 0;font-size:.88rem}
 .hl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hv{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .track{background:var(--track);border-radius:4px;height:.6rem;overflow:hidden}.fill{display:block;height:100%;background:var(--c1);border-radius:4px}.fill.muted{background:var(--c5)}
@@ -140,10 +150,11 @@ svg.cols{width:100%;height:auto;max-height:9rem}svg .col{fill:var(--c1)}svg .axi
 .note{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c3);border-radius:10px;padding:.9rem 1rem;margin:0 0 1rem}
 .question{font-size:1.1rem;margin-top:.4rem}
 table{width:100%;border-collapse:collapse;font-size:.88rem}th,td{text-align:left;padding:.45rem .4rem;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:600}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+th{color:var(--muted);font-weight:600}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.brk{overflow-wrap:anywhere}
 .tablewrap{overflow-x:auto}
 .goal{display:flex;justify-content:space-between;gap:.75rem;padding:.45rem 0;border-bottom:1px solid var(--line)}.goal:last-child{border:0}
-.goal .gs{font-size:.8rem;color:var(--muted);white-space:nowrap}.goal .met{color:var(--good)}
+.goal>:first-child{min-width:0;overflow-wrap:anywhere}.goal .gs{font-size:.8rem;color:var(--muted);text-align:right;flex:0 1 auto;max-width:55%}.goal .met{color:var(--good)}
 label{display:block;font-weight:600;font-size:.88rem;margin:.6rem 0 .2rem}.hint{color:var(--faint);font-size:.8rem;font-weight:400}
 input[type=text],input[type=number],input[type=search],select,textarea{font:inherit;width:100%;padding:.45rem .55rem;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font-size:16px}
 textarea{min-height:6rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
@@ -156,13 +167,21 @@ fieldset{border:1px solid var(--line);border-radius:10px;padding:.5rem 1rem 1rem
 details summary{cursor:pointer;color:var(--muted);font-size:.85rem}
 .pill{display:inline-block;padding:.05rem .45rem;border-radius:99px;background:var(--track);font-size:.78rem;color:var(--muted)}
 .pill.alert{background:var(--warn-bg);color:var(--warn)}
-@media (max-width:40rem){.hbars li{grid-template-columns:minmax(4rem,6.5rem) 1fr auto}.tile .tv{font-size:1.15rem}h1{font-size:1.3rem}}
+@media (max-width:48rem){nav.main{-webkit-mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent);mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent)}}
+@media (max-width:40rem){.hbars li{grid-template-columns:1fr auto;row-gap:.1rem}.hbars .hl{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}.tile .tv{font-size:1.15rem}h1{font-size:1.3rem}
+.goal{flex-direction:column;gap:.1rem}.goal .gs{text-align:left;max-width:none}
+table.cards thead{display:none}table.cards,table.cards tbody{display:block}
+table.cards tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .9rem;padding:.55rem 0;border-bottom:1px solid var(--line)}
+table.cards td{display:block;border:0;padding:0;text-align:left}table.cards td:first-child{flex:1 1 100%;font-weight:600;overflow-wrap:anywhere}
+table.cards td.wide{flex:1 1 100%}table.cards td[data-label]::before{content:attr(data-label) " ";color:var(--faint);font-size:.78rem;font-weight:400}
+table.cards td:empty{display:none}table.cards td.empty{font-weight:400}table.cards select{width:auto;max-width:100%}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
 
 export const SCRIPT = `
 const toast=(m)=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),3200)};
 const EXPIRED="Your sign-in has expired. Reload the page to sign in again.";
+const pl=(n,one,many)=>Number(n).toLocaleString('en-IN')+' '+(n===1?one:many);
 async function api(path,method='GET',body){let r;try{r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)})}catch{throw new Error(navigator.onLine===false?"You're offline.":EXPIRED)}if(r.redirected||r.type==='opaqueredirect')throw new Error(EXPIRED);let j=null;try{j=await r.json()}catch{if(r.ok)throw new Error(EXPIRED)}if(!r.ok)throw new Error((j&&(j.description||j.error))||('HTTP '+r.status));return j}
 function setPath(o,p,v){const k=p.split('.');let c=o;for(let i=0;i<k.length-1;i++){c=c[k[i]]??=( {} );}c[k[k.length-1]]=v}
 function readForm(form,base){const out=structuredClone(base);for(const el of form.querySelectorAll('[data-path]')){const t=el.dataset.type;let v;
@@ -191,9 +210,10 @@ document.addEventListener('submit',async(ev)=>{const f=ev.target;if(!f.dataset.f
    const body={target_type:t,target};if(t==='domain'){const c=f.querySelector('input[name=stop]:checked');if(!c){toast('Choose whether to keep recording this site');return}body.stop_recording=c.value==='yes'}
    if(!f.sure.checked){toast('Tick the box to confirm');return}
    if(t==='all'){const c=prompt('Type "forget everything" to delete all recorded data.');if(c!=='forget everything')return;body.confirm=c}
-   const r=await api('/api/forget','POST',body);toast('Forgotten: '+r.visits+' visits, '+r.items+' items, '+r.spans+' focus spans'+(r.excluded?". It won't be recorded from now on.":''));setTimeout(()=>location.reload(),1600)}
-  else if(f.dataset.form==='list'){const r=await api('/api/lists/import','POST',{csv:f.csv.value,source:f.source.value});toast('Imported '+r.imported+' domains')}
+   const r=await api('/api/forget','POST',body);toast('Forgotten: '+pl(r.visits,'visit','visits')+', '+pl(r.items,'item','items')+', '+pl(r.spans,'focus span','focus spans')+(r.excluded?". It won't be recorded from now on.":''));setTimeout(()=>location.reload(),1600)}
+  else if(f.dataset.form==='list'){const r=await api('/api/lists/import','POST',{csv:f.csv.value,source:f.source.value});toast('Imported '+pl(r.imported,'domain','domains'))}
  }catch(err){toast(err.message)}finally{btn&&(btn.disabled=false)}});
+{const nv=document.querySelector('nav.main'),na=nv&&nv.querySelector('[aria-current]');if(na&&nv.scrollWidth>nv.clientWidth)nv.scrollLeft=na.offsetLeft-(nv.clientWidth-na.offsetWidth)/2}
 for(const el of document.querySelectorAll('[data-tz-select]')){try{const cur=el.dataset.value;for(const z of Intl.supportedValuesOf('timeZone')){const o=document.createElement('option');o.value=o.textContent=z;if(z===cur)o.selected=true;el.append(o)}}catch{}}
 `;
 
@@ -236,15 +256,15 @@ async function weekPage(env: Env, settings: Settings, url: URL): Promise<{ title
 
   const intake = `<section class="card"><h2>Intake</h2><p class="lede">Engaged time by category${p.complete ? '' : ' so far'}.</p>
 ${hbars(p.intake.by_category.map((c) => ({ label: c.category, value: c.ms, text: min(c.ms), muted: c.category === 'unknown' })), 'Engaged time by category')}
-${dayColumns(p.intake.by_day.map((d) => ({ day: d.day, value: d.ms, text: `${Math.round(d.ms / 60000)}m` })), 'Engaged minutes per day')}
+${dayColumns(p.intake.by_day.map((d) => ({ day: d.day, value: d.ms, text: colMin(d.ms) })), 'Engaged minutes per day')}
 <div class="stats">${stat('Background audio/video', min(p.intake.media_ms), 'not counted as reading')}${p.intake.by_device.slice(0, 3).map((d) => stat(devName(d.device_id), min(d.ms))).join('')}</div>
 ${coverageNote(p.intake.coverage, 'engaged time (category)')}</section>`;
 
   const checking = `<section class="card"><h2>Checking</h2><p class="lede">A check is a feed or news visit more than ${Math.round(settings.thresholds.check_gap_ms / 60000)} minutes after the last one on that site.</p>
-<div class="stats">${stat('Checks a day', n1(p.checking.checks_per_day))}${stat('Typical first check', p.checking.first_check_median_min === null ? '–' : formatClock(p.checking.first_check_median_min))}${stat('Late-night sessions', String(p.checking.late_night_sessions), `${String(settings.thresholds.late_night_start_hour).padStart(2, '0')}:00–${String(settings.thresholds.late_night_end_hour).padStart(2, '0')}:00, ${min(p.checking.late_night_ms)}`)}${stat('Longest session', min(p.checking.longest_session_ms), `${p.checking.sessions} sessions`)}</div>
-${dayColumns(p.checking.by_day.map((d) => ({ day: d.day, value: d.checks, text: String(d.checks) })), 'Checks per day')}
-<details><summary>First check each day and most-checked sites</summary><div class="tablewrap"><table><thead><tr><th>Day</th><th class="num">Checks</th><th class="num">First check</th></tr></thead><tbody>${p.checking.by_day.map((d) => `<tr><td>${e(shortDay(d.day))}</td><td class="num">${d.checks}</td><td class="num">${d.first_check_min === null ? '–' : formatClock(d.first_check_min)}</td></tr>`).join('')}</tbody></table></div>
-${hbars(p.checking.top_sites.map((s) => ({ label: s.domain, value: s.checks, text: String(s.checks) })), 'Checks by site')}</details></section>`;
+<div class="stats">${stat('Checks a day', n1(p.checking.checks_per_day))}${stat('Typical first check', p.checking.first_check_median_min === null ? '–' : formatClock(p.checking.first_check_median_min))}${stat('Late-night sessions', int(p.checking.late_night_sessions), `${String(settings.thresholds.late_night_start_hour).padStart(2, '0')}:00–${String(settings.thresholds.late_night_end_hour).padStart(2, '0')}:00, ${min(p.checking.late_night_ms)}`)}${stat('Longest session', min(p.checking.longest_session_ms), plural(p.checking.sessions, 'session', 'sessions'))}</div>
+${dayColumns(p.checking.by_day.map((d) => ({ day: d.day, value: d.checks, text: int(d.checks) })), 'Checks per day')}
+<details><summary>First check each day and most-checked sites</summary><div class="tablewrap"><table><thead><tr><th>Day</th><th class="num">Checks</th><th class="num">First check</th></tr></thead><tbody>${p.checking.by_day.map((d) => `<tr><td>${e(shortDay(d.day))}</td><td class="num">${int(d.checks)}</td><td class="num">${d.first_check_min === null ? '–' : formatClock(d.first_check_min)}</td></tr>`).join('')}</tbody></table></div>
+${hbars(p.checking.top_sites.map((s) => ({ label: s.domain, value: s.checks, text: int(s.checks) })), 'Checks by site')}</details></section>`;
 
   const depth = `<section class="card"><h2>Depth</h2><p class="lede">How article time split between reading in full, partly, and skimming.</p>
 ${stacked([
@@ -252,23 +272,23 @@ ${stacked([
     { label: 'Partly read', value: p.depth.partial_ms, cls: 'k3', text: pct(p.depth.read_ms + p.depth.partial_ms + p.depth.skim_ms ? p.depth.partial_ms / (p.depth.read_ms + p.depth.partial_ms + p.depth.skim_ms) : null) },
     { label: 'Skimmed', value: p.depth.skim_ms, cls: 'k2', text: pct(p.depth.skim_share) },
   ], 'Article time by read state')}
-<div class="stats">${stat('Article time', min(p.depth.article_ms))}${stat('Long reads finished', String(p.depth.long_reads_finished), `${p.depth.long_reads_opened} opened (${settings.thresholds.long_read_words}+ words)`)}</div>
+<div class="stats">${stat('Article time', min(p.depth.article_ms))}${stat('Long reads finished', int(p.depth.long_reads_finished), `${int(p.depth.long_reads_opened)} opened (${settings.thresholds.long_read_words}+ words)`)}</div>
 ${coverageNote(p.depth.coverage, 'article time (long enough to rate)')}</section>`;
 
   const focus = `<section class="card"><h2>Focus</h2><p class="lede">How attention moved between pages, and time on more than one device at once.</p>
-<div class="stats">${stat('Switches per focused hour', n1(p.focus.switches_per_hour))}${stat('Typical focused stretch', p.focus.median_stretch_ms === null ? '–' : min(p.focus.median_stretch_ms))}${stat(`Stretches ≥ ${Math.round(settings.thresholds.stretch_min_ms / 60000)} min`, String(p.focus.long_stretches), `of ${p.focus.stretch_count}`)}${stat('Focused time', min(p.focus.focused_ms))}</div>
-<h3>Overlap across devices</h3><div class="stats">${stat('Time on 2+ devices', min(p.overlap.total_ms))}${stat('Most at once', String(p.overlap.peak_devices || 0), 'devices')}</div>
+<div class="stats">${stat('Switches per focused hour', n1(p.focus.switches_per_hour))}${stat('Typical focused stretch', p.focus.median_stretch_ms === null ? '–' : min(p.focus.median_stretch_ms))}${stat(`Stretches ≥ ${Math.round(settings.thresholds.stretch_min_ms / 60000)} min`, int(p.focus.long_stretches), `of ${int(p.focus.stretch_count)}`)}${stat('Focused time', min(p.focus.focused_ms))}</div>
+<h3>Overlap across devices</h3><div class="stats">${stat('Time on 2+ devices', min(p.overlap.total_ms))}${stat('Most at once', int(p.overlap.peak_devices || 0), p.overlap.peak_devices === 1 ? 'device' : 'devices')}</div>
 ${p.overlap.combos.length ? hbars(p.overlap.combos.slice(0, 5).map((c) => ({ label: c.devices.map(devName).join(' + '), value: c.ms, text: min(c.ms) })), 'Overlap by device combination') : ''}
 <p class="cov">Each device's own totals count in full; overlap is shown, never subtracted.</p></section>`;
 
   const cs = p.chosen_served;
   const chosen = `<section class="card"><h2>Chosen vs served</h2><p class="lede">Whether you went looking for it, or a feed put it in front of you.</p>
-<h3>Feed items (${cs.unique_items} unique)</h3>${stacked([
-    { label: 'Chosen', value: cs.impressions.chosen, cls: 'k1', text: String(cs.impressions.chosen) },
-    { label: 'Served', value: cs.impressions.served, cls: 'k2', text: String(cs.impressions.served) },
-    { label: 'Blocked by Quiet Feed', value: cs.impressions.blocked, cls: 'k4', text: String(cs.impressions.blocked) },
-    { label: 'Redirected', value: cs.impressions.redirect_blocked, cls: 'k3', text: String(cs.impressions.redirect_blocked) },
-    { label: 'Unknown', value: cs.impressions.unknown, cls: 'k5', text: String(cs.impressions.unknown) },
+<h3>Feed items (${int(cs.unique_items)} unique)</h3>${stacked([
+    { label: 'Chosen', value: cs.impressions.chosen, cls: 'k1', text: int(cs.impressions.chosen) },
+    { label: 'Served', value: cs.impressions.served, cls: 'k2', text: int(cs.impressions.served) },
+    { label: 'Blocked by Quiet Feed', value: cs.impressions.blocked, cls: 'k4', text: int(cs.impressions.blocked) },
+    { label: 'Redirected', value: cs.impressions.redirect_blocked, cls: 'k3', text: int(cs.impressions.redirect_blocked) },
+    { label: 'Unknown', value: cs.impressions.unknown, cls: 'k5', text: int(cs.impressions.unknown) },
   ], 'Feed items by arrival')}
 <h3>Engaged time</h3>${stacked([
     { label: 'Chosen', value: cs.engaged_ms.chosen, cls: 'k1', text: min(cs.engaged_ms.chosen) },
@@ -276,20 +296,20 @@ ${p.overlap.combos.length ? hbars(p.overlap.combos.slice(0, 5).map((c) => ({ lab
     { label: 'Redirected', value: cs.engaged_ms.redirect_blocked, cls: 'k3', text: min(cs.engaged_ms.redirect_blocked) },
     { label: 'Unknown', value: cs.engaged_ms.unknown, cls: 'k5', text: min(cs.engaged_ms.unknown) },
   ], 'Engaged time by arrival')}
-${cs.blocked_by.length ? `<h3>Hidden by Quiet Feed</h3>${hbars(cs.blocked_by.slice(0, 8).map((b) => ({ label: `${b.filter} · ${b.kind}`, value: b.items, text: String(b.items) })), 'Blocked items by filter and kind')}` : ''}
+${cs.blocked_by.length ? `<h3>Hidden by Quiet Feed</h3>${hbars(cs.blocked_by.slice(0, 8).map((b) => ({ label: `${b.kind} · ${b.filter}`, value: b.items, text: int(b.items) })), 'Blocked items by kind and filter')}` : ''}
 ${coverageNote(cs.coverage_time, 'engaged time (arrival)')}</section>`;
 
   const range = `<section class="card"><h2>Range</h2><p class="lede">How many sources, and how concentrated.</p>
-<div class="stats">${stat('Sites', String(p.range.distinct_domains))}${stat('Top 3 sites', pct(p.range.top3_domain_share), 'of engaged time')}${stat('Accounts in feeds', String(p.range.distinct_accounts))}${stat('Top 3 accounts', pct(p.range.top3_account_share), 'of feed items')}</div>
+<div class="stats">${stat('Sites', int(p.range.distinct_domains))}${stat('Top 3 sites', pct(p.range.top3_domain_share), 'of engaged time')}${stat('Accounts in feeds', int(p.range.distinct_accounts))}${stat('Top 3 accounts', pct(p.range.top3_account_share), 'of feed items')}</div>
 ${hbars(p.range.top_domains.slice(0, 6).map((d) => ({ label: d.domain, value: d.ms, text: min(d.ms) })), 'Top sites by engaged time')}
-${p.range.top_accounts.length ? `<details><summary>Top accounts in feeds</summary>${hbars(p.range.top_accounts.slice(0, 8).map((a) => ({ label: a.account, value: a.impressions, text: String(a.impressions) })), 'Top accounts by items')}</details>` : ''}</section>`;
+${p.range.top_accounts.length ? `<details><summary>Top accounts in feeds</summary>${hbars(p.range.top_accounts.slice(0, 8).map((a) => ({ label: a.account, value: a.impressions, text: int(a.impressions) })), 'Top accounts by items')}</details>` : ''}</section>`;
 
   const quality = `<section class="card"><h2>Source quality</h2><p class="lede">Average rating of news you visited (0–1, from your lists or labels).</p>
-<div class="stats">${stat('Mean rating', p.quality.mean === null ? '–' : p.quality.mean.toFixed(2))}${stat('News visits', String(p.quality.news_visits))}${stat('Rated', String(p.quality.rated))}</div>
+<div class="stats">${stat('Mean rating', p.quality.mean === null ? '–' : p.quality.mean.toFixed(2))}${stat('News visits', int(p.quality.news_visits))}${stat('Rated', int(p.quality.rated))}</div>
 ${coverageNote(p.quality.coverage, 'news visits (rated)')}</section>`;
 
   const fresh = `<section class="card"><h2>Freshness</h2><p class="lede">When the articles you read were published.</p>
-<div class="stats">${stat('Within 48 h', pct(p.freshness.within_48h_share), `${p.freshness.within_48h} articles`)}${stat('Over a year old', pct(p.freshness.older_share), `${p.freshness.older_than_year} articles`)}</div>
+<div class="stats">${stat('Within 48 h', pct(p.freshness.within_48h_share), plural(p.freshness.within_48h, 'article', 'articles'))}${stat('Over a year old', pct(p.freshness.older_share), plural(p.freshness.older_than_year, 'article', 'articles'))}</div>
 ${coverageNote(p.freshness.coverage, 'article visits (publish date)')}</section>`;
 
   const g = p.goals;
@@ -300,7 +320,7 @@ ${g.targets.length ? g.targets.map((t) => `<div class="goal"><div>${e(t.label)}$
     { label: 'Low value', value: g.low_ms, cls: 'k2', text: min(g.low_ms) },
     { label: 'Not tagged', value: Math.max(0, g.untagged_ms), cls: 'k5', text: min(Math.max(0, g.untagged_ms)) },
   ], 'Engaged time by your source tags')}
-${g.topics.length ? `<h3>Topics</h3><div class="tablewrap"><table><thead><tr><th>Topic</th><th>Intention</th><th class="num">Time</th><th class="num">Feed items</th><th class="num">Baseline</th></tr></thead><tbody>${g.topics.map((t) => `<tr><td>${e(t.topic)}${t.neglected ? ' <span class="pill alert">little this week</span>' : ''}</td><td>${t.intention === 'more' ? 'more of' : 'less of'}</td><td class="num">${min(t.ms)}</td><td class="num">${t.items}</td><td class="num">${t.baseline_ms === null ? '–' : min(t.baseline_ms)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="cov">Add “more of” and “less of” topics on the Goals page.</p>'}
+${g.topics.length ? `<h3>Topics</h3><div class="tablewrap"><table class="cards"><thead><tr><th>Topic</th><th>Intention</th><th class="num">Time</th><th class="num">Feed items</th><th class="num">Baseline</th></tr></thead><tbody>${g.topics.map((t) => `<tr><td>${e(t.topic)}${t.neglected ? ' <span class="pill alert">little this week</span>' : ''}</td><td>${t.intention === 'more' ? 'more of' : 'less of'}</td><td class="num" data-label="Time">${min(t.ms)}</td><td class="num" data-label="Feed items">${int(t.items)}</td><td class="num" data-label="Baseline">${t.baseline_ms === null ? '–' : min(t.baseline_ms)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="cov">Add “more of” and “less of” topics on the Goals page.</p>'}
 ${coverageNote(p.labels, 'pages and feed items (topic labels)')}</section>`;
 
   const narrative = stored?.narrative
@@ -351,11 +371,11 @@ async function sourcesPage(env: Env, settings: Settings, url: URL) {
   const catSelect = (domain: string, cat: string | null, origin: string | null) =>
     `<select data-action="category" data-type="domain" data-target="${e(domain)}" aria-label="Category for ${e(domain)}"><option value="">${cat && origin !== 'user' ? `(${e(cat)}, ${e(origin ?? '')})` : '—'}</option>${CATEGORIES.map((c) => `<option${origin === 'user' && cat === c ? ' selected' : ''}>${c}</option>`).join('')}</select>`;
   const body = `<h1>Sources</h1><p class="lede">The last four weeks up to ${e(rangeLabel({ days: wb.days } as WeekPanels))}. Tag what you value; set a category to override rules and AI labels.</p>
-<div class="grid"><section class="card wide"><h2>Sites</h2><div class="tablewrap"><table><thead><tr><th>Site</th><th class="num">Time</th><th>Category</th><th>Your tag</th></tr></thead><tbody>
-${domains.map((d) => `<tr><td>${e(d.domain)}</td><td class="num">${min(d.ms)}</td><td>${catSelect(d.domain, d.category, d.category_origin)}</td><td>${tagButtons('domain', d.domain, d.valued)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No visits yet.</td></tr>'}
+<div class="grid"><section class="card wide"><h2>Sites</h2><div class="tablewrap"><table class="cards"><thead><tr><th>Site</th><th class="num">Time</th><th>Category</th><th>Your tag</th></tr></thead><tbody>
+${domains.map((d) => `<tr><td class="brk">${e(d.domain)}</td><td class="num">${min(d.ms)}</td><td>${catSelect(d.domain, d.category, d.category_origin)}</td><td>${tagButtons('domain', d.domain, d.valued)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No visits yet.</td></tr>'}
 </tbody></table></div></section>
-<section class="card wide"><h2>Accounts in feeds</h2><div class="tablewrap"><table><thead><tr><th>Account</th><th class="num">Items seen</th><th class="num">Dwell</th><th>Your tag</th></tr></thead><tbody>
-${accounts.map((a) => `<tr><td>${e(a.account)}</td><td class="num">${a.items}</td><td class="num">${min(a.dwell)}</td><td>${tagButtons('account', a.account, a.valued)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No feed items yet.</td></tr>'}
+<section class="card wide"><h2>Accounts in feeds</h2><div class="tablewrap"><table class="cards"><thead><tr><th>Account</th><th class="num">Items seen</th><th class="num">Dwell</th><th>Your tag</th></tr></thead><tbody>
+${accounts.map((a) => `<tr><td class="brk">${e(a.account)}</td><td class="num" data-label="Items">${int(a.items)}</td><td class="num" data-label="Dwell">${min(a.dwell)}</td><td class="wide">${tagButtons('account', a.account, a.valued)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No feed items yet.</td></tr>'}
 </tbody></table></div></section></div>`;
   return { title: 'Sources', body };
 }
@@ -396,18 +416,18 @@ async function devicesPage(env: Env, settings: Settings, email: string) {
   const tokenName = new Map(tokens.map((t) => [t.id, t.reported_name && t.reported_name !== t.name ? `${t.name} (${t.reported_name})` : t.name]));
   const body = `<h1>Devices and access</h1><p class="lede">Devices hold send-only tokens: they can upload records and read settings, never your data. Apps that read (Claude, via MCP) sign in with OAuth.</p>
 <div class="grid">
-<section class="card"><h2>Pair a device</h2><label for="pair-name">Device name</label><input id="pair-name" type="text" placeholder="e.g. Pixel, Brave desktop" autocomplete="off">
+<section class="card"><h2>Pair a device</h2><label for="pair-name">Device name</label><input id="pair-name" type="text" maxlength="80" placeholder="e.g. Pixel, Brave desktop" autocomplete="off">
 <p><button class="primary" data-action="pair-here">Pair this browser</button> <button data-action="pair">Code for another device</button></p><div id="pair-out" hidden><p class="code" aria-live="polite"></p><p class="exp hint"></p><p class="hint how"></p></div><div id="rr-pair-offer" hidden></div></section>
-<section class="card"><h2>Send-only token for a script</h2><label for="token-name">Name</label><input id="token-name" type="text" autocomplete="off">
+<section class="card"><h2>Send-only token for a script</h2><label for="token-name">Name</label><input id="token-name" type="text" maxlength="80" autocomplete="off">
 <p><button data-action="token">Create token</button></p><div id="token-out" hidden><p class="hint">Shown once. Copy it now.</p><p><code style="word-break:break-all"></code></p></div></section>
-<section class="card wide"><h2>Devices</h2><div class="tablewrap"><table><thead><tr><th>Device</th><th>Source</th><th>Collector</th><th>Time zone</th><th>Last sync</th></tr></thead><tbody>
-${devices.map((d) => `<tr><td>${e((d.token_id && tokenName.get(d.token_id)) || d.device_id.slice(-8))}</td><td>${e(d.source ?? '–')}</td><td>${e(d.collector_version)}</td><td>${e(d.tz)}</td><td>${dateTime(d.last_seen_at, tz)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No device has synced yet.</td></tr>'}
+<section class="card wide"><h2>Devices</h2><div class="tablewrap"><table class="cards"><thead><tr><th>Device</th><th>Source</th><th>Collector</th><th>Time zone</th><th>Last sync</th></tr></thead><tbody>
+${devices.map((d) => `<tr><td class="brk">${e((d.token_id && tokenName.get(d.token_id)) || d.device_id.slice(-8))}</td><td>${e(d.source ?? '–')}</td><td class="brk" data-label="Collector">${e(d.collector_version)}</td><td class="brk">${e(d.tz)}</td><td data-label="Last sync">${dateTime(d.last_seen_at, tz)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No device has synced yet.</td></tr>'}
 </tbody></table></div></section>
-<section class="card wide"><h2>Tokens</h2><div class="tablewrap"><table><thead><tr><th>Name</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead><tbody>
-${tokens.map((t) => `<tr><td>${e(t.name)}${t.reported_name && t.reported_name !== t.name ? ` <span class="hint">(reports “${e(t.reported_name)}”)</span>` : ''}</td><td>${dateTime(t.created_at, tz)}</td><td>${dateTime(t.last_used_at, tz)}</td><td>${t.revoked_at ? `revoked ${dateTime(t.revoked_at, tz)}` : 'active'}</td><td>${t.revoked_at ? '' : `<button class="small danger" data-action="revoke-token" data-id="${e(t.id)}">Revoke</button>`}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No tokens yet.</td></tr>'}
+<section class="card wide"><h2>Tokens</h2><div class="tablewrap"><table class="cards"><thead><tr><th>Name</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead><tbody>
+${tokens.map((t) => `<tr><td class="brk">${e(t.name)}${t.reported_name && t.reported_name !== t.name ? ` <span class="hint">(reports “${e(t.reported_name)}”)</span>` : ''}</td><td data-label="Created">${dateTime(t.created_at, tz)}</td><td data-label="Last used">${dateTime(t.last_used_at, tz)}</td><td>${t.revoked_at ? `revoked ${dateTime(t.revoked_at, tz)}` : 'active'}</td><td>${t.revoked_at ? '' : `<button class="small danger" data-action="revoke-token" data-id="${e(t.id)}">Revoke</button>`}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No tokens yet.</td></tr>'}
 </tbody></table></div></section>
-<section class="card wide"><h2>Connected apps (OAuth)</h2><p class="hint">Full read access. A connection unused for 30 days lapses on its own.</p><div class="tablewrap"><table><thead><tr><th>App</th><th>Connected</th><th>Scope</th><th></th></tr></thead><tbody>
-${grants.map((g) => `<tr><td>${e(g.name)}</td><td>${dateTime(g.createdAt * 1000, tz)}</td><td>${e(g.scope.join(' '))}</td><td><button class="small danger" data-action="revoke-grant" data-id="${e(g.id)}">Disconnect</button></td></tr>`).join('') || '<tr><td colspan="4" class="empty">No apps connected. Add <code>/mcp</code> on this server as a connector in Claude.</td></tr>'}
+<section class="card wide"><h2>Connected apps (OAuth)</h2><p class="hint">Full read access. A connection unused for 30 days lapses on its own.</p><div class="tablewrap"><table class="cards"><thead><tr><th>App</th><th>Connected</th><th>Scope</th><th></th></tr></thead><tbody>
+${grants.map((g) => `<tr><td class="brk">${e(g.name)}</td><td data-label="Connected">${dateTime(g.createdAt * 1000, tz)}</td><td class="brk" data-label="Scope">${e(g.scope.join(' '))}</td><td><button class="small danger" data-action="revoke-grant" data-id="${e(g.id)}">Disconnect</button></td></tr>`).join('') || '<tr><td colspan="4" class="empty">No apps connected. Add <code>/mcp</code> on this server as a connector in Claude.</td></tr>'}
 </tbody></table></div></section></div>`;
   return { title: 'Devices', body };
 }
@@ -482,7 +502,7 @@ async function healthPage(env: Env, settings: Settings) {
       const last = days[days.length - 1];
       const rate = (d: (typeof days)[number]) => (d.engaged_feed_ms > 0 ? d.items / (d.engaged_feed_ms / 60000) : 0);
       const alert = openAlerts.some((a) => a.platform === pl);
-      return `<tr><td>${e(pl)} ${alert ? '<span class="pill alert">check adapter</span>' : '<span class="pill">ok</span>'}</td><td class="num">${last ? n1(rate(last)) : '–'}</td><td class="num">${last ? Math.round(last.engaged_feed_ms / 60000) : '–'}</td><td class="num">${last && last.visits ? pct(1 - last.unknown_surface_visits / last.visits) : '–'}</td><td>${days.map((d) => n1(rate(d))).join(' · ')}</td></tr>`;
+      return `<tr><td>${e(pl)} ${alert ? '<span class="pill alert">check adapter</span>' : '<span class="pill">ok</span>'}</td><td class="num" data-label="Items/min">${last ? n1(rate(last)) : '–'}</td><td class="num" data-label="Feed min">${last ? int(last.engaged_feed_ms / 60000) : '–'}</td><td class="num" data-label="Surface known">${last && last.visits ? pct(1 - last.unknown_surface_visits / last.visits) : '–'}</td><td class="wide" data-label="Last 14 days">${days.map((d) => n1(rate(d))).join(' · ')}</td></tr>`;
     })
     .join('');
   const labelRows = h.labels as { target_type: string; state: string; n: number }[];
@@ -493,23 +513,23 @@ async function healthPage(env: Env, settings: Settings) {
     return { t, total, done, rows };
   });
   const body = `<h1>Health</h1><p class="lede">Sync, adapters, labeling and spend.</p>
-${openAlerts.length ? `<p class="banner">${openAlerts.map((a) => `${e(a.platform)}: ${a.metric === 'items_per_feed_minute' ? 'items per feed minute' : 'share of feed visits with a known surface'} fell to ${a.value.toFixed(2)} on ${e(a.day)} (14-day median ${a.median.toFixed(2)})${a.emailed_at ? ', emailed' : ''}.`).join('<br>')} The site may have changed its layout: fix and publish its definition.</p>` : ''}
+${openAlerts.length ? `<p class="banner">${openAlerts.map((a) => `${e(a.platform)}: ${a.metric === 'items_per_feed_minute' ? 'items per feed minute' : 'share of feed visits with a known surface'} fell to ${a.value.toFixed(2)} on ${e(a.day)} (14-day median ${a.median.toFixed(2)})${a.emailed_at ? ', emailed' : ''}.`).join('<br>')}<br>${openAlerts.length === 1 ? 'The site' : 'These sites'} may have changed ${openAlerts.length === 1 ? 'its layout: fix and publish its definition' : 'their layout: fix and publish their definitions'}.</p>` : ''}
 <div class="grid">
 <section class="card"><h2>AI spend, ${e(b.month)}</h2>${stacked([
-    { label: 'Spent', value: b.spent, cls: 'k1', text: `$${b.spent.toFixed(2)}` },
-    { label: 'Running batches (estimate)', value: b.reserved, cls: 'k3', text: `$${b.reserved.toFixed(2)}` },
-    { label: 'Left', value: Math.max(0, b.cap - b.spent - b.reserved), cls: 'k5', text: `$${Math.max(0, b.cap - b.spent - b.reserved).toFixed(2)}` },
+    { label: 'Spent', value: b.spent, cls: 'k1', text: usd(b.spent) },
+    { label: 'Running batches (estimate)', value: b.reserved, cls: 'k3', text: usd(b.reserved) },
+    { label: 'Left', value: Math.max(0, b.cap - b.spent - b.reserved), cls: 'k5', text: usd(Math.max(0, b.cap - b.spent - b.reserved)) },
   ], 'AI spend against the monthly budget')}
-<p>${b.reached ? '<strong>Budget reached: labeling is paused until next month.</strong>' : `Budget $${b.cap.toFixed(2)} a month.`} ${h.ai_configured ? '' : 'AI is off or no API key is set.'}</p>
+<p>${b.reached ? '<strong>Budget reached: labeling is paused until next month.</strong>' : `Budget ${usd(b.cap)} a month.`} ${h.ai_configured ? '' : 'AI is off or no API key is set.'}</p>
 <p><button class="small" data-action="job" data-job="label-submit">Submit labels now</button> <button class="small" data-action="job" data-job="label-poll">Check batches</button></p></section>
-<section class="card"><h2>Label coverage</h2>${labelSummary.map((l) => `<h3>${l.t === 'url' ? 'Pages' : l.t === 'item' ? 'Feed items' : 'Sites'}</h3><p>${l.done} of ${l.total} labeled${l.rows.filter((r) => r.state !== 'done').map((r) => ` · ${r.n} ${e(r.state)}`).join('')}</p>`).join('')}</section>
-<section class="card wide"><h2>Adapters</h2><p class="hint">Items per feed minute, daily. An alert fires when a day falls below ${pct(1 - settings.canary.drop_frac)} of the ${settings.canary.window_days}-day median.</p><div class="tablewrap"><table><thead><tr><th>Site</th><th class="num">Items/min</th><th class="num">Feed min</th><th class="num">Surface known</th><th>Last 14 days</th></tr></thead><tbody>${canaryRows || '<tr><td colspan="5" class="empty">No data yet; the check runs daily.</td></tr>'}</tbody></table></div>
+<section class="card"><h2>Label coverage</h2>${labelSummary.map((l) => `<h3>${l.t === 'url' ? 'Pages' : l.t === 'item' ? 'Feed items' : 'Sites'}</h3><p>${int(l.done)} of ${int(l.total)} labeled${l.rows.filter((r) => r.state !== 'done').map((r) => ` · ${int(r.n)} ${e(r.state)}`).join('')}</p>`).join('')}</section>
+<section class="card wide"><h2>Adapters</h2><p class="hint">Items per feed minute, daily. An alert fires when a day falls below ${pct(1 - settings.canary.drop_frac)} of the ${settings.canary.window_days}-day median.</p><div class="tablewrap"><table class="cards"><thead><tr><th>Site</th><th class="num">Items/min</th><th class="num">Feed min</th><th class="num">Surface known</th><th>Last 14 days</th></tr></thead><tbody>${canaryRows || '<tr><td colspan="5" class="empty">No data yet; the check runs daily.</td></tr>'}</tbody></table></div>
 <p><button class="small" data-action="job" data-job="daily">Run the daily check now</button></p></section>
 <section class="card"><h2>Backups</h2><p class="lede">A full copy of the database goes to your R2 bucket every week (newest 12 kept). Restore steps are in docs/SELF-HOSTING.md.</p><p><button class="small" data-action="job" data-job="backup">Back up now</button></p></section>
-<section class="card wide"><h2>Devices</h2><div class="tablewrap"><table><thead><tr><th>Device</th><th>Collector</th><th>Last sync</th></tr></thead><tbody>${(h.devices as { device_id: string; token_name: string | null; collector_version: string; last_seen_at: number; revoked_at: number | null }[]).map((d) => `<tr><td>${e(d.token_name ?? d.device_id.slice(-8))}${d.revoked_at ? ' (revoked)' : ''}</td><td>${e(d.collector_version)}</td><td>${dateTime(d.last_seen_at, tz)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">No device has synced yet.</td></tr>'}</tbody></table></div></section>
-<section class="card"><h2>Ingest errors, 7 days</h2>${(h.ingest_errors as { reason: string; count: number; last_at: number }[]).length ? `<table><tbody>${(h.ingest_errors as { reason: string; count: number; last_at: number }[]).map((r) => `<tr><td>${e(r.reason)}</td><td class="num">${r.count}</td><td>${dateTime(r.last_at, tz)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">None.</p>'}</section>
-<section class="card"><h2>Label batches</h2>${(h.batches as { id: number; status: string; request_count: number; submitted_at: number; succeeded: number; errored: number; expired: number; refused: number; cost_usd: number; kind: string; error: string | null }[]).length ? `<div class="tablewrap"><table><thead><tr><th>Submitted</th><th>Status</th><th class="num">Requests</th><th class="num">Cost</th></tr></thead><tbody>${(h.batches as { id: number; status: string; request_count: number; submitted_at: number; succeeded: number; errored: number; expired: number; refused: number; cost_usd: number; kind: string; error: string | null }[]).map((x) => `<tr><td>${dateTime(x.submitted_at, tz)}${x.kind === 'retry' ? ' (retry)' : ''}</td><td>${e(x.status)}${x.status === 'ended' ? ` · ${x.succeeded} ok, ${x.errored} errored, ${x.expired} expired, ${x.refused} declined` : ''}${x.error ? ` · ${e(x.error)}` : ''}</td><td class="num">${x.request_count}</td><td class="num">$${x.cost_usd.toFixed(2)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">None yet.</p>'}</section>
-<section class="card wide"><h2>Scheduled jobs</h2><div class="tablewrap"><table><thead><tr><th>Job</th><th>Period</th><th>Finished</th><th>Result</th></tr></thead><tbody>${(h.jobs as { job: string; period: string; finished_at: number | null; result: string | null }[]).map((j) => `<tr><td>${e(j.job)}</td><td>${e(j.period)}</td><td>${dateTime(j.finished_at, tz)}</td><td><code style="font-size:.75rem;word-break:break-all">${e((j.result ?? '').slice(0, 160))}</code></td></tr>`).join('') || '<tr><td colspan="4" class="empty">No runs yet.</td></tr>'}</tbody></table></div></section>
+<section class="card wide"><h2>Devices</h2><div class="tablewrap"><table class="cards"><thead><tr><th>Device</th><th>Collector</th><th>Last sync</th></tr></thead><tbody>${(h.devices as { device_id: string; token_name: string | null; collector_version: string; last_seen_at: number; revoked_at: number | null }[]).map((d) => `<tr><td class="brk">${e(d.token_name ?? d.device_id.slice(-8))}${d.revoked_at ? ' (revoked)' : ''}</td><td class="brk" data-label="Collector">${e(d.collector_version)}</td><td data-label="Last sync">${dateTime(d.last_seen_at, tz)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">No device has synced yet.</td></tr>'}</tbody></table></div></section>
+<section class="card"><h2>Ingest errors, 7 days</h2>${(h.ingest_errors as { reason: string; count: number; last_at: number }[]).length ? `<div class="tablewrap"><table><tbody>${(h.ingest_errors as { reason: string; count: number; last_at: number }[]).map((r) => `<tr><td class="brk">${e(r.reason)}</td><td class="num">${int(r.count)}</td><td class="num">${dateTime(r.last_at, tz)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">None.</p>'}</section>
+<section class="card wide"><h2>Label batches</h2>${(h.batches as { id: number; status: string; request_count: number; submitted_at: number; succeeded: number; errored: number; expired: number; refused: number; cost_usd: number; kind: string; error: string | null }[]).length ? `<div class="tablewrap"><table class="cards"><thead><tr><th>Submitted</th><th>Status</th><th class="num">Requests</th><th class="num">Cost</th></tr></thead><tbody>${(h.batches as { id: number; status: string; request_count: number; submitted_at: number; succeeded: number; errored: number; expired: number; refused: number; cost_usd: number; kind: string; error: string | null }[]).map((x) => `<tr><td>${dateTime(x.submitted_at, tz)}${x.kind === 'retry' ? ' (retry)' : ''}</td><td class="brk wide">${e(x.status)}${x.status === 'ended' ? ` · ${int(x.succeeded)} ok, ${int(x.errored)} errored, ${int(x.expired)} expired, ${int(x.refused)} declined` : ''}${x.error ? ` · ${e(x.error)}` : ''}</td><td class="num" data-label="Requests">${int(x.request_count)}</td><td class="num" data-label="Cost">${usd(x.cost_usd)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">None yet.</p>'}</section>
+<section class="card wide"><h2>Scheduled jobs</h2><div class="tablewrap"><table class="cards"><thead><tr><th>Job</th><th>Period</th><th>Finished</th><th>Result</th></tr></thead><tbody>${(h.jobs as { job: string; period: string; finished_at: number | null; result: string | null }[]).map((j) => `<tr><td>${e(j.job)}</td><td data-label="Period">${e(j.period)}</td><td data-label="Finished">${dateTime(j.finished_at, tz)}</td><td class="wide"><code style="font-size:.75rem;word-break:break-all">${e((j.result ?? '').slice(0, 160))}</code></td></tr>`).join('') || '<tr><td colspan="4" class="empty">No runs yet.</td></tr>'}</tbody></table></div></section>
 </div>`;
   return { title: 'Health', body };
 }
@@ -531,9 +551,9 @@ async function dataPage(env: Env, settings: Settings) {
 <label class="check"><input type="checkbox" name="sure"> I understand this deletes the records, their labels, aggregates and search index, tells my devices to drop anything still buffered, and replaces every backup with a fresh one without it.</label>
 <p class="hint">Text already sent to the Claude API for labeling can't be recalled by deleting it here (Anthropic's data retention applies).</p>
 <p><button type="submit" class="danger">Forget</button></p></form>
-${deletions.length ? `<details><summary>Recent deletions</summary><table><tbody>${deletions.map((d) => `<tr><td>${e(d.target_type)}</td><td>${e(d.target)}</td><td>${dateTime(d.at, settings.home_tz)}</td></tr>`).join('')}</tbody></table></details>` : ''}</section>
+${deletions.length ? `<details><summary>Recent deletions</summary><div class="tablewrap"><table><tbody>${deletions.map((d) => `<tr><td>${e(d.target_type)}</td><td class="brk">${e(d.target)}</td><td class="num">${dateTime(d.at, settings.home_tz)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}</section>
 <section class="card"><h2>Quality lists</h2><p class="hint">Import domain ratings (for example Lin et al.'s news-domain quality scores) as CSV: <code>domain,quality[,lean]</code>, quality 0–1 or 0–100. Lists rank below your rules and tags, above AI labels.</p>
-<p>${lists.results.map((l) => `${e(l.source)}: ${l.n} domains`).join('<br>') || 'No list imported.'}</p>
+<p class="brk">${lists.results.map((l) => `${e(l.source)}: ${plural(l.n, 'domain', 'domains')}`).join('<br>') || 'No list imported.'}</p>
 <form data-form="list"><label for="ls">Source name</label><input id="ls" name="source" type="text" value="lin-2023"><label for="lc">CSV</label><textarea id="lc" name="csv" placeholder="nytimes.com,0.85"></textarea><p><button type="submit">Import</button></p></form></section>
 <section class="card"><h2>Weekly email</h2><p><a class="btn" href="/app/email">Preview last week's email</a></p><p><button class="small" data-action="job" data-job="weekly">Send last week's summary now</button></p></section>
 </div>`;
@@ -544,8 +564,8 @@ async function searchPage(env: Env, url: URL) {
   const q = (url.searchParams.get('q') ?? '').slice(0, 200);
   const r = q ? await search(env.DB, q, null, 50) : null;
   const body = `<h1>Search</h1><form method="get" action="/app/search" role="search"><label for="q">Titles, excerpts and feed item text</label><input id="q" type="search" name="q" value="${e(q)}" autofocus></form>
-${r ? `<div class="grid" style="margin-top:1rem"><section class="card"><h2>Pages (${r.visits.length})</h2>${(r.visits as { url: string; title: string; domain: string; snippet: string; started_at: string }[]).map((v) => `<p><a href="${e(v.url)}" rel="noreferrer noopener" target="_blank">${e(v.title || v.url)}</a><br><span class="hint">${e(v.domain)} · ${e(v.started_at.slice(0, 10))}</span><br>${e(v.snippet)}</p>`).join('') || '<p class="empty">No pages.</p>'}</section>
-<section class="card"><h2>Feed items (${r.items.length})</h2>${(r.items as { platform: string; author: string | null; snippet: string; first_seen_at: string; kind: string }[]).map((i) => `<p><strong>${e(i.platform)}:${e(i.author ?? '?')}</strong> <span class="hint">${e(i.kind)} · ${e(i.first_seen_at.slice(0, 10))}</span><br>${e(i.snippet)}</p>`).join('') || '<p class="empty">No feed items.</p>'}</section></div>` : ''}`;
+${r ? `<div class="grid" style="margin-top:1rem"><section class="card brk"><h2>Pages (${r.visits.length >= 50 ? 'first 50' : r.visits.length})</h2>${(r.visits as { url: string; title: string; domain: string; snippet: string; started_at: string }[]).map((v) => `<p><a href="${e(v.url)}" rel="noreferrer noopener" target="_blank">${e(v.title || v.url)}</a><br><span class="hint">${e(v.domain)} · ${e(v.started_at.slice(0, 10))}</span><br>${e(v.snippet)}</p>`).join('') || '<p class="empty">No pages.</p>'}</section>
+<section class="card brk"><h2>Feed items (${r.items.length >= 50 ? 'first 50' : r.items.length})</h2>${(r.items as { platform: string; author: string | null; snippet: string; first_seen_at: string; kind: string }[]).map((i) => `<p><strong>${e(i.platform)}:${e(i.author ?? '?')}</strong> <span class="hint">${e(i.kind)} · ${e(i.first_seen_at.slice(0, 10))}</span><br>${e(i.snippet)}</p>`).join('') || '<p class="empty">No feed items.</p>'}</section></div>` : ''}`;
   return { title: 'Search', body };
 }
 

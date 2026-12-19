@@ -32,7 +32,8 @@
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
-  margin: 0;
+  /* Each page sets its own max-width inline; centre it on wide windows (this sheet loads after the inline style). */
+  margin: 0 auto;
   padding: 12px;
   font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
   background: var(--bg);
@@ -45,7 +46,8 @@ a { color: var(--accent); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 10px 0; }
 .muted { color: var(--muted); font-size: 12px; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.spread { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.spread { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; }
+.spread > * { min-width: 0; }
 .num { font-variant-numeric: tabular-nums; }
 .big { font-size: 22px; font-weight: 650; }
 button {
@@ -76,7 +78,9 @@ input[type='text'], input[type='url'] {
 }
 label { display: block; margin: 8px 0; font-size: 13px; }
 label > span { display: block; margin-bottom: 4px; color: var(--muted); }
-code, .mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; }
+/* Break long hosts and ids only where they must, preferring hyphens and dots, never mid-word when they fit. */
+code, .mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+td.mono { white-space: nowrap; }
 .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
 .pill.ok { color: var(--ok); border-color: var(--ok); }
 .pill.bad { color: var(--bad); border-color: var(--bad); }
@@ -88,7 +92,8 @@ code, .mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 .list li:last-child { border-bottom: 0; }
-.list li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.list li span:last-child { flex-shrink: 0; white-space: nowrap; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; min-height: 30px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -99,7 +104,13 @@ td, th { text-align: left; padding: 4px 4px; border-bottom: 1px solid var(--line
 th { color: var(--muted); font-weight: 600; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
 dt { color: var(--muted); }
-dd { margin: 0; word-break: break-word; }
+dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* Narrow screens: label above value, so long values get the full width. */
+@media (max-width: 480px) {
+  dl { grid-template-columns: 1fr; gap: 0; }
+  dt { margin-top: 6px; }
+  dt:empty { display: none; }
+}
 .hidden { display: none !important; }
 .banner { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--bad); color: var(--bad); margin: 10px 0; }
 .banner.info { border-color: var(--line); color: var(--fg); background: var(--card); }

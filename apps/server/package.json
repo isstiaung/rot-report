@@ -12,6 +12,7 @@
     "e2e": "node scripts/run-e2e.mjs",
     "e2e:only": "node scripts/e2e.mjs",
     "sdk-check": "node scripts/client-sdk.mjs",
+    "break-ui": "node scripts/break-ui.mjs",
     "deploy": "wrangler deploy"
   },
   "dependencies": {

@@ -21,7 +21,12 @@ export function fmtDuration(ms: number): string {
   const m = Math.round(ms / 60_000);
   if (m < 1) return ms > 0 ? '<1m' : '0m';
   const h = Math.floor(m / 60);
-  return h ? `${h}h ${m % 60}m` : `${m}m`;
+  return h ? (m % 60 ? `${h}h ${m % 60}m` : `${h}h`) : `${m}m`;
+}
+
+/** Counts grouped the way the browser locale does it: 12,843 in en-US, 1,28,431 in en-IN. */
+export function fmtCount(n: number): string {
+  return Number.isFinite(n) ? n.toLocaleString() : '—';
 }
 
 export function fmtAgo(ms?: number, now = Date.now()): string {
@@ -31,11 +36,13 @@ export function fmtAgo(ms?: number, now = Date.now()): string {
   if (s < 60) return `${s}s ago`;
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return new Date(ms).toLocaleString();
+  const d = Math.round(s / 86400);
+  if (d < 7) return d === 1 ? '1 day ago' : `${d} days ago`;
+  return fmtWhen(ms);
 }
 
 export function fmtWhen(ms?: number): string {
-  return ms ? new Date(ms).toLocaleString() : '—';
+  return ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 }
 
 /** Message the service worker. */

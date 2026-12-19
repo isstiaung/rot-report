@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { domainOf, semverLte } from '@info-diet/core';
 import { Db } from '../../lib/idb';
-import { $, ask, bufferedCount, esc, fmtAgo, fmtDuration, openOptions, openUrl, syncNow } from '../../lib/page';
+import { $, ask, bufferedCount, esc, fmtAgo, fmtCount, fmtDuration, openOptions, openUrl, syncNow } from '../../lib/page';
 import { localSummaries, type Summary } from '../../lib/rollup';
 import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus, getTags } from '../../lib/store';
@@ -26,7 +26,7 @@ function bar(el: HTMLElement, legend: HTMLElement, parts: [keyof typeof COLORS, 
   el.innerHTML = total
     ? parts
         .filter(([, n]) => n > 0)
-        .map(([k, n]) => `<span title="${LABELS[k]} ${fmt(n)}" style="width:${(100 * n) / total}%;background:${COLORS[k]}"></span>`)
+        .map(([k, n]) => `<span title="${LABELS[k]} ${esc(fmt(n))}" style="width:${(100 * n) / total}%;background:${COLORS[k]}"></span>`)
         .join('')
     : '';
   legend.innerHTML = parts
@@ -41,17 +41,17 @@ function render() {
   $('#tabToday').setAttribute('aria-pressed', String(view === 'today'));
   $('#tabWeek').setAttribute('aria-pressed', String(view === 'week'));
   $('#engaged').textContent = fmtDuration(s.engagedMs);
-  $('#visits').textContent = String(s.visits);
-  $('#checks').textContent = String(s.checks);
+  $('#visits').textContent = fmtCount(s.visits);
+  $('#checks').textContent = fmtCount(s.checks);
   const seen = s.items.total - s.items.blocked;
-  $('#itemsLine').textContent = `Feed items: ${seen} seen${s.items.blocked ? `, ${s.items.blocked} blocked by Quiet Feed` : ''}`;
+  $('#itemsLine').textContent = `Feed items: ${fmtCount(seen)} seen${s.items.blocked ? `, ${fmtCount(s.items.blocked)} blocked by Quiet Feed` : ''}`;
   bar($('#itemsBar'), $('#itemsLegend'), [
     ['chosen', s.items.chosen],
     ['served', s.items.served],
     ['redirect_blocked', s.items.redirect_blocked],
     ['blocked', s.items.blocked],
     ['unknown', s.items.unknown],
-  ], String);
+  ], fmtCount);
   bar($('#timeBar'), $('#timeLegend'), [
     ['chosen', s.engagedByArrival.chosen],
     ['served', s.engagedByArrival.served],
@@ -59,12 +59,12 @@ function render() {
     ['unknown', s.engagedByArrival.unknown],
   ], fmtDuration);
   const articles = s.reads.read + s.reads.partial + s.reads.skim;
-  $('#reads').textContent = articles ? `${s.reads.read} read · ${s.reads.partial} partly read · ${s.reads.skim} skimmed` : 'No articles yet';
+  $('#reads').textContent = articles ? `${fmtCount(s.reads.read)} read · ${fmtCount(s.reads.partial)} partly read · ${fmtCount(s.reads.skim)} skimmed` : 'No articles yet';
   $('#media').textContent = s.mediaMs ? `Background audio: ${fmtDuration(s.mediaMs)} (not counted as engaged)` : '';
   $('#topDomains').innerHTML =
-    s.topDomains.map((d) => `<li><span>${esc(d.domain)}</span><span class="num">${fmtDuration(d.engagedMs)}</span></li>`).join('') ||
+    s.topDomains.map((d) => `<li><span title="${esc(d.domain)}">${esc(d.domain)}</span><span class="num">${fmtDuration(d.engagedMs)}</span></li>`).join('') ||
     '<li><span class="muted">No sites yet</span></li>';
-  $('#topAccounts').innerHTML = s.topAccounts.map((a) => `<li><span>${esc(a.account)}</span><span class="num">${a.items} ${a.items === 1 ? 'item' : 'items'}</span></li>`).join('');
+  $('#topAccounts').innerHTML = s.topAccounts.map((a) => `<li><span title="${esc(a.account)}">${esc(a.account)}</span><span class="num">${fmtCount(a.items)} ${a.items === 1 ? 'item' : 'items'}</span></li>`).join('');
 }
 
 async function renderStatus() {
@@ -84,7 +84,7 @@ async function renderStatus() {
     h.className = 'pill ok';
   }
   $('#repair').classList.toggle('hidden', !(config && st.needsRepair));
-  const bits = [`Last sync ${fmtAgo(st.lastSyncAt)}`, `${n} waiting`];
+  const bits = [`Last sync ${fmtAgo(st.lastSyncAt)}`, `${fmtCount(n)} waiting`];
   if (caps?.mode === 'content-only') bits.push('content-script-only mode');
   if (st.lastError && st.failures > 0) bits.push(`error: ${st.lastError}`);
   $('#syncLine').textContent = bits.join(' · ');
@@ -114,6 +114,7 @@ async function renderTag() {
   const domain = cur ? domainOf(cur.url) : '';
   tagTarget = domain || null;
   $('#tagTarget').textContent = domain || 'No web page open';
+  $('#tagTarget').title = domain;
   const tags = await getTags();
   const t = domain ? tags[`domain:${domain}`] : undefined;
   $('#tagValued').setAttribute('aria-pressed', String(t?.valued === true));

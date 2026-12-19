@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser';
 import { CORE_VERSION } from '../../lib/bundled';
 import { loadDefsState } from '../../lib/definitions';
 import { Db } from '../../lib/idb';
-import { $, ask, bufferedCount, esc, fmtAgo, fmtWhen, openUrl, syncNow } from '../../lib/page';
+import { $, ask, bufferedCount, esc, fmtAgo, fmtCount, fmtWhen, openUrl, syncNow } from '../../lib/page';
 import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus } from '../../lib/store';
 import { K, type ActionResult, type ActiveDefinition, type PairOffer } from '../../lib/types';
@@ -25,6 +25,16 @@ async function takeOffer(): Promise<void> {
   $('#offerReplace').textContent = current && current.serverUrl !== got.serverUrl ? ` This replaces the connection to ${current.serverUrl}.` : '';
   $('#offer').classList.remove('hidden');
   ($('#pair') as HTMLButtonElement).focus();
+}
+
+/** Ends a message with a full stop unless it has its own, so the next sentence doesn't run into it. */
+const sentence = (s: string) => (/[.!?)]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+
+/** Settings allow up to 2,000 hosts: show the first ones and say how many more (the full list is on the dashboard). */
+function listOf(items: readonly string[], max = 25): string {
+  if (!items.length) return 'none';
+  const shown = items.slice(0, max).join(', ');
+  return items.length > max ? `${shown} and ${fmtCount(items.length - max)} more` : shown;
 }
 
 async function render() {
@@ -62,15 +72,15 @@ async function render() {
       ? 'Full (tabs, windows, navigation and alarms available)'
       : `<b>Content-script only</b> (${why}). Engaged time and feed items still work; arrival is mostly “unknown”, focus comes from page visibility, and uploads run after page activity or “Sync now”.`;
   ($('#forceContentOnly') as HTMLInputElement).checked = !!local[K.forceContentOnly];
-  $('#sLastSync').textContent = `${fmtAgo(st.lastSyncAt)}${st.lastAccepted ? ` (${st.lastAccepted} records accepted)` : ''}`;
+  $('#sLastSync').textContent = `${fmtAgo(st.lastSyncAt)}${st.lastAccepted ? ` (${fmtCount(st.lastAccepted)} ${st.lastAccepted === 1 ? 'record' : 'records'} accepted)` : ''}`;
   $('#sLastAttempt').textContent = fmtAgo(st.lastAttemptAt);
   $('#sNext').textContent = st.nextAttemptAt && st.nextAttemptAt > Date.now() ? `${fmtWhen(st.nextAttemptAt)} (failure ${st.failures})` : '—';
   $('#sBuffered').textContent = st.bufferEvicted
-    ? `${n} (${st.bufferEvicted} older records were dropped: this browser keeps at most 50,000 waiting records, for up to 30 days)`
-    : String(n);
+    ? `${fmtCount(n)} (${fmtCount(st.bufferEvicted)} older ${st.bufferEvicted === 1 ? 'record was' : 'records were'} dropped: this browser keeps at most 50,000 waiting records, for up to 30 days)`
+    : fmtCount(n);
   $('#sError').textContent = st.lastError ? `${st.lastError} (${fmtAgo(st.lastErrorAt)})` : '—';
   $('#sRejected').textContent = st.rejectedTotal
-    ? `${st.rejectedTotal} total; last: ${(st.lastRejected ?? []).slice(0, 3).map((r) => r.reason).join(', ')}`
+    ? `${fmtCount(st.rejectedTotal)} total; last: ${(st.lastRejected ?? []).slice(0, 3).map((r) => r.reason).join(', ')}`
     : '0';
   $('#sSettings').textContent = settings ? `${fmtAgo(settings.fetchedAt)} (version ${settings.settings.version ?? '?'})` : 'not yet';
   $('#sDevice').textContent = (local[K.deviceId] as string) ?? '—';
@@ -84,17 +94,17 @@ async function render() {
   const rejected = Object.entries(defsState?.rejected ?? {});
   $('#defsMeta').textContent = [
     `Checked ${fmtAgo(defsState?.checkedAt)}.`,
-    defsState?.error ? `Last check: ${defsState.error}` : '',
-    rejected.length ? `Rejected: ${rejected.map(([id, why]) => `${id} (${why})`).join('; ')}` : '',
+    defsState?.error ? `Last check: ${sentence(defsState.error)}` : '',
+    rejected.length ? `Rejected: ${sentence(rejected.map(([id, why]) => `${id} (${why})`).join('; '))}` : '',
   ]
     .filter(Boolean)
     .join(' ');
 
   const s = settings?.settings;
-  $('#exExtra').textContent = s?.exclusions?.extra_hosts?.join(', ') || 'none';
-  $('#exAllowed').textContent = s?.exclusions?.allowed_hosts?.join(', ') || 'none';
+  $('#exExtra').textContent = listOf(s?.exclusions?.extra_hosts ?? []);
+  $('#exAllowed').textContent = listOf(s?.exclusions?.allowed_hosts ?? []);
   const domains = Object.entries(s?.text_policy?.domains ?? {});
-  $('#exPolicy').textContent = `default ${s?.text_policy?.default ?? 'title_only'} (full on supported sites and articles)${domains.length ? `; ${domains.map(([d, p]) => `${d}: ${p}`).join(', ')}` : ''}`;
+  $('#exPolicy').textContent = `default ${s?.text_policy?.default ?? 'title_only'} (full on supported sites and articles)${domains.length ? `; ${listOf(domains.map(([d, p]) => `${d}: ${p}`))}` : ''}`;
   document.body.dataset.ready = '1';
 }
 

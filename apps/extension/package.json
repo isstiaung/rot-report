@@ -11,6 +11,7 @@
     "compile": "tsc --noEmit",
     "test": "vitest run",
     "verify": "npm run build && node verify/verify.mjs",
+    "break-ui": "npm run build && node verify/break-ui.mjs",
     "postinstall": "wxt prepare"
   },
   "devDependencies": {

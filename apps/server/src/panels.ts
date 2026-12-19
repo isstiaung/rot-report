@@ -309,7 +309,7 @@ function targetLabel(t: Target): string {
     case 'domain_minutes_per_day':
       return `${t.domain} ${t.op === '<=' ? '≤' : '≥'} ${t.value} min a day`;
     case 'long_reads_per_week':
-      return `${t.op === '<=' ? 'At most' : 'Finish'} ${t.value} long reads a week`;
+      return `${t.op === '<=' ? 'At most' : 'Finish'} ${t.value} long read${t.value === 1 ? '' : 's'} a week`;
     case 'chosen_share':
       return `${t.op === '<=' ? '≤' : '≥'} ${Math.round(t.value * 100)}% of reading chosen`;
     case 'checks_per_day':
