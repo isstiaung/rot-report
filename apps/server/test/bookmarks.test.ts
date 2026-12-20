@@ -158,18 +158,26 @@ describe('undo a save', () => {
     expect(await full('9004')).toEqual({ action: 'none', saved_at: null, unsaved_at: t1 + 3000, url: null });
   });
 
-  it('an undo on one visit leaves the same post saved on another visit', async () => {
+  it('an undo takes the post back on every visit; a save after the undo counts again', async () => {
     await resetSettings();
     const v1 = xVisit();
     const v2 = xVisit({ started_at: now - 100_000 });
+    const v3 = xVisit({ started_at: now - 50_000 });
     await ingestRecords(t.env, [
-      v1, v2,
+      v1, v2, v3,
       item({ visit_id: v1.id, platform: 'x', platform_item_id: '9005', action: 'save', saved_at: now - 90_000, url: 'https://x.com/a/status/9005' }),
       item({ visit_id: v2.id, platform: 'x', platform_item_id: '9005', action: 'save', saved_at: now - 5000, url: 'https://x.com/a/status/9005' }),
     ], { tokenId: null, now });
     await ingestRecords(t.env, [item({ visit_id: v2.id, platform: 'x', platform_item_id: '9005', action: 'none', unsaved_at: now - 4000 })], { tokenId: null, now });
-    const b = (await mcpTools(t.env).bookmarks({ platform: 'x', limit: 200 })).bookmarks.filter((x) => x.platform_item_id === '9005');
+    const listed = async () => (await mcpTools(t.env).bookmarks({ platform: 'x', limit: 200 })).bookmarks.filter((x) => x.platform_item_id === '9005');
+    expect(await listed()).toHaveLength(0);
+    // An old save from another visit arriving late (a retried batch) doesn't bring it back either.
+    await ingestRecords(t.env, [item({ visit_id: v3.id, platform: 'x', platform_item_id: '9005', action: 'save', saved_at: now - 60_000, url: 'https://x.com/a/status/9005' })], { tokenId: null, now });
+    expect(await listed()).toHaveLength(0);
+    // Saved again after the undo, on any visit: listed, at the new save.
+    await ingestRecords(t.env, [item({ visit_id: v1.id, platform: 'x', platform_item_id: '9005', action: 'save', saved_at: now - 1000, url: 'https://x.com/a/status/9005' })], { tokenId: null, now });
+    const b = await listed();
     expect(b).toHaveLength(1);
-    expect(b[0]!.saved_at).toBe(new Date(now - 90_000).toISOString());
+    expect(b[0]!.saved_at).toBe(new Date(now - 1000).toISOString());
   });
 });

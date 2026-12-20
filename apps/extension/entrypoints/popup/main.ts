@@ -5,7 +5,7 @@ import { $, applyTheme, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCo
 import { localSummaries, type Summary } from '../../lib/rollup';
 import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus, getTags } from '../../lib/store';
-import type { ActionResult, Config } from '../../lib/types';
+import { K, type ActionResult, type Config } from '../../lib/types';
 
 
 let view: 'today' | 'week' = 'today';
@@ -81,11 +81,16 @@ async function loadUpdate(db: Db) {
   return (await loadSettings(db).catch(() => undefined))?.settings.client_updates?.extension;
 }
 
-function showUpdate(latest: Awaited<ReturnType<typeof loadUpdate>>) {
+async function showUpdate(latest: Awaited<ReturnType<typeof loadUpdate>>) {
   const current = browser.runtime.getManifest().version;
   const behind = !!latest?.latest && /^\d+\.\d+\.\d+$/.test(latest.latest) && !semverLte(latest.latest, current);
-  $('#update').classList.toggle('hidden', !behind);
-  if (!behind || !latest) return;
+  const hidden = behind && latest ? (await browser.storage.local.get(K.updateHidden))[K.updateHidden] === latest.latest : false;
+  $('#update').classList.toggle('hidden', !behind || hidden);
+  if (!behind || !latest || hidden) return;
+  $('#updateHide').onclick = () => {
+    $('#update').classList.add('hidden');
+    void browser.storage.local.set({ [K.updateHidden]: latest.latest });
+  };
   $('#updateVersion').textContent = latest.latest;
   $('#updateCurrent').textContent = current;
   const url = latest.url && /^https:\/\//.test(latest.url) ? latest.url : null;
@@ -183,7 +188,7 @@ async function main() {
   showPaired(!!config);
   showStatus(status);
   if (config) {
-    showUpdate(update ?? undefined);
+    void showUpdate(update ?? undefined);
     summaries = sums;
     render();
     if (tag) showTag(tag);

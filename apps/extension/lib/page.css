@@ -291,6 +291,12 @@ html[data-conn='false'] #connCard { display: none !important; }
 /* Notices that can appear after the page is drawn sit at the end of the page and stick to the bottom of the window. */
 .dock { position: sticky; bottom: env(safe-area-inset-bottom, 0px); }
 .dock .banner { margin: var(--space-3) 0 0; background: var(--panel); box-shadow: 0 -6px 0 var(--packet); border-width: 1.5px; }
+/* The update notice: two short lines, with its own Get it and a dismiss that lasts until the next version. */
+.notice { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--space-2); margin: var(--space-3) 0 0; padding: var(--space-1) 0 var(--space-1) var(--space-3); background: var(--panel); border: 1.5px solid var(--ink); box-shadow: 0 -6px 0 var(--packet); font-size: var(--text-small); }
+.notice .nl { margin: 0; min-width: 0; }
+.notice .nh { grid-column: 1 / -1; margin: 0 0 var(--space-1); font-size: var(--text-caption); line-height: 16px; }
+.notice button.text { min-height: 32px; border: 0; padding: 0 var(--space-2); text-decoration: underline; text-underline-offset: 3px; font-weight: 700; background: none; }
+.notice button.x { min-height: 32px; min-width: 32px; padding: 0; border: 0; background: none; font-size: 18px; line-height: 1; }
 /* The nutrition label: one panel per serving (today or this week), rules of 10, 5 and 1 px like the food label. Black on
    white paper in both themes: a printed label on the packet. */
 .facts { container-type: inline-size; color-scheme: light; background: var(--label-paper); color: var(--label-ink); border: 1.5px solid var(--label-ink); padding: 2px var(--space-2) var(--space-2); margin: var(--space-3) 0; font-variant-numeric: tabular-nums; line-height: 1.3; }

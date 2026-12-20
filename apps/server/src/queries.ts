@@ -78,9 +78,14 @@ export interface BookmarksArgs {
   cursor?: string;
 }
 
+/** A save on row i still stands: it is later than every Undo of the same post, on any visit. */
+export const SAVE_STANDS = 'i.saved_at > coalesce((SELECT max(u.unsaved_at) FROM item u WHERE u.platform = i.platform AND u.platform_item_id = i.platform_item_id), -1)';
+
 /** Saved posts (Quiet Feed's Save), newest save first; one row per post even if it was saved on several visits. */
 export async function bookmarks(db: D1Database, a: BookmarksArgs) {
-  const where = ['i.saved_at IS NOT NULL', 'i.rid = (SELECT j.rid FROM item j WHERE j.platform = i.platform AND j.platform_item_id = i.platform_item_id AND j.saved_at IS NOT NULL ORDER BY j.saved_at DESC, j.rid DESC LIMIT 1)'];
+  // One row per post (its latest save), and only if that save is later than the latest Undo of the post on any visit:
+  // an Undo takes the post back, not just the visit it was pressed on.
+  const where = ['i.saved_at IS NOT NULL', 'i.rid = (SELECT j.rid FROM item j WHERE j.platform = i.platform AND j.platform_item_id = i.platform_item_id AND j.saved_at IS NOT NULL ORDER BY j.saved_at DESC, j.rid DESC LIMIT 1)', SAVE_STANDS];
   const binds: unknown[] = [];
   if (a.platform) where.push('i.platform = ?'), binds.push(a.platform);
   const cur = decodeCursor(a.cursor);

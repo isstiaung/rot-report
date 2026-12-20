@@ -8,7 +8,7 @@ import { getIdentity } from './identity';
 import { ruleFor } from './labels';
 import { resolveWeek } from './mcp-tools';
 import { type Coverage, type TargetProgress, type WeekPanels, computeWeek, shownTargets } from './panels';
-import { bookmarks, search } from './queries';
+import { SAVE_STANDS, bookmarks, search } from './queries';
 import { CATEGORIES, DEFAULT_SETTINGS, NON_SOURCE_PLATFORMS, type Settings, type Target, loadSettings } from './settings';
 import { addDays, formatClock, formatMinutes, weekBounds, weekStartOf } from './time';
 import { listMachineTokens } from './tokens';
@@ -1448,7 +1448,7 @@ ${r ? `<div class="results"><section><h2>Pages <span class="hint">${count(r.visi
 }
 
 async function bookmarksPage(env: Env, settings: Settings, url: URL) {
-  const { results: present } = await env.DB.prepare('SELECT DISTINCT platform FROM item WHERE saved_at IS NOT NULL ORDER BY platform').all<{ platform: string }>();
+  const { results: present } = await env.DB.prepare(`SELECT DISTINCT i.platform FROM item i WHERE i.saved_at IS NOT NULL AND ${SAVE_STANDS} ORDER BY i.platform`).all<{ platform: string }>();
   const platforms = present.map((x) => x.platform);
   const platform = url.searchParams.get('platform') ?? '';
   const pf = platforms.includes(platform) ? platform : '';

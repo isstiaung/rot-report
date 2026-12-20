@@ -119,6 +119,8 @@ export const K = {
   activeDefinitions: 'activeDefinitions',
   forceContentOnly: 'forceContentOnly',
   pairOffer: 'pairOffer',
+  /** The extension version whose update notice was hidden in the popup; a newer version shows it again. */
+  updateHidden: 'updateHidden',
 } as const;
 
 /** "Pair this browser" on a dashboard: the server is the page's own origin, as the browser reported it. */

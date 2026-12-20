@@ -85,11 +85,12 @@
         <button id="repairBtn">Pair again</button>
       </div>
 
-      <div id="update" class="banner info hidden">
-        <strong>Version <span id="updateVersion"></span> is available</strong> (you have <span id="updateCurrent"></span>).
-        Unzip it over the same folder, then press Reload in the browser's extensions page. Don't remove the extension:
-        that deletes anything not yet uploaded and the pairing.
-        <button id="updateBtn">Get it</button>
+      <!-- One compact notice, hidden until the next version once dismissed: it used to cover ~130 px of the popup. -->
+      <div id="update" class="notice hidden" role="status">
+        <p class="nl"><b>Version <span id="updateVersion"></span> is out</b> <span class="muted">(you have <span id="updateCurrent"></span>)</span></p>
+        <button id="updateBtn" class="text">Get it</button>
+        <button id="updateHide" class="x" aria-label="Hide until the next version">×</button>
+        <p class="muted nh">Unzip it over the same folder, then press Reload on the extensions page. Removing it loses the pairing.</p>
       </div>
     </div>
     <script type="module" src="./main.ts"></script>

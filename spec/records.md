@@ -30,7 +30,7 @@ Let *U* be the latest `unsaved_at` known for the item (stored or incoming). A `s
 - an undo later than the stored save clears `saved_at` and `url` (the item `url` only ever comes with a save), and a stored `save` action takes the undo record's action (even `none`);
 - a stale save sent again (an old batch retried, or arriving after its undo) doesn't bring the save, its link or its `save` action back;
 - a save after the undo counts again; the same undo sent again changes nothing.
-`unsaved_at` itself is kept at its max. Readers of saves (Bookmarks, MCP `bookmarks`, exports) only see `saved_at`, so a withdrawn save disappears from all of them. The extension's buffer applies the same rule before upload.
+`unsaved_at` itself is kept at its max. Readers of saves (Bookmarks, MCP `bookmarks`, exports) only see `saved_at`, so a withdrawn save disappears from all of them. An undo takes back the **post**, not just the visit it was pressed on: Bookmarks and MCP `bookmarks` list a post only if its latest `saved_at` is later than the latest `unsaved_at` of that post on any visit (decided 12-20). Exports stay row by row. The extension's buffer applies the same rule before upload.
 
 ## Server merge rules (upsert)
 Records can arrive more than once, out of order, from several sends.
