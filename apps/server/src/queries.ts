@@ -171,7 +171,7 @@ export async function search(db: D1Database, query: string, since: number | null
     .all<{ started_at: number; score: number }>();
   const is = await db
     .prepare(
-      `SELECT i.id, i.platform, i.platform_item_id, i.kind, i.author, snippet(item_fts, -1, '[', ']', '…', 16) AS snippet,
+      `SELECT i.id, i.platform, i.platform_item_id, i.kind, i.author, i.url, snippet(item_fts, -1, '[', ']', '…', 16) AS snippet,
          i.first_seen_at, i.dwell_ms, i.arrival, bm25(item_fts) AS score
        FROM item_fts JOIN item i ON i.rid = item_fts.rowid
        WHERE item_fts MATCH ? AND i.first_seen_at >= ? ORDER BY score LIMIT ?`

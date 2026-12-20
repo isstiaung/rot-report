@@ -326,10 +326,12 @@ th:first-child,td:first-child{padding-left:0}th:last-child,td:last-child{padding
 table.fixed{table-layout:fixed}col.c-num{width:7.5rem}col.c-cat{width:12rem}col.c-tag{width:16rem}
 .tags{display:inline-flex;flex-wrap:wrap;gap:var(--space-1)}
 svg.spark{width:8rem;height:1.5rem;display:block}svg.spark polyline{fill:none;stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}
-.bigsearch{display:flex;gap:var(--space-2);max-width:44rem;margin-bottom:var(--space-5)}.bigsearch input[type=search]{flex:1;min-width:0;font-size:1.25rem;height:3rem;margin:0}.bigsearch button{height:3rem;margin:0}
+.bigsearch{display:flex;gap:var(--space-2);max-width:44rem;margin:var(--space-4) 0 var(--space-5)}.bigsearch input[type=search]{flex:1;min-width:0;font-size:1.25rem;height:3rem;margin:0}.bigsearch button{height:3rem;margin:0}
 .results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:var(--space-6)}.results h2 .hint{font-family:var(--font-ui);font-stretch:100%;font-size:var(--text-caption);font-weight:400;margin-left:var(--space-2)}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 body:has(.bigsearch) header .find{visibility:hidden}
+li.hit .hitlink{display:block;font-weight:700;color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}li.hit .hitlink.post{font-weight:400;text-decoration:none;margin:var(--space-1) 0}li.hit mark{background:none;color:inherit;font-weight:800}
+@media (hover:hover) and (pointer:fine){li.hit .hitlink.post:hover{text-decoration:underline}}
 ul.links{list-style:none;margin:0;padding:0;columns:2 12rem;column-gap:var(--space-5)}ul.links li{padding:var(--space-1) 0;break-inside:avoid}ul.links a{font-weight:600}
 details.inner>summary{color:var(--ink);font-weight:700}
 code{font:inherit;font-size:.92em;font-variant-numeric:tabular-nums;background:var(--track);padding:0 .3em}
@@ -1406,6 +1408,17 @@ ${deletions.length ? `<details><summary>Recent deletions</summary><div class="ta
   return { title: 'Your data', body };
 }
 
+/** A feed post's address: the one saved with it, else built from its id for the sites whose ids are post ids. Ads and other ids without a page get none. */
+const postUrl = (platform: string, id: string | null | undefined, saved?: string | null): string | null => {
+  if (saved && /^https?:\/\//.test(saved)) return saved;
+  if (!id) return null;
+  if (platform === 'hn' && /^\d+$/.test(id)) return `https://news.ycombinator.com/item?id=${id}`;
+  if (platform === 'x' && /^\d+$/.test(id)) return `https://x.com/i/status/${id}`;
+  if (platform === 'instagram' && /^[A-Za-z0-9_-]{5,}$/.test(id)) return `https://www.instagram.com/p/${id}/`;
+  return null;
+};
+/** A search snippet: escaped, with the matched words (marked [like this] by the database) in bold. */
+const snip = (s: string) => e(s).replace(/\[([^\[\]]{1,80})\]/g, '<mark>$1</mark>');
 async function searchPage(env: Env, url: URL) {
   const q = (url.searchParams.get('q') ?? '').slice(0, 200);
   const r = q ? await search(env.DB, q, null, 50) : null;
@@ -1413,12 +1426,18 @@ async function searchPage(env: Env, url: URL) {
   const count = (n: number, one: string, many: string) => (n >= 50 ? `first 50 ${many}` : plural(n, one, many));
   const pages = r
     ? (r.visits as { url: string; title: string; domain: string; snippet: string; started_at: string }[])
-        .map((v) => `<li><a href="${e(v.url)}" rel="noreferrer noopener" target="_blank">${e(v.title || v.url)}</a><p class="bmeta"><span>${e(v.domain)}</span><span>${day(v.started_at)}</span></p>${v.snippet ? `<p>${e(v.snippet)}</p>` : ''}</li>`)
+        .map((v) => `<li class="hit"><a class="hitlink" href="${e(v.url)}" rel="noreferrer noopener" target="_blank">${e(v.title || v.url)}</a><p class="bmeta"><span>${host(v.domain)}</span><span>${day(v.started_at)}</span></p>${v.snippet ? `<p>${snip(v.snippet)}</p>` : ''}</li>`)
         .join('')
     : '';
   const posts = r
-    ? (r.items as { platform: string; author: string | null; snippet: string; first_seen_at: string; kind: string }[])
-        .map((i) => `<li><p class="bmeta"><b>${e(i.author ? (i.platform === 'x' || i.platform === 'instagram' ? `@${i.author.replace(/^@/, '')}` : i.author) : '?')}</b><span>${e(SOURCE_PLATFORM_NAMES[i.platform] ?? i.platform)}</span><span>${day(i.first_seen_at)}</span></p><p>${e(i.snippet)}</p></li>`)
+    ? (r.items as { platform: string; platform_item_id: string; url: string | null; author: string | null; snippet: string; first_seen_at: string; kind: string }[])
+        .map((i) => {
+          const site = SOURCE_PLATFORM_NAMES[i.platform] ?? i.platform;
+          const who = i.author ? (i.platform === 'x' || i.platform === 'instagram' ? `@${i.author.replace(/^@/, '')}` : i.author) : site;
+          const href = postUrl(i.platform, i.platform_item_id, i.url);
+          const body = i.snippet ? snip(i.snippet) : 'No text kept for this post.';
+          return `<li class="hit"><p class="bmeta"><b>${e(who)}</b><span>${e(site)}</span><span>${day(i.first_seen_at)}</span></p>${href ? `<a class="hitlink post" href="${e(href)}" rel="noreferrer noopener" target="_blank">${body}</a><p class="blink"><a href="${e(href)}" rel="noreferrer noopener" target="_blank" tabindex="-1" aria-hidden="true">Open on ${e(site)}</a></p>` : `<p>${body}</p><p class="hint">No link: ${i.kind === 'ad' ? 'ads have no post page' : 'this post was seen without its address'}.</p>`}</li>`;
+        })
         .join('')
     : '';
   const body = `<div class="title"><h1>Search</h1></div>
@@ -1448,7 +1467,8 @@ async function bookmarksPage(env: Env, settings: Settings, url: URL) {
   const rows = r.bookmarks
     .map((b) => {
       const who = b.author ? (b.platform === 'x' || b.platform === 'instagram' ? `@${b.author.replace(/^@/, '')}` : b.author) : name(b.platform);
-      const link = b.url && /^https?:\/\//.test(b.url) ? `<a href="${e(b.url)}" rel="noreferrer noopener" target="_blank">Open on ${e(name(b.platform))}</a>` : '';
+      const href = postUrl(b.platform, b.platform_item_id, b.url);
+      const link = href ? `<a href="${e(href)}" rel="noreferrer noopener" target="_blank">Open on ${e(name(b.platform))}</a>` : '';
       const text = b.text ? (b.text.length > 280 ? `<p class="short">${e(b.text.slice(0, 260).trimEnd())}…</p><details><summary>Show all</summary><p>${e(b.text)}</p></details>` : `<p>${e(b.text)}</p>`) : '<p class="empty">No text kept for this post.</p>';
       return `<li class="g-${groupOf(b.category)}"><p class="bmeta"><b>${e(who)}</b> <span>${e(name(b.platform))}</span> <span>saved ${dateTime(Date.parse(b.saved_at), tz)}</span>${b.category ? ` <span><i class="sw g" aria-hidden="true"></i>${e(cap(b.category))}</span>` : ''}</p>${text}${link ? `<p class="blink">${link}</p>` : ''}</li>`;
     })
