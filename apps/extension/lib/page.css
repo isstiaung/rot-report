@@ -136,7 +136,6 @@ button {
   /* A control, not content: a long press on a phone shouldn't select its label. */
   -webkit-user-select: none;
   user-select: none;
-  transition: transform 160ms var(--ease-out);
 }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--chosen); outline-offset: 2px; }
 /* Opens another tab: a small arrow drawn in SVG (Archivo has no ↗). */
@@ -149,10 +148,15 @@ a { touch-action: manipulation; }
   .seg button:not([aria-pressed='true']):hover, .seg label:hover { color: var(--ink); }
 }
 button:active:not(:disabled):not([aria-pressed='true']) { background: var(--track); }
-/* The press itself: a slight shrink while held. Not on the Today/This week segments, which would pull away from
-   their shared track. */
-button:active:not(:disabled) { transform: scale(0.97); }
-.seg button:active { transform: none; }
+/* The press itself: a slight shrink while a pointer holds it, eased in over 160 ms and let go in 100 ms (the press is
+   yours, the release just settles). Not on a Space press (keyboard, :focus-visible), which gets the colour only; not on
+   the Today/This week segments, which would pull away from their shared track; nothing moves with reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  button { transition: transform 100ms var(--ease-out); }
+  button:active:not(:disabled, :focus-visible) { transform: scale(0.97); transition-duration: 160ms; }
+  .seg button { transition: none; }
+  .seg button:active { transform: none; }
+}
 button:disabled { opacity: 0.5; cursor: default; }
 /* Segments sit on a --track background, so the generic press colour (--track) would not show: a pressed segment lifts
    toward the chosen one instead. The segment that is on keeps its look (its rules are more specific). */
@@ -243,11 +247,6 @@ html[data-conn='false'] #connCard { display: none !important; }
 /* Notices that can appear after the page is drawn sit at the end of the page and stick to the bottom of the window. */
 .dock { position: sticky; bottom: env(safe-area-inset-bottom, 0px); }
 .dock .banner { margin: var(--space-3) 0 0; background: var(--panel); box-shadow: 0 -4px 12px rgb(0 0 0 / 0.08); }
-/* Reduced motion: the press keeps its colour change and drops the shrink. */
-@media (prefers-reduced-motion: reduce) {
-  button { transition: none; }
-  button:active:not(:disabled) { transform: none; }
-}
 /* The nutrition label: one panel per serving (today or this week), rules of 10, 5 and 1 px like the food label. Black on
    white paper in both themes: a printed label on the packet. */
 .facts { container-type: inline-size; color-scheme: light; background: var(--label-paper); color: var(--label-ink); border: 1px solid var(--label-ink); padding: 2px var(--space-2) var(--space-2); margin: var(--space-3) 0; font-variant-numeric: tabular-nums; line-height: 1.3; }

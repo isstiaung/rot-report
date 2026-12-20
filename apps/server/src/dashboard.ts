@@ -204,12 +204,14 @@ h3{font-size:var(--text-small);line-height:1.25rem;font-weight:650;margin:var(--
 p{margin:0 0 var(--space-3)}p:has(> :is(button,.btn):first-child){margin-top:var(--space-3)}
 .lede{color:var(--muted);margin:0 0 var(--space-5);max-width:46rem}
 /* Controls: one height (2.5rem) for buttons, fields and selects, text centred in it by flex (not by padding, which drifts with the font). */
-.btn,button{font:inherit;font-size:var(--text-small);font-weight:550;line-height:1.25rem;border:1px solid var(--control);background:var(--panel);color:var(--ink);padding:0 var(--space-3);border-radius:var(--radius);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);vertical-align:middle;min-height:2.5rem;transition:transform .16s var(--ease-out)}
+.btn,button{font:inherit;font-size:var(--text-small);font-weight:550;line-height:1.25rem;border:1px solid var(--control);background:var(--panel);color:var(--ink);padding:0 var(--space-3);border-radius:var(--radius);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);vertical-align:middle;min-height:2.5rem}
 .btn.primary,button.primary{background:var(--chosen);border-color:var(--chosen);color:var(--on-chosen);font-weight:650}
-.btn:active,button:active:not(:disabled){background:var(--track);transform:scale(.97)}button:disabled{opacity:.55;cursor:default}.btn.primary:active,button.primary:active:not(:disabled){background:var(--chosen);opacity:.85}
+.btn:active,button:active:not(:disabled){background:var(--track)}button:disabled{opacity:.55;cursor:default}.btn.primary:active,button.primary:active:not(:disabled){background:var(--chosen);opacity:.85}
 .btn.small,button.small{padding:0 var(--space-3);min-height:2rem;font-size:var(--text-caption)}
 @media (hover:hover) and (pointer:fine){:is(.btn,button):not(.primary,.danger,:disabled,[aria-pressed=true],[aria-current=page]):hover{border-color:var(--ink)}:is(.btn,button).primary:not(:disabled):hover{opacity:.92}nav.main a:hover{color:var(--ink)}}
 @media (pointer:coarse){:is(.btn,button).small{min-height:2.5rem}label.check{min-height:2.25rem}}
+/* The press: a slight shrink while a pointer holds it, eased in over 160 ms and let go in 100 ms (the press is yours, the release just settles). Not on a Space press (keyboard, :focus-visible), which gets the colour only, and nothing moves with reduced motion. */
+@media (prefers-reduced-motion:no-preference){.btn,button{transition:transform .1s var(--ease-out)}:is(.btn,button):active:not(:disabled,:focus-visible){transform:scale(.97);transition-duration:.16s}}
 button[aria-pressed=true],.btn[aria-current=page]{background:var(--ink);border-color:var(--ink);color:var(--packet);font-weight:650}
 button[data-label]{flex-direction:column;gap:0}button[data-label]::after{content:attr(data-label) / "";display:block;height:0;overflow:hidden;visibility:hidden;font-weight:650}
 .danger{border-color:var(--danger);color:var(--danger)}
@@ -321,7 +323,7 @@ table.cards tr{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1)
 table.cards td{display:block;border:0;padding:0;text-align:left}table.cards td:first-child{flex:1 1 100%;font-weight:600;overflow-wrap:anywhere}
 table.cards td.wide{flex:1 1 100%}table.cards td[data-label]::before{content:attr(data-label) " ";color:var(--faint);font-size:var(--text-caption);font-weight:400}
 table.cards td:empty{display:none}table.cards td.empty{font-weight:400}table.cards select{width:auto;max-width:100%}}
-@media (prefers-reduced-motion:reduce){.toast{transform:translateX(-50%)}.btn,button{transition:none}:is(.btn,button):active:not(:disabled){transform:none}}
+@media (prefers-reduced-motion:reduce){.toast{transform:translateX(-50%)}}
 `;
 
 export const SCRIPT = `
