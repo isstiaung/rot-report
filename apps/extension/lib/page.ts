@@ -85,7 +85,7 @@ export function saveLayout(page: string, layout: Record<string, unknown>): void 
 }
 
 /** Toolbar colour per theme (the --packet token in page.css). */
-const THEME_COLOR = { light: '#e1e7d6', dark: '#0f1d16' } as const;
+const THEME_COLOR = { light: '#ffffff', dark: '#121212' } as const;
 export type Theme = 'auto' | 'light' | 'dark';
 
 /** Applies a theme as public/layout.js does before the first paint: <html data-theme>, the toolbar colour, the switch. */

@@ -276,7 +276,7 @@ for (const [label, t] of [['paired', pj.token], ['dashboard', manual.token]]) {
 {
   const page = await fetch(`${BASE}/app`);
   const html = await page.text();
-  ok(page.status === 200 && html.includes('class="weeknav"') && !/<script(?![^>]*nonce=)[^>]*>/.test(html) && /script-src 'nonce-/.test(page.headers.get('Content-Security-Policy') ?? ''), 'dashboard renders with a strict CSP');
+  ok(page.status === 200 && html.includes('class="when" aria-label="Weeks"') && !/<script(?![^>]*nonce=)[^>]*>/.test(html) && /script-src 'nonce-/.test(page.headers.get('Content-Security-Policy') ?? ''), 'dashboard renders with a strict CSP');
   for (const p of ['/app/sources', '/app/goals', '/app/devices', '/app/settings', '/app/health', '/app/data', '/app/search?q=zebra', '/app/email']) {
     const r = await fetch(BASE + p);
     ok(r.status === 200, `dashboard ${p}`, String(r.status));

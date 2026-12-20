@@ -11,7 +11,7 @@ try {
   if (t !== 'light' && t !== 'dark') t = 'auto';
   document.documentElement.setAttribute('data-theme', t);
   if (t !== 'auto') {
-    for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = t === 'dark' ? '#0f1d16' : '#e1e7d6';
+    for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = t === 'dark' ? '#121212' : '#ffffff';
   }
 } catch {
   document.documentElement.setAttribute('data-theme', 'auto');

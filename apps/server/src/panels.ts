@@ -251,7 +251,9 @@ export interface WeekPanels {
     overlap_ms: number;
     long_reads_finished: number;
   };
-  intake: { total_ms: number; by_category: { category: string; ms: number }[]; by_day: { day: string; ms: number }[]; coverage: Coverage; media_ms: number; by_device: { device_id: string; ms: number }[] };
+  intake: { total_ms: number; by_category: { category: string; ms: number }[]; by_day: { day: string; ms: number }[];
+    /** Time per day and category, split by how it arrived (chosen; served or redirected; the rest unknown). Absent in summaries stored before 2026-12-20. */
+    by_day_kind?: { day: string; category: string; ms: number; chosen_ms: number; served_ms: number }[]; coverage: Coverage; media_ms: number; by_device: { device_id: string; ms: number }[] };
   checking: {
     checks: number;
     checks_per_day: number;
@@ -277,7 +279,7 @@ export interface WeekPanels {
   range: {
     distinct_domains: number;
     distinct_accounts: number;
-    top_domains: { domain: string; ms: number; share: number; category: string | null }[];
+    top_domains: { domain: string; ms: number; share: number; category: string | null; chosen_ms?: number; served_ms?: number }[];
     top3_domain_share: number | null;
     top_accounts: { account: string; impressions: number; share: number }[];
     top3_account_share: number | null;
@@ -313,17 +315,18 @@ function share(part: number, whole: number) {
 }
 
 function targetLabel(t: Target): string {
+  const most = (op: string) => (op === '<=' ? 'At most' : 'At least');
   switch (t.kind) {
     case 'category_minutes_per_day':
-      return `${t.category} ${t.op === '<=' ? '≤' : '≥'} ${t.value} min a day`;
+      return `${most(t.op)} ${t.value} min a day on ${t.category}`;
     case 'domain_minutes_per_day':
-      return `${t.domain} ${t.op === '<=' ? '≤' : '≥'} ${t.value} min a day`;
+      return `${most(t.op)} ${t.value} min a day on ${t.domain}`;
     case 'long_reads_per_week':
-      return `${t.op === '<=' ? 'At most' : 'Finish'} ${t.value} long read${t.value === 1 ? '' : 's'} a week`;
+      return t.op === '<=' ? `At most ${t.value} long read${t.value === 1 ? '' : 's'} a week` : `Finish ${t.value} long read${t.value === 1 ? '' : 's'} a week`;
     case 'chosen_share':
-      return `${t.op === '<=' ? '≤' : '≥'} ${Math.round(t.value * 100)}% of reading chosen`;
+      return `${most(t.op)} ${Math.round(t.value * 100)}% of my time chosen, not served`;
     case 'checks_per_day':
-      return `${t.op === '<=' ? '≤' : '≥'} ${t.value} checks a day`;
+      return `${most(t.op)} ${t.value} checks a day`;
     case 'no_feeds_before':
       return `No feeds before ${String(t.hour).padStart(2, '0')}:00`;
   }
@@ -361,6 +364,25 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
   }
   const byDay = new Map<string, number>(wb.days.map((d) => [d, 0]));
   for (const v of visits) byDay.set(dayIndex(v.local_day), (byDay.get(dayIndex(v.local_day)) ?? 0) + v.engaged_ms);
+  const byDayKind = new Map<string, { day: string; category: string; ms: number; chosen_ms: number; served_ms: number }>();
+  const domainArrival = new Map<string, { chosen: number; served: number }>();
+  for (const v of visits) {
+    const day = dayIndex(v.local_day);
+    const category = v.category ?? 'unknown';
+    const k = `${day}|${category}`;
+    const r = byDayKind.get(k) ?? { day, category, ms: 0, chosen_ms: 0, served_ms: 0 };
+    const a = domainArrival.get(v.domain) ?? { chosen: 0, served: 0 };
+    r.ms += v.engaged_ms;
+    if (v.arrival === 'chosen') {
+      r.chosen_ms += v.engaged_ms;
+      a.chosen += v.engaged_ms;
+    } else if (v.arrival === 'served' || v.arrival === 'redirect_blocked') {
+      r.served_ms += v.engaged_ms;
+      a.served += v.engaged_ms;
+    }
+    byDayKind.set(k, r);
+    domainArrival.set(v.domain, a);
+  }
   const byDevice = new Map<string, number>();
   for (const v of visits) byDevice.set(v.device_id, (byDevice.get(v.device_id) ?? 0) + v.engaged_ms);
   const mediaMs = sum(spans.filter((s) => s.kind === 'media').map((s) => s.ended_at - s.started_at));
@@ -547,6 +569,7 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
       total_ms: engaged,
       by_category: [...byCat.entries()].map(([category, ms]) => ({ category, ms })).sort((a, b) => b.ms - a.ms),
       by_day: [...byDay.entries()].map(([day, ms]) => ({ day, ms })),
+      by_day_kind: [...byDayKind.values()],
       coverage: cov(categorized, engaged),
       media_ms: mediaMs,
       by_device: [...byDevice.entries()].map(([device_id, ms]) => ({ device_id, ms })).sort((a, b) => b.ms - a.ms),
@@ -586,7 +609,7 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
     range: {
       distinct_domains: domainMs.size,
       distinct_accounts: accounts.length,
-      top_domains: topDomains.slice(0, 10).map(([domain, ms]) => ({ domain, ms, share: engaged > 0 ? ms / engaged : 0, category: domainCat.get(domain) ?? null })),
+      top_domains: topDomains.slice(0, 10).map(([domain, ms]) => ({ domain, ms, share: engaged > 0 ? ms / engaged : 0, category: domainCat.get(domain) ?? null, chosen_ms: domainArrival.get(domain)?.chosen ?? 0, served_ms: domainArrival.get(domain)?.served ?? 0 })),
       top3_domain_share: share(sum(topDomains.slice(0, 3).map(([, ms]) => ms)), engaged),
       top_accounts: accounts.slice(0, 10).map((a) => ({ account: a.account, impressions: a.impressions, share: accImp > 0 ? a.impressions / accImp : 0 })),
       top3_account_share: share(sum(accounts.slice(0, 3).map((a) => a.impressions)), accImp),

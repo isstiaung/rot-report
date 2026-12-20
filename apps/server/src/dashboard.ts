@@ -5,10 +5,11 @@ import type { Env } from './env';
 import { EXPORT_TABLES } from './export';
 import { MARK_SVG } from './icons';
 import { getIdentity } from './identity';
+import { ruleFor } from './labels';
 import { resolveWeek } from './mcp-tools';
 import { type Coverage, type TargetProgress, type WeekPanels, computeWeek, shownTargets } from './panels';
 import { bookmarks, search } from './queries';
-import { CATEGORIES, NON_SOURCE_PLATFORMS, type Settings, loadSettings } from './settings';
+import { CATEGORIES, DEFAULT_SETTINGS, NON_SOURCE_PLATFORMS, type Settings, type Target, loadSettings } from './settings';
 import { addDays, formatClock, formatMinutes, weekBounds, weekStartOf } from './time';
 import { listMachineTokens } from './tokens';
 import { escapeHtml as e } from './util';
@@ -27,6 +28,34 @@ const plural = (n: number, one: string, many: string) => `${int(n)} ${n === 1 ? 
 /** "social" → "Social", for categories and other stored words shown as choices. */
 const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 const TEXT_POLICY_NAMES = { full: 'Full text', title_only: 'Title only', none: 'Nothing' } as const;
+/** "2026-12" as "December 2026". */
+const monthName = (m: string) => {
+  const [y, mo] = m.split('-').map(Number);
+  return y && mo ? new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : m;
+};
+const JOB_NAMES: Record<string, string> = { weekly: 'Weekly email', daily: 'Daily check', label_submit: 'Send pages for labels', backup: 'Backup' };
+/** What each export file holds, in words. */
+const EXPORT_NAMES: Record<string, string> = {
+  visits: 'Pages you visited', items: 'Feed posts seen', focus_spans: 'Focus and media time', labels: 'Categories, topics and tags',
+  deletions: 'What you deleted', weekly_summaries: 'Weekly summaries', aggregate_daily: 'Daily totals', ai_usage: 'Claude costs',
+};
+/** The colour groups: what kind of thing it was, like food groups. Seventeen categories fold into six, so the colours
+ *  stay few enough to tell apart (colour-blind safe, the --g-* tokens). */
+const GROUPS = [
+  { key: 'social', name: 'Social', cats: ['social'] },
+  { key: 'tech', name: 'Technology and science', cats: ['technology', 'science'] },
+  { key: 'learn', name: 'Learning and reference', cats: ['learning', 'reference', 'health'] },
+  { key: 'news', name: 'News and politics', cats: ['news', 'politics'] },
+  { key: 'fun', name: 'Entertainment and culture', cats: ['entertainment', 'culture', 'sports', 'gaming'] },
+  { key: 'money', name: 'Money, shopping and living', cats: ['business', 'finance', 'shopping', 'lifestyle'] },
+  { key: 'other', name: 'Other', cats: ['other'] },
+] as const;
+type GroupKey = (typeof GROUPS)[number]['key'] | 'unset';
+const GROUP_OF: Record<string, GroupKey> = Object.fromEntries(GROUPS.flatMap((g) => g.cats.map((c) => [c, g.key])));
+const groupOf = (category: string | null | undefined): GroupKey => (category && GROUP_OF[category]) || 'unset';
+const GROUP_NAME: Record<GroupKey, string> = { ...Object.fromEntries(GROUPS.map((g) => [g.key, g.name])), unset: 'Not categorised yet' } as Record<GroupKey, string>;
+const SOURCE_PLATFORM_NAMES: Record<string, string> = { x: 'X', instagram: 'Instagram', hn: 'Hacker News', youtube: 'YouTube', reddit: 'Reddit' };
+
 /** Escaped text with each duration kept on one line ("146 h 22 min", not "146 h 22 / min"). A span, not no-break spaces: serif no-break spaces set wide. */
 const keepDurations = (s: string) => e(s).replace(/\d+ h(?: \d+ min)?|\d+ min/g, '<span class="nw">$&</span>');
 /** Escaped host name with a break opportunity before each dot, so a long domain wraps at "…indiatimes / .com", not mid-word. */
@@ -73,12 +102,12 @@ function coverageNote(c: Coverage, what: string): string {
 // ------------------------------------------------------------------------------------------- charts (accessible)
 
 /** Horizontal bars as HTML: readable by screen readers, scale with the container. */
-function hbars(rows: { label: string; value: number; text: string; muted?: boolean }[], caption: string): string {
+function hbars(rows: { label: string; value: number; text: string; muted?: boolean; group?: GroupKey }[], caption: string): string {
   const max = Math.max(1, ...rows.map((r) => r.value));
   if (!rows.length) return '<p class="empty">Nothing recorded.</p>';
   return `<ul class="hbars" aria-label="${e(caption)}">${rows
     .map(
-      (r) => `<li><span class="hl" title="${e(r.label)}">${e(r.label)}</span><span class="track"><span class="fill${r.muted ? ' muted' : ''}" style="width:${((r.value / max) * 100).toFixed(1)}%"></span></span><span class="hv">${e(r.text)}</span></li>`
+      (r) => `<li${r.group ? ` class="g-${r.group}"` : ''}><span class="hl" title="${e(r.label)}">${e(r.label)}</span><span class="track"><span class="fill${r.muted ? ' muted' : ''}" style="width:${((r.value / max) * 100).toFixed(1)}%"></span></span><span class="hv">${e(r.text)}</span></li>`
     )
     .join('')}</ul>`;
 }
@@ -116,15 +145,19 @@ function stat(label: string, value: string, sub?: string): string {
 
 // ------------------------------------------------------------------------------------------- layout
 
+/** The reading pages, in the masthead. */
 const NAV = [
   ['/app', 'Week'],
   ['/app/sources', 'Sources'],
   ['/app/goals', 'Goals'],
-  ['/app/search', 'Search'],
   ['/app/bookmarks', 'Bookmarks'],
-  ['/app/health', 'Health'],
-  ['/app/devices', 'Devices'],
+] as const;
+/** The pages you visit now and then, under More. */
+const MORE = [
+  ['/app/search', 'Search'],
   ['/app/settings', 'Settings'],
+  ['/app/devices', 'Devices'],
+  ['/app/health', 'Health'],
   ['/app/data', 'Your data'],
 ] as const;
 
@@ -134,7 +167,7 @@ const NAV = [
 export const FONT_FILES = { sans: '/fonts/archivo.acaa63b4.woff2', serif: '/fonts/source-serif-4.f67f8cd7.woff2' } as const;
 
 /** Page colour for the browser's toolbar, per theme (the --packet token). */
-const THEME_COLOR = { light: '#e1e7d6', dark: '#0f1d16' } as const;
+const THEME_COLOR = { light: '#ffffff', dark: '#121212' } as const;
 
 export const CSS = `
 @font-face{font-family:"Archivo";src:url(${FONT_FILES.sans}) format("woff2");font-weight:400 900;font-stretch:62% 100%;font-style:normal;font-display:swap}
@@ -142,31 +175,44 @@ export const CSS = `
 /* Stand-ins while the fonts load, scaled to the width of the real ones so text keeps its lines when they arrive. */
 @font-face{font-family:"Archivo Fallback";src:local("Arial"),local("ArialMT");font-weight:400 599;size-adjust:97.9%;ascent-override:89.68%;descent-override:21.45%;line-gap-override:0%}
 @font-face{font-family:"Archivo Fallback";src:local("Arial Bold"),local("Arial-BoldMT");font-weight:600 900;size-adjust:97.8%;ascent-override:89.77%;descent-override:21.47%;line-gap-override:0%}
-@font-face{font-family:"Archivo Title Fallback";src:local("Arial Bold"),local("Arial-BoldMT");font-weight:400 900;size-adjust:89%;ascent-override:98.65%;descent-override:23.6%;line-gap-override:0%}
+@font-face{font-family:"Archivo Title Fallback";src:local("Arial Narrow Bold"),local("ArialNarrow-Bold"),local("Arial Bold"),local("Arial-BoldMT");font-weight:400 900;size-adjust:89%;ascent-override:98.65%;descent-override:23.6%;line-gap-override:0%}
 @font-face{font-family:"Source Serif Fallback";src:local("Georgia");size-adjust:99.5%;ascent-override:104.12%;descent-override:33.67%;line-gap-override:0%}
-/* Theme tokens: the same names and values as apps/extension/lib/page.css (scripts/contrast.mjs checks both, and every pair). */
+/* Theme tokens: the same names and values as apps/extension/lib/page.css (scripts/contrast.mjs checks both, and every pair).
+   The look is the Attention Facts label's: ink on white paper, heavy and hairline rules, condensed black titles.
+   Colour carries one meaning, what kind of thing it was (the --g-* groups, colour-blind safe), and solid or striped
+   says whether you chose it or a feed served it. */
 :root {
   color-scheme: light dark;
-  --packet: light-dark(#e1e7d6, #0f1d16);
-  --panel: light-dark(#f8faf3, #15261d);
-  --ink: light-dark(#17201a, #e6eee4);
-  --muted: light-dark(#465247, #a4b3a6);
-  --faint: light-dark(#5c685d, #8d9d90);
-  --rule: light-dark(#c3ccb8, #26382c);
-  --track: light-dark(#d2d9c6, #203328);
-  --field: light-dark(#ffffff, #0b1611);
-  --control: light-dark(#737f70, #62766a);
-  --chosen: light-dark(#23489c, #8fb0ff);
-  --on-chosen: light-dark(#ffffff, #0f1d16);
-  --served: light-dark(#c0661a, #f2a65a);
-  --hidden: light-dark(#6f7a6c, #7f9184);
-  --unknown: light-dark(#b3bca9, #4f6456);
+  --packet: light-dark(#ffffff, #121212);
+  --panel: light-dark(#ffffff, #121212);
+  --ink: light-dark(#000000, #f2f2f2);
+  --muted: light-dark(#454545, #bdbdbd);
+  --faint: light-dark(#666666, #9e9e9e);
+  --rule: light-dark(#000000, #f2f2f2);
+  --hair: light-dark(#d4d4d4, #3d3d3d);
+  --track: light-dark(#ececec, #2a2a2a);
+  --field: light-dark(#ffffff, #121212);
+  --control: light-dark(#000000, #f2f2f2);
+  --chosen: light-dark(#000000, #f2f2f2);
+  --on-chosen: light-dark(#ffffff, #121212);
+  --served: light-dark(#858585, #8f8f8f);
+  --hidden: light-dark(#6e6e6e, #8a8a8a);
+  --unknown: light-dark(#c4c4c4, #4d4d4d);
   --redirect: light-dark(#6b4fa8, #b9a2f2);
+  --focus: light-dark(#0072b2, #5ab0f0);
   --good: light-dark(#1d7347, #6fd39d);
-  --off: light-dark(#9a4b12, #f4b076);
+  --off: light-dark(#8a4510, #f4b076);
   --warn: light-dark(#6b4a00, #f3d38a);
   --warn-bg: light-dark(#f6e7b8, #3a2f12);
   --danger: light-dark(#b3261e, #ff9a8f);
+  --g-social: light-dark(#cc79a7, #e3a2c8);
+  --g-news: light-dark(#d55e00, #ff8f45);
+  --g-tech: light-dark(#0072b2, #4da8e6);
+  --g-learn: light-dark(#009e73, #33c49b);
+  --g-fun: light-dark(#e69f00, #f2b84b);
+  --g-money: light-dark(#56b4e9, #8fd0f5);
+  --g-other: light-dark(#7a7a7a, #9a9a9a);
+  --g-unset: light-dark(#c4c4c4, #4d4d4d);
   --label-paper: #ffffff;
   --label-ink: #000000;
   --space-1: 4px;
@@ -179,112 +225,154 @@ export const CSS = `
   --space-8: 64px;
 }
 :root{--font-ui:"Archivo","Archivo Fallback",sans-serif;--font-title:"Archivo","Archivo Title Fallback",sans-serif;--font-serif:"Source Serif 4","Source Serif Fallback",serif;
---text-caption:.8125rem;--text-small:.875rem;--text-body:1rem;--text-h2:1.125rem;--text-h1:1.75rem;--radius:8px;--radius-card:12px;--ease-out:cubic-bezier(.23,1,.32,1)}
+--text-caption:.8125rem;--text-small:.875rem;--text-body:1rem;--text-h2:1.75rem;--text-h1:5rem;--radius:0px;--radius-card:0px;--ease-out:cubic-bezier(.23,1,.32,1);
+--stripe:color-mix(in srgb,var(--packet) 80%,transparent)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 /* Held unpainted while the fonts load on a first visit (THEME_BOOT), so nothing rewraps when they arrive. */
 :root[data-fonts=wait] body{visibility:hidden}
+[hidden]{display:none!important}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 a,button,summary,select,label.check,.seg label{touch-action:manipulation}button,.btn,summary,.seg label{-webkit-user-select:none;user-select:none}
 body{margin:0;background:var(--packet);color:var(--ink);font:400 var(--text-body)/1.5 var(--font-ui)}
-a{color:var(--chosen);text-underline-offset:.15em}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--chosen);outline-offset:2px}
+a{color:var(--ink);text-decoration-thickness:1.5px;text-underline-offset:.2em}
+:is(a,button,input,select,textarea,summary):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.skip{position:absolute;left:-9999px}.skip:focus{left:var(--space-4);top:var(--space-4);background:var(--panel);padding:var(--space-2);z-index:10}
-header.top{background:var(--packet);border-bottom:1px solid var(--rule);position:sticky;top:0;z-index:5}
-.bar{max-width:72rem;margin:0 auto;padding:2px max(var(--space-4),env(safe-area-inset-right,0px)) 2px max(var(--space-4),env(safe-area-inset-left,0px));display:flex;align-items:center;gap:var(--space-5)}
-.brand .mark svg{width:28px;height:28px;display:block}
-.brand{display:flex;align-items:center;gap:var(--space-2);font-family:var(--font-title);font-weight:900;font-stretch:76%;font-size:1.375rem;line-height:1;white-space:nowrap;color:var(--ink);text-decoration:none;padding:var(--space-1) 0}
-/* The nav scrolls sideways, and a scroll box clips whatever sticks out of it: 6 px of padding inside it (taken back from the bar and by the margins, so nothing moves) leave room for a link's focus ring and its touch area. */
-nav.main{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;min-width:0;position:relative;padding:6px;margin:0 -6px}.grid>*{min-width:0}
-nav.main ul{display:flex;gap:var(--space-1);list-style:none;margin:0;padding:0}
-nav.main a{display:block;position:relative;padding:var(--space-2) var(--space-3);border-radius:var(--radius);color:var(--muted);text-decoration:none;white-space:nowrap;font-size:var(--text-small);font-weight:500;line-height:1.25rem}
-nav.main a[aria-current=page]{background:var(--track);color:var(--ink);font-weight:600}nav.main a:active{background:var(--track)}
-main{max-width:72rem;margin:0 auto;padding:var(--space-5) max(var(--space-4),env(safe-area-inset-right,0px)) var(--space-7) max(var(--space-4),env(safe-area-inset-left,0px))}main:not(:has(~footer)){padding-bottom:calc(var(--space-7) + env(safe-area-inset-bottom,0px))}
-h1{font-size:var(--text-h1);line-height:2.25rem;font-weight:800;letter-spacing:-.02em;margin:0 0 var(--space-2)}
-h2{font-size:var(--text-h2);line-height:1.5rem;font-weight:700;letter-spacing:-.01em;margin:0 0 var(--space-3)}
-h3{font-size:var(--text-small);line-height:1.25rem;font-weight:650;margin:var(--space-5) 0 var(--space-2)}
+.skip{position:absolute;left:-9999px;padding:var(--space-2)}.skip:focus{left:var(--space-4);top:var(--space-4);background:var(--packet);border:1.5px solid var(--ink);z-index:10}
+
+/* The masthead: wordmark, the four reading pages, search, and a More menu for the pages you visit now and then. */
+header.top{background:var(--packet);border-bottom:4px solid var(--ink);position:sticky;top:0;z-index:5}
+.bar{max-width:80rem;margin:0 auto;padding:0 max(var(--space-5),env(safe-area-inset-right,0px)) 0 max(var(--space-5),env(safe-area-inset-left,0px));display:flex;align-items:center;gap:var(--space-6);min-height:3.5rem}
+.brand .mark svg{width:26px;height:26px;display:block}
+.brand{display:flex;align-items:center;gap:var(--space-2);font-family:var(--font-title);font-weight:900;font-stretch:72%;font-size:1.625rem;line-height:1;white-space:nowrap;color:var(--ink);text-decoration:none;letter-spacing:-.005em}
+nav.main{min-width:0}
+nav.main ul{display:flex;gap:var(--space-5);list-style:none;margin:0;padding:0}
+nav.main a{display:block;position:relative;padding:1.125rem 0 1rem;color:var(--ink);text-decoration:none;white-space:nowrap;font-size:.9375rem;font-weight:600;line-height:1.25rem}
+nav.main a[aria-current=page]{box-shadow:inset 0 -4px var(--ink)}
+.find{margin-left:auto;flex:0 1 17rem;min-width:9rem}
+.find input{height:2.25rem;font-size:var(--text-small)}
+details.menu{position:relative}
+details.menu>summary{list-style:none;display:flex;align-items:center;gap:6px;padding:1.125rem 0 1rem;color:var(--ink);font-size:.9375rem;font-weight:600;line-height:1.25rem;white-space:nowrap}
+details.menu>summary::-webkit-details-marker{display:none}
+details.menu>summary::after{content:"";width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-3px) rotate(45deg)}
+details.menu[open]>summary::after{transform:translateY(1px) rotate(225deg)}
+details.menu.on>summary{box-shadow:inset 0 -4px var(--ink)}
+details.menu ul{position:absolute;right:0;top:calc(100% + 4px);min-width:13rem;margin:0;padding:var(--space-1) 0;list-style:none;background:var(--packet);border:1.5px solid var(--ink);box-shadow:6px 6px 0 var(--ink);z-index:6}
+details.menu li a{display:block;padding:var(--space-2) var(--space-4);color:var(--ink);text-decoration:none;font-weight:600;font-size:.9375rem}
+details.menu li a[aria-current=page]{background:var(--ink);color:var(--packet)}
+@media (hover:hover) and (pointer:fine){details.menu li a:not([aria-current]):hover{background:var(--track)}nav.main a:not([aria-current]):hover,details.menu>summary:hover{box-shadow:inset 0 -4px var(--hair)}}
+main{max-width:80rem;margin:0 auto;padding:var(--space-6) max(var(--space-5),env(safe-area-inset-right,0px)) var(--space-8) max(var(--space-5),env(safe-area-inset-left,0px))}
+main{padding-bottom:calc(var(--space-8) + env(safe-area-inset-bottom,0px))}
+
+/* Type: titles in the label's condensed black, set on a 10 px rule; section heads on a 5 px rule. */
+h1,.title h1{font-family:var(--font-title);font-weight:900;font-stretch:68%;font-size:clamp(3rem,7vw,var(--text-h1));line-height:.92;letter-spacing:-.015em;margin:0}
+.title{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-2) var(--space-5);border-bottom:10px solid var(--ink);padding-bottom:var(--space-2);margin:0 0 var(--space-1)}
+main>h1{border-bottom:10px solid var(--ink);padding-bottom:var(--space-2);margin:0 0 var(--space-1)}
+.title .when{display:flex;align-items:center;gap:var(--space-2);font-weight:800;font-size:1.25rem;font-stretch:88%;font-variant-numeric:tabular-nums}
+.title .when a{display:inline-grid;place-items:center;width:2rem;height:2rem;text-decoration:none;font-weight:700;border:1.5px solid var(--ink)}
+.subbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--space-2) var(--space-4);font-size:var(--text-caption);font-weight:600;border-bottom:1px solid var(--ink);padding:var(--space-1) 0;margin:0 0 var(--space-5)}
+h2{font-family:var(--font-title);font-size:var(--text-h2);line-height:1.1;font-weight:900;font-stretch:76%;letter-spacing:-.005em;margin:0 0 var(--space-3)}
+h3{font-size:var(--text-body);line-height:1.5rem;font-weight:800;margin:var(--space-5) 0 var(--space-2)}
 p{margin:0 0 var(--space-3)}p:has(> :is(button,.btn):first-child){margin-top:var(--space-3)}
-.lede{color:var(--muted);margin:0 0 var(--space-5);max-width:46rem}
-/* Controls: one height (2.5rem) for buttons, fields and selects, text centred in it by flex (not by padding, which drifts with the font). */
-.btn,button{font:inherit;font-size:var(--text-small);font-weight:550;line-height:1.25rem;border:1px solid var(--control);background:var(--panel);color:var(--ink);padding:0 var(--space-3);border-radius:var(--radius);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);vertical-align:middle;min-height:2.5rem}
-.btn.primary,button.primary{background:var(--chosen);border-color:var(--chosen);color:var(--on-chosen);font-weight:650}
-.btn:not([aria-current=page]):active,button:active:not(:disabled,[aria-pressed=true]){background:var(--track)}button[aria-pressed=true]:active:not(:disabled),.btn[aria-current=page]:active{opacity:.85}button:disabled{opacity:.55;cursor:default}.btn.primary:active,button.primary:active:not(:disabled){background:var(--chosen);opacity:.85}
+.lede{color:var(--muted);margin:var(--space-2) 0 var(--space-6);max-width:46rem;font-size:var(--text-small)}
+
+/* Controls. A solid black button is the one thing a page asks you to do; the rest are outlined. Square, like the label. */
+.btn,button{font:inherit;font-size:var(--text-small);font-weight:700;line-height:1.25rem;border:1.5px solid var(--control);background:var(--packet);color:var(--ink);padding:0 var(--space-4);border-radius:0;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);vertical-align:middle;min-height:2.5rem}
+.btn.primary,button.primary{background:var(--ink);border-color:var(--ink);color:var(--packet)}
+.btn:not([aria-current=page]):active,button:active:not(:disabled,[aria-pressed=true],.primary){background:var(--track)}button:disabled{opacity:.5;cursor:default}.btn.primary:active,button.primary:active:not(:disabled){opacity:.85}
 .btn.small,button.small{padding:0 var(--space-3);min-height:2rem;font-size:var(--text-caption)}
-@media (hover:hover) and (pointer:fine){:is(.btn,button):not(.primary,.danger,:disabled,[aria-pressed=true],[aria-current=page]):hover{border-color:var(--ink)}:is(.btn,button).primary:not(:disabled):hover{opacity:.92}nav.main a:hover{color:var(--ink)}select:not(:disabled):hover{border-color:var(--ink)}details summary:hover,details.more>summary:hover .mt::before{color:var(--ink)}}
+button.text,.btn.text{border-color:transparent;background:none;padding:0;min-height:2rem;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.2em}
+@media (hover:hover) and (pointer:fine){:is(.btn,button):not(.primary,.text,:disabled,[aria-pressed=true],[aria-current=page]):hover{background:var(--track)}:is(.btn,button).primary:not(:disabled):hover{opacity:.88}select:not(:disabled):hover{background-color:var(--track)}details summary:hover,details.more>summary:hover .mt::before{color:var(--ink)}}
 @media (pointer:coarse){:is(.btn,button).small{min-height:2.5rem}label.check{min-height:2.25rem;position:relative}}
-/* A finger needs about 44 px: on touch screens the nav links, the theme segments and the checkbox and radio rows answer to at least that much, through an invisible ::after centred on them, so they look as they do with a mouse. */
-@media (pointer:coarse){:is(nav.main a,.seg label,label.check)::after{content:"";position:absolute;left:0;right:0;top:50%;height:max(calc(100% + 8px),44px);transform:translateY(-50%)}nav.main a::after{left:-2px;right:-2px}.seg label::after{left:-1px;right:-1px}}
-/* Buttons are 40 px tall: on touch screens they answer to 44 px the same way (a ::before, since the tag buttons' ::after holds their bold width). */
+/* A finger needs about 44 px: on touch screens links in the masthead, the theme segments, checkbox rows and buttons answer to at least that much through an invisible box centred on them. */
+@media (pointer:coarse){:is(nav.main a,.seg label,label.check)::after{content:"";position:absolute;left:0;right:0;top:50%;height:max(calc(100% + 8px),44px);transform:translateY(-50%)}}
 @media (pointer:coarse){:is(.btn,button){position:relative}:is(.btn,button)::before{content:"";position:absolute;left:0;right:0;top:50%;height:max(100%,44px);transform:translateY(-50%)}}
-/* The press: a slight shrink while a pointer holds it, eased in over 160 ms and let go in 100 ms (the press is yours, the release just settles). Not on a Space press (keyboard, :focus-visible), which gets the colour only, and nothing moves with reduced motion. */
+/* The press: a slight shrink while a pointer holds it (not on a keyboard press, and not with reduced motion). */
 @media (prefers-reduced-motion:no-preference){.btn,button{transition:transform .1s var(--ease-out)}:is(.btn,button):active:not(:disabled,:focus-visible){transform:scale(.97);transition-duration:.16s}}
-button[aria-pressed=true],.btn[aria-current=page]{background:var(--ink);border-color:var(--ink);color:var(--packet);font-weight:650}
-button[data-label]{flex-direction:column;gap:0}button[data-label]::after{content:attr(data-label) / "";display:block;height:0;overflow:hidden;visibility:hidden;font-weight:650}
-.danger{border-color:var(--danger);color:var(--danger)}
-.grid{display:grid;gap:var(--space-4);grid-template-columns:repeat(auto-fill,minmax(min(20rem,100%),1fr))}
-.card{background:var(--panel);border:1px solid var(--rule);border-radius:var(--radius-card);padding:var(--space-4) var(--space-5)}
+button[aria-pressed=true],.btn[aria-current=page]{background:var(--ink);border-color:var(--ink);color:var(--packet)}
+button[data-label]{flex-direction:column;gap:0}button[data-label]::after{content:attr(data-label) / "";display:block;height:0;overflow:hidden;visibility:hidden;font-weight:700}
+.danger{border-color:var(--danger);color:var(--danger)}button.text.danger{text-decoration-color:var(--danger)}[data-armed]{font-weight:800}tr.gone td{color:var(--faint)}
+
+/* Sections sit on a 5 px rule, not in boxes. */
+.grid{display:grid;gap:var(--space-7) var(--space-7);grid-template-columns:repeat(auto-fill,minmax(min(22rem,100%),1fr))}
+.card{background:none;border:0;border-top:5px solid var(--ink);border-radius:0;padding:var(--space-3) 0 0}
 .card.wide{grid-column:1/-1}.card>:last-child{margin-bottom:0}
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(8rem,1fr));gap:var(--space-3) var(--space-4);margin:var(--space-2) 0 var(--space-3)}
-.stat .sl{color:var(--muted);font-size:var(--text-caption);line-height:1.125rem;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.stat .sv{font-size:var(--text-h2);font-weight:650;font-variant-numeric:tabular-nums;line-height:1.5rem}.stat .ss{color:var(--faint);font-size:var(--text-caption);line-height:1.125rem}
+.stat .sl{color:var(--muted);font-size:var(--text-caption);line-height:1.125rem;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.stat .sv{font-size:1.375rem;font-weight:900;font-stretch:80%;font-variant-numeric:tabular-nums;line-height:1.75rem}.stat .ss{color:var(--faint);font-size:var(--text-caption);line-height:1.125rem}
 .hbars{list-style:none;margin:var(--space-2) 0;padding:0}.hbars li{display:grid;grid-template-columns:minmax(5rem,9rem) 1fr auto;gap:var(--space-2) var(--space-3);align-items:center;margin:var(--space-1) 0;font-size:var(--text-small)}
-.hl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hv{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-.track{background:var(--track);border-radius:4px;height:8px;overflow:hidden}.fill{display:block;height:100%;background:var(--chosen);border-radius:4px}.fill.muted{background:var(--unknown)}
-.stack{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--track);margin:var(--space-2) 0;gap:2px}
+.hl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hbars li[class^=g-] .fill{background:var(--g)}.hv{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.track{background:var(--track);height:8px;overflow:hidden}.fill{display:block;height:100%;background:var(--ink)}.fill.muted{background:var(--unknown)}
+.stack{display:flex;height:12px;overflow:hidden;background:var(--track);margin:var(--space-2) 0;gap:2px}
 .legend{list-style:none;padding:0;margin:var(--space-1) 0 var(--space-2);display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4);font-size:var(--text-small);color:var(--muted)}
-.legend strong{color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums}.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:var(--space-1)}
+.legend strong{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}.sw{display:inline-block;width:11px;height:11px;margin-right:var(--space-2);flex:none}
 .k1{background:var(--chosen)}.k2{background:var(--served)}.k3{background:var(--redirect)}.k4{background:var(--hidden)}.k5{background:var(--unknown)}
-svg.cols{width:100%;height:auto;max-height:9rem}svg .col{fill:var(--chosen)}svg .axis{fill:var(--muted);font-size:10px;font-family:var(--font-ui)}svg .val{fill:var(--muted);font-size:9px;font-family:var(--font-ui);font-variant-numeric:tabular-nums}
+svg.cols{width:100%;height:auto;max-height:9rem}svg .col{fill:var(--ink)}svg .axis{fill:var(--muted);font-size:10px;font-family:var(--font-ui)}svg .val{fill:var(--muted);font-size:9px;font-family:var(--font-ui);font-variant-numeric:tabular-nums}
 .cov{color:var(--faint);font-size:var(--text-caption);line-height:1.125rem;margin:var(--space-2) 0 0}.cov.partial{color:var(--warn)}
-.empty{color:var(--faint)}ul.bookmarks{list-style:none;margin:var(--space-4) 0;padding:0;display:grid;gap:var(--space-3)}ul.bookmarks p{margin:var(--space-1) 0}ul.bookmarks .short:has(+details[open]){display:none}
-.banner{background:var(--warn-bg);color:var(--warn);border:0;border-radius:var(--radius-card);padding:var(--space-3) var(--space-4);margin:0 0 var(--space-4)}.banner a{color:inherit}
+.empty{color:var(--faint)}ul.bookmarks{list-style:none;margin:0;padding:0;max-width:44rem;border-top:1px solid var(--ink)}ul.bookmarks>li{padding:var(--space-3) 0;border-bottom:1px solid var(--hair);overflow-wrap:anywhere}ul.bookmarks p{margin:var(--space-1) 0}.bmeta{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--space-3);font-size:var(--text-caption);color:var(--muted)}.bmeta b{font-size:var(--text-body);color:var(--ink)}.bmeta .sw{margin-right:var(--space-1)}.blink{font-size:var(--text-small);font-weight:600}ul.bookmarks .short:has(+details[open]){display:none}
+.banner{background:var(--warn-bg);color:var(--warn);border:0;border-left:5px solid var(--warn);padding:var(--space-3) var(--space-4);margin:0 0 var(--space-5)}.banner a{color:inherit}
+
+/* Tables: a 5 px rule under the heads, hairline ink between rows, like the label's rows. */
 table{width:100%;border-collapse:collapse;font-size:var(--text-small);line-height:1.25rem}th,td{text-align:left;padding:var(--space-2);border-bottom:1px solid var(--rule);vertical-align:top}
-/* Rows that hold controls: every cell on the row's centre line, so the text lines up with the select and the buttons. */
 tr:has(> td > :is(button,select,.tags))>td{vertical-align:middle}
-th{color:var(--muted);font-weight:600;font-size:var(--text-caption)}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+th{color:var(--ink);font-weight:700;font-size:var(--text-caption);border-bottom:5px solid var(--ink);vertical-align:bottom}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+th small{display:block;font-weight:400;color:var(--muted)}
 th:first-child,td:first-child{padding-left:0}th:last-child,td:last-child{padding-right:0}
 .brk{overflow-wrap:anywhere}
 .tablewrap{overflow-x:auto;overscroll-behavior-x:contain}
-/* Sized for the longest values: "168 h 59 min", the widest category with "(automatic)", all three tag buttons. */
-table.fixed{table-layout:fixed}col.c-num{width:7.5rem}col.c-cat{width:15.75rem}col.c-tag{width:16rem}
+table.fixed{table-layout:fixed}col.c-num{width:7.5rem}col.c-cat{width:12rem}col.c-tag{width:16rem}
 .tags{display:inline-flex;flex-wrap:wrap;gap:var(--space-1)}
-code{font:inherit;font-size:.92em;font-variant-numeric:tabular-nums;background:var(--track);border-radius:4px;padding:0 .3em}
+svg.spark{width:8rem;height:1.5rem;display:block}svg.spark polyline{fill:none;stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.bigsearch{display:flex;gap:var(--space-2);max-width:44rem;margin-bottom:var(--space-5)}.bigsearch input[type=search]{flex:1;min-width:0;font-size:1.25rem;height:3rem;margin:0}.bigsearch button{height:3rem;margin:0}
+.results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:var(--space-6)}.results h2 .hint{font-family:var(--font-ui);font-stretch:100%;font-size:var(--text-caption);font-weight:400;margin-left:var(--space-2)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+body:has(.bigsearch) header .find{visibility:hidden}
+ul.links{list-style:none;margin:0;padding:0;columns:2 12rem;column-gap:var(--space-5)}ul.links li{padding:var(--space-1) 0;break-inside:avoid}ul.links a{font-weight:600}
+details.inner>summary{color:var(--ink);font-weight:700}
+code{font:inherit;font-size:.92em;font-variant-numeric:tabular-nums;background:var(--track);padding:0 .3em}
 .goal{display:flex;justify-content:space-between;gap:var(--space-3);padding:var(--space-2) 0;border-bottom:1px solid var(--rule)}.goal:last-child{border:0}
 .goal>:first-child{min-width:0;overflow-wrap:anywhere}.goal .gs{font-size:var(--text-caption);color:var(--muted);text-align:right;flex:0 1 auto;max-width:55%;font-variant-numeric:tabular-nums}.goal .met{color:var(--good)}
-label{display:block;font-weight:600;font-size:var(--text-small);margin:var(--space-3) 0 var(--space-1)}.hint{color:var(--faint);font-size:var(--text-caption);font-weight:400}
-input[type=text],input[type=number],input[type=search],select,textarea{font:inherit;width:100%;padding:var(--space-2) var(--space-3);border:1px solid var(--control);border-radius:var(--radius);background:var(--field);color:var(--ink);font-size:16px;line-height:1.5rem}
-input[type=text],input[type=number],input[type=search],select{height:2.5rem;padding-block:0}
-/* Selects draw their own chevron, so the text sits the same in both themes and every browser. */
+
+/* Fields: square, ink-ruled. An inline select reads as underlined text you can change; it is still a real select. */
+label{display:block;font-weight:700;font-size:var(--text-small);margin:var(--space-3) 0 var(--space-1)}.hint{color:var(--faint);font-size:var(--text-caption);font-weight:400}
+input[type=text],input[type=number],input[type=search],input[type=time],select,textarea{font:inherit;width:100%;padding:var(--space-2) var(--space-3);border:1.5px solid var(--control);border-radius:0;background:var(--field);color:var(--ink);font-size:16px;line-height:1.5rem}
+input[type=text],input[type=number],input[type=search],input[type=time],select{height:2.5rem;padding-block:0}
 select{appearance:none;-webkit-appearance:none;padding-right:2.25rem;background-image:var(--chevron);background-repeat:no-repeat;background-position:right var(--space-3) center;background-size:12px 8px;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
-:root{--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23465247' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
-:root[data-theme=dark]{--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23a4b3a6' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
-@media (prefers-color-scheme:dark){:root[data-theme=auto]{--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23a4b3a6' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}}
+select.inline{width:auto;max-width:100%;height:auto;min-height:1.75rem;border:0;border-bottom:1.5px solid var(--ink);background-color:transparent;padding:0 1.25rem 0 0;background-position:right 2px center;background-size:10px 7px;font-weight:600;font-size:var(--text-small);line-height:1.5rem}
+select.inline.unset{color:var(--muted);border-bottom-style:dashed;border-bottom-color:var(--faint);font-weight:500}
+@media (pointer:coarse){select.inline{min-height:2.5rem;font-size:16px}}
+:root{--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23000000' stroke-width='2' stroke-linecap='square'/%3E%3C/svg%3E")}
+:root[data-theme=dark]{--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23f2f2f2' stroke-width='2' stroke-linecap='square'/%3E%3C/svg%3E")}
+@media (prefers-color-scheme:dark){:root[data-theme=auto]{--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23f2f2f2' stroke-width='2' stroke-linecap='square'/%3E%3C/svg%3E")}}
 @media (pointer:fine){table select{font-size:var(--text-small)}}
-input[type=checkbox],input[type=radio]{accent-color:var(--chosen);width:1rem;height:1rem;margin:0}
+input[type=checkbox],input[type=radio]{accent-color:var(--ink);width:1rem;height:1rem;margin:0}
 textarea{min-height:6rem;font-size:var(--text-small);line-height:1.25rem;font-variant-numeric:tabular-nums}@media (pointer:coarse){textarea{font-size:16px}}
 .row{display:grid;gap:0 var(--space-4);grid-template-columns:repeat(auto-fill,minmax(12rem,1fr))}.row>div{display:flex;flex-direction:column;justify-content:flex-end}.row>.whole{grid-column:1/-1;max-width:26rem}
-/* The box on the centre of the label's first line: (20 px line − 16 px box) / 2. */
 .check{display:flex;gap:var(--space-2);align-items:flex-start;font-weight:400;line-height:1.25rem;cursor:pointer}.check input{flex:none;margin-top:2px}
-/* A fieldset is a card with its legend as the title inside it (floated, so it sits in the box instead of on its border). */
-fieldset{border:1px solid var(--rule);border-radius:var(--radius-card);padding:var(--space-4) var(--space-5) var(--space-5);margin:0 0 var(--space-5);background:var(--panel);min-width:0}
-legend{float:left;width:100%;padding:0;margin:0 0 var(--space-1);font-weight:700;font-size:var(--text-h2);line-height:1.5rem;letter-spacing:-.01em}legend+*{clear:both}
-:is(fieldset,.card) fieldset{background:none;border-radius:var(--radius);padding:var(--space-3) var(--space-4)}:is(fieldset,.card) fieldset legend{font-size:var(--text-small);line-height:1.25rem}
-.toast{position:fixed;bottom:calc(var(--space-4) + env(safe-area-inset-bottom,0px));left:50%;background:var(--ink);color:var(--packet);font-size:var(--text-small);padding:var(--space-3) var(--space-4);border-radius:var(--radius);opacity:0;transform:translate(-50%,.5rem);transition:opacity .15s var(--ease-out),transform .15s var(--ease-out);pointer-events:none;max-width:90vw}
+fieldset{border:0;border-top:5px solid var(--ink);border-radius:0;padding:var(--space-3) 0 var(--space-5);margin:0 0 var(--space-6);background:none;min-width:0}
+legend{float:left;width:100%;padding:0;margin:0 0 var(--space-2);font-family:var(--font-title);font-weight:900;font-stretch:76%;font-size:var(--text-h2);line-height:1.1}legend+*{clear:both}
+:is(fieldset,.card) fieldset{border-top-width:1px;padding:var(--space-2) 0 var(--space-3);margin-bottom:var(--space-3)}:is(fieldset,.card) fieldset legend{font-family:var(--font-ui);font-stretch:100%;font-size:var(--text-small);line-height:1.25rem;font-weight:800}
+.toast{position:fixed;bottom:calc(var(--space-4) + env(safe-area-inset-bottom,0px));left:50%;background:var(--ink);color:var(--packet);font-size:var(--text-small);font-weight:600;padding:var(--space-3) var(--space-4);opacity:0;transform:translate(-50%,.5rem);transition:opacity .15s var(--ease-out),transform .15s var(--ease-out);pointer-events:none;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%);transition-duration:.2s}
-.code{font-size:1.75rem;font-weight:700;line-height:2.25rem;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+/* Beside a control: Saved (it fades), or what went wrong (it stays). */
+.said{font-size:var(--text-caption);font-weight:700;margin-left:var(--space-2);white-space:nowrap;transition:opacity .4s var(--ease-out)}.said.gone{opacity:0}.said.err{color:var(--danger);white-space:normal}
+.code{font-size:1.75rem;font-weight:800;line-height:2.25rem;letter-spacing:.08em;font-variant-numeric:tabular-nums}
 details summary{cursor:pointer;color:var(--muted);font-size:var(--text-small);padding:var(--space-2) 0}details summary:active{opacity:.6}
-.pill{display:inline-block;padding:0 var(--space-2);border-radius:99px;background:var(--track);font-size:var(--text-caption);line-height:1.25rem;font-weight:500;color:var(--muted)}
-.pill.alert{background:var(--warn-bg);color:var(--warn)}
-.weeknav{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap;margin:0 0 var(--space-5)}.weeknav h1{font-size:var(--text-body);line-height:1.5rem;font-weight:600;letter-spacing:0;color:var(--muted);margin:0 var(--space-2);font-variant-numeric:tabular-nums}
+.pill{display:inline-block;padding:0 var(--space-2);border:1.5px solid var(--ink);font-size:var(--text-caption);line-height:1.125rem;font-weight:700;color:var(--ink)}
+.pill.alert{background:var(--warn-bg);color:var(--warn);border-color:var(--warn)}
+.weektitle{margin-bottom:var(--space-5)}.weektitle .back{margin-left:auto}
+.weeknav{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap;margin:0 0 var(--space-5)}.weeknav h1{font-size:var(--text-body);line-height:1.5rem;font-weight:700;font-stretch:100%;letter-spacing:0;color:var(--muted);margin:0 var(--space-2);font-variant-numeric:tabular-nums;border:0;padding:0}
 .weeknav .btn{min-width:2.5rem;text-align:center;font-size:var(--text-body)}
-/* The label spans both rows; with the lower row 1fr its extra height goes there, so the lead's row is the lead's height and the rest starts right under it, however much of the page has arrived. */
+
+/* The week: the lead and the rest on the left, the label pinned on the right. */
 .report{display:grid;gap:var(--space-6) var(--space-8);grid-template-columns:minmax(0,1fr) 22.5rem;grid-template-rows:auto 1fr;grid-template-areas:"lead facts" "rest facts";align-items:start}
-.lead-col{grid-area:lead;min-width:0}.facts-col{grid-area:facts;position:sticky;top:4.75rem}@media (max-height:42rem){.facts-col{position:static}}.rest-col{grid-area:rest;min-width:0}
+.lead-col{grid-area:lead;min-width:0}.facts-col{grid-area:facts;position:sticky;top:5.25rem}@media (max-height:42rem){.facts-col{position:static}}.rest-col{grid-area:rest;min-width:0}
 .lead{font-family:var(--font-serif);font-size:1.875rem;line-height:2.375rem;font-weight:400;letter-spacing:-.01em;margin:0;max-width:32ch;text-wrap:pretty}
 .letter{font-family:var(--font-serif);font-size:1.125rem;line-height:1.75rem;max-width:36rem;margin:var(--space-5) 0 0}.letter p{margin:0 0 var(--space-4)}
-.letter .q span{display:block;font-family:var(--font-ui);font-size:var(--text-caption);font-weight:600;color:var(--muted);margin-bottom:var(--space-1)}
-/* The label: black on white paper in both themes, a printed label on the packet. */
-.facts{container-type:inline-size;color-scheme:light;background:var(--label-paper);color:var(--label-ink);border:1px solid var(--label-ink);padding:2px 8px 8px;font-family:var(--font-ui);font-variant-numeric:tabular-nums;line-height:1.3}
+.letter .q span{display:block;font-family:var(--font-ui);font-size:var(--text-caption);font-weight:700;color:var(--muted);margin-bottom:var(--space-1)}
+/* The label: black on white paper in both themes. */
+.facts{container-type:inline-size;color-scheme:light;background:var(--label-paper);color:var(--label-ink);border:1.5px solid var(--label-ink);padding:2px 8px 8px;font-family:var(--font-ui);font-variant-numeric:tabular-nums;line-height:1.3}
+:root[data-theme=dark] .facts{border-color:var(--label-paper)}
 .facts h2{font-family:var(--font-title);font-size:15.3cqi;font-weight:900;font-stretch:76%;letter-spacing:0;line-height:1;margin:0 0 2px;white-space:nowrap;color:inherit}
-.facts .serv{margin:0;padding:2px 0 4px;border-top:1px solid var(--label-ink);border-bottom:10px solid var(--label-ink);font-size:.9375rem}
+.facts .serv{margin:0;padding:2px 0 5px;border-top:1px solid var(--label-ink);border-bottom:10px solid var(--label-ink);font-size:.9375rem}
 .facts .serv b{font-weight:800;font-size:1.0625rem}.facts .serv b+b{float:right}
 .facts .cal{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:0 var(--space-2);padding:4px 0 2px;border-bottom:5px solid var(--label-ink);font-weight:900;font-size:min(1.5rem,7.4cqi);line-height:1.05}
 .facts .cal>span:first-child{white-space:nowrap}.facts .cal small{display:block;font-size:.75rem;font-weight:700;letter-spacing:0;margin-bottom:2px}.facts .cal .big{font-size:min(2rem,9.4cqi);font-stretch:88%;letter-spacing:-.01em;white-space:nowrap;margin-left:auto}
@@ -293,42 +381,125 @@ details summary{cursor:pointer;color:var(--muted);font-size:var(--text-small);pa
 .facts .r b{font-weight:800}.facts .r.sub{padding-left:var(--space-4)}.facts .r.rule{border-bottom-width:5px}.facts .of{font-weight:400}
 .facts .d{font-weight:800;white-space:nowrap;text-align:right}
 .facts .foot{margin:var(--space-1) 0 0;padding-top:var(--space-1);border-top:10px solid var(--label-ink);font-size:.75rem;line-height:1.35}
+.facts .mix{display:flex;height:22px;margin:4px 0;border:1.5px solid var(--label-ink)}
+.facts .lg{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px var(--space-3);font-size:.8125rem;padding:2px 0 6px;border-bottom:1px solid var(--label-ink)}.facts .lg span{display:flex;align-items:center;min-width:0}.facts .lg b{font-weight:800;text-align:right}
+.facts .how{display:flex;gap:var(--space-4);font-size:.75rem;font-weight:700;padding:4px 0}.facts .how i{display:inline-block;width:20px;height:9px;margin-right:6px;vertical-align:-1px;background-color:#444}
 .block{margin:var(--space-7) 0 0}.block>h2{margin:0 0 var(--space-3)}.rest-col>.block:first-child{margin-top:var(--space-2)}
-figure.days{margin:0;max-width:34rem}figure.days svg{width:100%;height:auto;display:block}
-figure.days .col{fill:var(--chosen)}figure.days .future{fill:var(--rule)}figure.days .zero{fill:var(--unknown)}figure.days .avg{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;opacity:.7}
+figure.days{margin:0;max-width:40rem}figure.days svg{width:100%;height:auto;display:block}
+figure.days .col{fill:var(--ink)}figure.days .kc{fill:var(--g)}figure.days .ku{fill:var(--g);opacity:.35}figure.days .stp{fill:var(--packet);opacity:.85}figure.days .future{fill:var(--hair)}figure.days .zero{fill:var(--unknown)}figure.days .avg{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;opacity:.7}
 figure.days .axis{fill:var(--muted);font-size:10px;font-family:var(--font-ui)}figure.days .axis.later{fill:var(--faint)}figure.days .val{fill:var(--muted);font-size:9.5px;font-family:var(--font-ui);font-variant-numeric:tabular-nums}
-@media (max-width:30rem){figure.days .axis{font-size:11.5px}figure.days .val{font-size:11px}}figure.days figcaption{font-size:var(--text-caption);color:var(--muted);margin-top:var(--space-2)}.dash{display:inline-block;width:1.2rem;border-top:1.5px dashed var(--ink);vertical-align:middle;margin-right:var(--space-2);opacity:.7}
-ol.sources{list-style:none;margin:0;padding:0;max-width:34rem}ol.sources li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-1) var(--space-3);padding:var(--space-2) 0}
-.sources .st{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}.sources .sb{grid-column:1/-1;height:4px;border-radius:2px;background:var(--track);overflow:hidden}.sources .sb span{display:block;height:100%;background:var(--chosen);border-radius:2px}
-ul.goals{list-style:none;margin:0;padding:0;max-width:34rem}.goal .gs .met,.goal .gs .off{display:block;font-weight:650}.nw{white-space:nowrap}.goal .gs .met{color:var(--good)}.goal .gs .off{color:var(--off)}
-details.more{border-top:1px solid var(--rule);max-width:34rem}details.more:last-child{border-bottom:1px solid var(--rule)}
+@media (max-width:30rem){figure.days .axis{font-size:11.5px}figure.days .val{font-size:11px}}figure.days figcaption{font-size:var(--text-caption);color:var(--muted);margin-top:var(--space-2);display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-5)}figure.days .key i{display:inline-block;width:16px;height:8px;margin:0 4px 0 6px;background:var(--muted)}figure.days .key i:first-child{margin-left:0}figure.days .key i.st{background-image:repeating-linear-gradient(135deg,var(--stripe) 0 2px,transparent 2px 5px)}.dash{display:inline-block;width:1.2rem;border-top:1.5px dashed var(--ink);vertical-align:middle;margin-right:var(--space-2);opacity:.7}
+ol.sources{list-style:none;margin:0;padding:0;max-width:52rem}ol.sources li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-1) var(--space-3);padding:var(--space-2) 0}
+.sources .st{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}ol.sources .gbar{grid-column:1/-1;height:8px}ol.sources .sn .sw{vertical-align:middle}.sources .sb{grid-column:1/-1;height:4px;background:var(--track);overflow:hidden}.sources .sb span{display:block;height:100%;background:var(--ink)}
+ul.goals{list-style:none;margin:0;padding:0;max-width:52rem}.goal .gs .met,.goal .gs .off{display:block;font-weight:700}.nw{white-space:nowrap}.goal .gs .met{color:var(--good)}.goal .gs .off{color:var(--off)}
+details.more{border-top:1px solid var(--rule);max-width:52rem}details.more:last-child{border-bottom:1px solid var(--rule)}
 details.more>summary{list-style:none;display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-4);padding:var(--space-3) 0;color:var(--ink);font-size:var(--text-body)}
-details.more>summary::-webkit-details-marker{display:none}details.more>summary .mt{font-weight:600;display:flex}details.more>summary .mt::before{content:"+";flex:0 0 1.25rem;color:var(--muted);font-weight:400}
+details.more>summary::-webkit-details-marker{display:none}details.more>summary .mt{font-weight:700;display:flex}details.more>summary .mt::before{content:"+";flex:0 0 1.25rem;color:var(--muted);font-weight:400}
 details.more[open]>summary .mt::before{content:"–"}details.more>summary .mk{color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;min-width:0;text-wrap:balance}
 details.more .mb{padding:0 0 var(--space-4) 1.25rem}details.more .mb .lede{font-size:var(--text-small);margin-bottom:var(--space-3)}
-footer.site{max-width:72rem;margin:0 auto;padding:var(--space-4) max(var(--space-4),env(safe-area-inset-right,0px)) calc(var(--space-8) + env(safe-area-inset-bottom,0px)) max(var(--space-4),env(safe-area-inset-left,0px));display:flex;justify-content:flex-end;align-items:center;gap:var(--space-3);color:var(--faint);font-size:var(--text-caption)}
+
+/* Colour by kind: --g is the row's group; solid is chosen, striped is served. */
+.gbar{display:flex;height:12px;width:100%}.gbar i,.gbar b,.facts .mix i,.facts .mix b{display:block;height:100%;flex:none}
+.gbar i,.facts .mix i{background:var(--g,var(--g-unset))}
+.gbar b,.facts .mix b,.facts .how i.st{background-color:var(--g,var(--g-unset));background-image:repeating-linear-gradient(135deg,var(--stripe) 0 2px,transparent 2px 5px)}
+.facts .mix b,.facts .how i.st{background-image:repeating-linear-gradient(135deg,rgb(255 255 255 / .85) 0 2px,transparent 2px 5px)}
+.facts .mix i,.facts .mix b{flex:var(--f) 1 0}
+.g-social{--g:var(--g-social)}.g-news{--g:var(--g-news)}.g-tech{--g:var(--g-tech)}.g-learn{--g:var(--g-learn)}.g-fun{--g:var(--g-fun)}.g-money{--g:var(--g-money)}.g-other{--g:var(--g-other)}.g-unset{--g:var(--g-unset)}
+.facts .g-social{--g:#cc79a7}.facts .g-news{--g:#d55e00}.facts .g-tech{--g:#0072b2}.facts .g-learn{--g:#009e73}.facts .g-fun{--g:#e69f00}.facts .g-money{--g:#56b4e9}.facts .g-other{--g:#7a7a7a}.facts .g-unset{--g:#c4c4c4}
+.sw.g{background:var(--g)}
+.gbar u,.facts .mix u{display:block;height:100%;text-decoration:none;background:var(--g,var(--g-unset));opacity:.35}.gbar u{flex:none}.facts .mix u{flex:var(--f) 1 0}
+.seg a.segl{display:block;padding:var(--space-1) var(--space-3);font-size:var(--text-caption);font-weight:600;line-height:1.25rem;color:var(--ink);text-decoration:none}.seg a.segl+a.segl{border-left:1.5px solid var(--ink)}.seg a.segl[aria-current=page]{background:var(--ink);color:var(--packet);font-weight:700}
+
+/* Sources: the table on the left, its own label on the right. */
+.srcpage{display:grid;grid-template-columns:minmax(0,1fr) 20rem;gap:var(--space-6);align-items:start}
+.srcpage .facts{position:sticky;top:5.25rem}
+table.src{table-layout:fixed;font-size:var(--text-small)}
+table.src col.time{width:6rem}table.src col.gcol{width:8rem}table.src col.vs{width:5.75rem}table.src col.ch{width:5.25rem}table.src col.cat{width:11.25rem}table.src col.tag{width:6.75rem}
+table.src td{height:2.5rem;vertical-align:middle;padding-block:var(--space-1);position:relative}
+table.src .said{position:absolute;right:0;top:50%;transform:translateY(-50%);background:var(--packet);padding-left:var(--space-1)}table.src .said.err{position:static;transform:none;display:block}
+table.src td.site{font-weight:700;font-size:var(--text-body);overflow-wrap:break-word}table.src td.site small{font-weight:400;color:var(--muted);font-size:var(--text-caption);margin-left:var(--space-2);white-space:nowrap}
+table.src td.time{font-weight:800;font-size:var(--text-body);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.src td.gcol{padding-left:var(--space-5)}
+table.src td.vs,table.src td.ch{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}table.src td.ch{padding-right:var(--space-4)}
+table.src .flat{color:var(--faint);font-weight:400}
+table.src td.cat{padding-left:var(--space-4);white-space:nowrap}table.src td.cat select{max-width:calc(100% - 20px)}table.src td.cat .sw{vertical-align:middle;margin-right:var(--space-2)}
+table.src tr.top3 td{border-bottom-width:5px}
+table.src th.r{text-align:right}
+.new{display:inline-block;font-size:.75rem;font-weight:800;border:1.5px solid var(--ink);padding:0 4px;line-height:1.05rem}
+.src-foot{font-size:var(--text-caption);border-top:10px solid var(--ink);padding-top:var(--space-2);margin:0 0 var(--space-7)}
+.src-foot+h2,.srcpage h2.acc{margin-top:var(--space-7)}
+
+/* Settings: everyday choices as sentences you fill in; the rest under Advanced, in human units, each with its default. */
+.settings{max-width:54rem}.settings>h1{border-bottom:10px solid var(--ink);padding-bottom:var(--space-2);margin:0 0 var(--space-2)}.settings>h1+.sset{border-top:0}
+.sset{border-top:5px solid var(--ink);padding:var(--space-3) 0 var(--space-6)}
+.sset h3{margin:var(--space-5) 0 var(--space-2)}.sset h3:first-child{margin-top:var(--space-2)}
+.sentence{font-size:1.125rem;line-height:2.5rem;margin:0 0 var(--space-2);max-width:48rem}
+.sentence select.inline{font-size:inherit;font-weight:700;line-height:1.75rem}
+label.check.inline{display:inline;margin:0;font-size:inherit;font-weight:400;line-height:inherit;cursor:pointer}label.check.inline input{margin:0 var(--space-2) 0 0;vertical-align:-2px}
+.unit{display:inline-flex;align-items:center;gap:var(--space-2);white-space:nowrap}.unit input{width:7.5rem;text-align:right}
+.unit.inline{gap:2px}.unit.inline input{width:4.5rem;height:2rem;border:0;border-bottom:1.5px solid var(--ink);padding:0 2px;font-weight:700;font-size:inherit;text-align:left;background:transparent}
+.note{font-size:var(--text-small);color:var(--muted);max-width:44rem;margin:var(--space-1) 0 var(--space-3)}
+.chipset{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 var(--space-2)}
+label.chip{display:inline-flex;position:relative;margin:0;font-weight:600;font-size:var(--text-small);cursor:pointer}
+label.chip input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
+label.chip span{border:1.5px solid var(--ink);padding:var(--space-1) var(--space-3);line-height:1.25rem}
+label.chip input:checked+span{background:var(--ink);color:var(--packet)}label.chip input:focus-visible+span{outline:3px solid var(--focus);outline-offset:2px}
+ul.chips{list-style:none;display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0 0 var(--space-2)}
+ul.chips li{display:inline-flex;align-items:center;border:1.5px solid var(--ink);padding-left:var(--space-3);font-weight:600;font-size:var(--text-small)}
+button.x{border:0;background:none;min-height:2rem;padding:0 var(--space-2);font-size:1.125rem;font-weight:400;line-height:1}
+.add{display:flex;gap:var(--space-2);max-width:30rem;align-items:center}.add input{flex:1 1 auto;min-width:0}.add select.inline{flex:none}
+ul.pairs{list-style:none;padding:0;margin:0 0 var(--space-2);max-width:36rem}
+ul.pairs li{display:flex;align-items:center;gap:var(--space-3);border-bottom:1px solid var(--hair);padding:2px 0}ul.pairs .k{flex:1 1 auto;min-width:0;font-weight:600;overflow-wrap:anywhere}
+details.adv{border-top:5px solid var(--ink);margin-top:var(--space-2)}
+details.adv>summary{list-style:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-4);padding:var(--space-3) 0;color:var(--ink)}
+details.adv>summary::-webkit-details-marker{display:none}
+details.adv>summary>span:first-child{font-family:var(--font-title);font-weight:900;font-stretch:76%;font-size:var(--text-h2);line-height:1.1}
+details.adv>summary>span:first-child::after{content:" +";font-weight:400}details.adv[open]>summary>span:first-child::after{content:" –"}
+details.adv .sset{border-top:0;padding-top:0}
+.fields{max-width:48rem;border-top:1px solid var(--ink)}
+.frow{display:grid;grid-template-columns:minmax(0,1fr) auto 9.5rem;align-items:center;gap:var(--space-1) var(--space-4);padding:var(--space-1) 0;border-bottom:1px solid var(--hair);min-height:3rem}
+.frow label,.frow .lbl{margin:0;font-weight:600;font-size:var(--text-small)}.frow label .hint{display:block}
+.frow button.text{justify-self:start;color:var(--muted);font-weight:600}
+.frow .said{grid-column:1/-1}
+@media (max-width:40rem){.frow{grid-template-columns:minmax(0,1fr) auto}.frow button.text{grid-column:1/-1}.sentence{font-size:1rem;line-height:2.25rem}}
+/* Goals: each target a sentence with its blanks, its status for this week beside it. */
+ul.goallist{list-style:none;margin:0 0 var(--space-3);padding:0;border-top:1px solid var(--ink)}
+li.goalrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,auto) auto;align-items:center;gap:var(--space-1) var(--space-4);border-bottom:1px solid var(--hair);padding:var(--space-1) 0}
+li.goalrow .sentence{margin:0}li.goalrow input[type=number],li.goalrow input[type=text]{display:inline-block;height:2rem;border:0;border-bottom:1.5px solid var(--ink);padding:0 2px;font-weight:700;font-size:inherit;background:transparent;text-align:center}
+li.goalrow input[type=text]{text-align:left;max-width:100%}
+li.goalrow .gs{font-size:var(--text-caption);color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}li.goalrow .gs .met,li.goalrow .gs .off{display:block;font-weight:700}
+li.goalrow .said{grid-column:1/-1}
+.goal-add{margin-top:var(--space-3)}
+@media (max-width:40rem){li.goalrow{grid-template-columns:minmax(0,1fr) auto}li.goalrow .sentence{grid-area:1/1}li.goalrow .x{grid-area:1/2}li.goalrow .gs{grid-area:2/1/3/3;text-align:left}li.goalrow .gs .met,li.goalrow .gs .off{display:inline;margin-left:var(--space-2)}}
+footer.site{display:none}
 /* Auto / Light / Dark. The segment that is on follows <html data-theme>, set in <head> before the first paint. */
-.seg{display:inline-flex;gap:2px;padding:2px;background:var(--track);border-radius:var(--radius)}
-.seg label{position:relative;margin:0;padding:var(--space-1) var(--space-3);border-radius:6px;font-size:var(--text-caption);font-weight:500;line-height:1.25rem;color:var(--muted);cursor:pointer}
+.seg{display:inline-flex;gap:0;padding:0;border:1.5px solid var(--ink)}
+.seg label{position:relative;margin:0;padding:var(--space-1) var(--space-3);font-size:var(--text-caption);font-weight:600;line-height:1.25rem;color:var(--ink);cursor:pointer}
+.seg label+label{border-left:1.5px solid var(--ink)}
 .seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-.seg label:has(input:focus-visible){outline:3px solid var(--chosen);outline-offset:1px}
-:root[data-theme=auto] .seg [data-v=auto],:root[data-theme=light] .seg [data-v=light],:root[data-theme=dark] .seg [data-v=dark]{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgb(0 0 0 / .15)}
-.seg label:active{color:var(--ink);background:color-mix(in srgb,var(--panel) 55%,transparent)}
-@media (hover:hover) and (pointer:fine){.seg label:hover{color:var(--ink)}}
+.seg label:has(input:focus-visible){outline:3px solid var(--focus);outline-offset:1px}
+:root[data-theme=auto] .seg [data-v=auto],:root[data-theme=light] .seg [data-v=light],:root[data-theme=dark] .seg [data-v=dark]{background:var(--ink);color:var(--packet);font-weight:700}
+.seg label:active{background:var(--track)}
+@media (hover:hover) and (pointer:fine){.seg label:hover{background:var(--track)}}
 @media (pointer:coarse){.seg label{padding:var(--space-2) var(--space-3)}}
 .appearance .pick{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-4);margin-top:var(--space-2)}.appearance .hint{margin:0}
+@media (max-width:64rem){.srcpage{grid-template-columns:minmax(0,1fr)}.srcpage .facts{position:static;max-width:24rem}}
 @media (max-width:52rem){.report{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"lead" "facts" "rest";gap:var(--space-5)}.facts-col{position:static;max-width:24rem}.lead{font-size:1.5rem;line-height:2rem}}
-@media (max-width:48rem){nav.main{-webkit-mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent);mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent)}.bar{gap:var(--space-3)}}
-@media (max-width:40rem){.hbars li{grid-template-columns:1fr auto;row-gap:var(--space-1)}.hbars .hl{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}h1{font-size:1.5rem;line-height:2rem}
-.card{padding:var(--space-4)}fieldset{padding:var(--space-4)}.block{margin-top:var(--space-6)}
-.goal{flex-direction:column;gap:var(--space-1)}.goal .gs{text-align:left;max-width:none}}
-/* Below 56rem a table with controls or many columns becomes one card per row. */
+/* Phones: the masthead keeps the wordmark, the four pages and More; search moves into the More menu. */
+@media (max-width:48rem){.bar{gap:var(--space-4);padding-inline:var(--space-4)}.brand{font-size:1.375rem}.brand .label{display:none}nav.main ul{gap:var(--space-4)}.find{display:none}main{padding-inline:var(--space-4)}}
+@media (max-width:40rem){.hbars li{grid-template-columns:1fr auto;row-gap:var(--space-1)}.hbars .hl{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}
+.block{margin-top:var(--space-6)}.goal{flex-direction:column;gap:var(--space-1)}.goal .gs{text-align:left;max-width:none}}
+@media (max-width:26rem){nav.main ul{gap:var(--space-3)}nav.main a,details.menu>summary{font-size:.875rem}}
+/* Below 56rem a table with controls or many columns becomes one block per row. */
 @media (max-width:56rem){table.cards thead,table.cards colgroup{display:none}table.cards,table.cards tbody{display:block}
 table.cards tr{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-4);padding:var(--space-3) 0;border-bottom:1px solid var(--rule)}
-table.cards td{display:block;border:0;padding:0;text-align:left}table.cards td:first-child{flex:1 1 100%;font-weight:600;overflow-wrap:anywhere}
+table.cards td{display:block;border:0;padding:0;text-align:left;height:auto}table.cards td:first-child{flex:1 1 100%;font-weight:700;overflow-wrap:anywhere}
 table.cards td.wide{flex:1 1 100%}table.cards td[data-label]::before{content:attr(data-label) " ";color:var(--faint);font-size:var(--text-caption);font-weight:400}
-table.cards td:empty{display:none}table.cards td.empty{font-weight:400}table.cards select{width:auto;max-width:100%}}
-@media (prefers-reduced-motion:reduce){.toast{transform:translateX(-50%)}}
+table.cards td:empty{display:none}table.cards td.empty{font-weight:400}table.cards select{width:auto;max-width:100%}
+table.src tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-1) var(--space-4)}table.src tr.top3{border-bottom-width:5px}
+table.src td.site{flex:none}table.src td.time{text-align:right}table.src td.gcol{grid-column:1/-1;padding:0}table.src td.vs,table.src td.ch{text-align:left;font-weight:600}
+table.src td.cat{padding:0}table.src td.tag{text-align:right}}
+@media (prefers-reduced-motion:reduce){.toast{transform:translateX(-50%)}.said{transition:none}}
 `;
 
 /** What a Health-page job button says when its job answers: a plain sentence for each job and outcome (part of SCRIPT). */
@@ -357,6 +528,8 @@ export const SCRIPT = `${JOB_MESSAGE}
 const toast=(m)=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),3200)};
 /* A message shown while the tab is in the background waits for you: its timer starts again when the tab is back. */
 document.addEventListener('visibilitychange',()=>{const t=document.getElementById('toast');if(!t.classList.contains('show'))return;clearTimeout(t._h);if(!document.hidden)t._h=setTimeout(()=>t.classList.remove('show'),3200)});
+/* A second click within 4 s confirms: the button says what will happen in the meantime. */
+function armed(b,what){if(b.dataset.armed==='1'){delete b.dataset.armed;return true}const was=b.textContent;b.dataset.armed='1';b.textContent=what+'? Click again';clearTimeout(b._a);b._a=setTimeout(()=>{delete b.dataset.armed;b.textContent=was},4000);return false}
 const EXPIRED="Your sign-in has expired. Reload the page to sign in again.";
 const pl=(n,one,many)=>Number(n).toLocaleString('en-IN')+' '+(n===1?one:many);
 async function api(path,method='GET',body){let r;try{r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)})}catch{throw new Error(navigator.onLine===false?"You're offline.":EXPIRED)}if(r.redirected||r.type==='opaqueredirect')throw new Error(EXPIRED);let j=null;try{j=await r.json()}catch{if(r.ok)throw new Error(EXPIRED)}if(!r.ok)throw new Error((j&&(j.description||j.error))||('HTTP '+r.status));return j}
@@ -382,26 +555,82 @@ document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-a
    /* Same for the token: a placeholder as long as a token (idt_ and 43 characters), so it wraps the same. */
    const o=document.getElementById('token-out'),c=o.querySelector('code');o.hidden=false;c.textContent='·'.repeat(47);
    let r;try{r=await api('/api/tokens','POST',{name})}catch(err){c.textContent='–';throw err}c.textContent=r.token}
-  else if(d.action==='revoke-token'){if(!confirm('Revoke this token? The device stops syncing until it is paired again.'))return;await api('/api/tokens/'+d.id,'DELETE',{});location.reload()}
-  else if(d.action==='revoke-grant'){if(!confirm('Disconnect this app? It will need to sign in again.'))return;await api('/api/grants/'+encodeURIComponent(d.id),'DELETE',{});location.reload()}
+  else if(d.action==='revoke-token'){if(!armed(b,'Revoke: the device stops syncing'))return;await api('/api/tokens/'+d.id,'DELETE',{});const tr=b.closest('tr');b.replaceWith('revoked');tr&&tr.classList.add('gone')}
+  else if(d.action==='revoke-grant'){if(!armed(b,'Disconnect: it signs in again'))return;await api('/api/grants/'+encodeURIComponent(d.id),'DELETE',{});const tr=b.closest('tr');b.replaceWith('disconnected');tr&&tr.classList.add('gone')}
   else if(d.action==='test-email'){const r=await api('/api/test-email','POST',{});toast(r.sent?'Test email sent':'Not sent: '+r.error)}
   else if(d.action==='job'){b.disabled=true;const r=await api('/api/jobs/'+d.job,'POST',{});toast(jobMessage(d.job,r));b.disabled=false}
  }catch(err){toast(err.message);b.disabled=false}});
-document.addEventListener('change',(ev)=>{if(ev.target.id!=='ft')return;const t=ev.target.value;document.getElementById('fstop').hidden=t!=='domain';document.getElementById('facct').hidden=t!=='account'});
-document.addEventListener('change',async(ev)=>{const s=ev.target.closest('[data-action=category]');if(!s)return;try{await api('/api/labels','POST',{target_type:s.dataset.type,target:s.dataset.target,category:s.value||null});toast('Saved')}catch(err){toast(err.message)}});
+document.addEventListener('change',(ev)=>{if(ev.target.id!=='ft')return;const t=ev.target.value,v=document.getElementById('fv');document.getElementById('fstop').hidden=t!=='domain';document.getElementById('facct').hidden=t!=='account';
+ document.getElementById('fplat').hidden=t!=='account';document.getElementById('fwhich').hidden=t==='all';document.getElementById('fall').hidden=t!=='all';
+ v.type=t==='day'?'date':'text';v.value='';v.placeholder={domain:'example.com',account:'@someone',visit:'visit id'}[t]||''});
+/* Beside the control that changed: "Saved" for a moment, or what went wrong until the next try. */
+function said(el,msg,err){const c=el.closest('td,.field')||el.parentElement;let t=c.querySelector(':scope>.said');if(!t){t=document.createElement('span');t.className='said';t.setAttribute('role','status');c.append(t)}t.textContent=msg;t.classList.toggle('err',!!err);t.classList.remove('gone');clearTimeout(t._h);if(!err)t._h=setTimeout(()=>t.classList.add('gone'),1800)}
+const GROUP_OF=${JSON.stringify(GROUP_OF)};
+document.addEventListener('change',async(ev)=>{const s=ev.target.closest('[data-action=category]');if(!s)return;try{await api('/api/labels','POST',{target_type:s.dataset.type,target:s.dataset.target,category:s.value||null});
+  const g=GROUP_OF[s.value||s.dataset.auto]||'unset',row=s.closest('tr');if(row){row.className=row.className.replace(/\bg-[a-z]+/,'g-'+g)}s.classList.toggle('unset',!s.value&&!s.dataset.auto);said(s,'Saved')}catch(err){said(s,err.message,true)}});
+document.addEventListener('change',async(ev)=>{const s=ev.target.closest('[data-action=tagsel]');if(!s)return;try{await api('/api/tags','POST',{target_type:s.dataset.type,target:s.dataset.target,valued:s.value===''?null:s.value==='true'});s.classList.toggle('unset',s.value==='');said(s,'Saved')}catch(err){said(s,err.message,true)}});
 document.addEventListener('submit',async(ev)=>{const f=ev.target;if(!f.dataset.form)return;ev.preventDefault();const btn=f.querySelector('[type=submit]');btn&&(btn.disabled=true);
  try{
   if(f.dataset.form==='settings'){const base=JSON.parse(document.getElementById('settings-json').textContent);await api('/api/settings','PUT',readForm(f,base));toast('Settings saved');setTimeout(()=>location.reload(),600)}
   else if(f.dataset.form==='raw-settings'){await api('/api/settings','PUT',JSON.parse(f.querySelector('textarea').value));toast('Settings saved');setTimeout(()=>location.reload(),600)}
-  else if(f.dataset.form==='forget'){const t=f.target_type.value;const target=t==='all'?'*':f.target.value.trim();
+  else if(f.dataset.form==='forget'){const t=f.target_type.value;let target=t==='all'?'*':f.target.value.trim();if(t==='account'){target=document.getElementById('fplat').value+':'+target.replace(/^@/,'')}
+   if(t!=='all'&&!f.target.value.trim()){toast('Say which '+({domain:'site',account:'account',day:'day',visit:'visit'}[t]||'one'));return}
    const body={target_type:t,target};if(t==='domain'){const c=f.querySelector('input[name=stop]:checked');if(!c){toast('Choose whether to keep recording this site');return}body.stop_recording=c.value==='yes'}
    if(!f.sure.checked){toast('Tick the box to confirm');return}
-   if(t==='all'){const c=prompt('Type "forget everything" to delete all recorded data.');if(c!=='forget everything')return;body.confirm=c}
+   if(t==='all'){const c=document.getElementById('fallc').value.trim().toLowerCase();if(c!=='forget everything'){toast('Type forget everything to confirm');return}body.confirm=c}
    const r=await api('/api/forget','POST',body);toast('Forgotten: '+pl(r.visits,'visit','visits')+', '+pl(r.items,'item','items')+', '+pl(r.spans,'focus span','focus spans')+(r.excluded?". It won't be recorded from now on.":''));setTimeout(()=>location.reload(),1600)}
   else if(f.dataset.form==='list'){const r=await api('/api/lists/import','POST',{csv:f.csv.value,source:f.source.value});toast('Imported '+pl(r.imported,'domain','domains'))}
  }catch(err){toast(err.message)}finally{btn&&(btn.disabled=false)}});
 {const nv=document.querySelector('nav.main'),na=nv&&nv.querySelector('[aria-current]');if(na&&nv.scrollWidth>nv.clientWidth)nv.scrollLeft=na.offsetLeft-(nv.clientWidth-na.offsetWidth)/2}
 for(const el of document.querySelectorAll('[data-tz-select]')){try{const cur=el.dataset.value;for(const z of Intl.supportedValuesOf('timeZone')){const o=document.createElement('option');o.value=o.textContent=z;if(z===cur)o.selected=true;el.append(o)}}catch{}}
+/* Settings save as you change them: one at a time, in order, and the page keeps the copy the server stored. */
+const SJ=document.getElementById('settings-json');let S=SJ?JSON.parse(SJ.textContent):null,SQ=Promise.resolve();
+function getPath(o,p){return p.split('.').reduce((c,k)=>c==null?c:c[k],o)}
+function saveS(mut,el){SQ=SQ.then(async()=>{const next=structuredClone(S);mut(next);try{S=await api('/api/settings','PUT',next);said(el,'Saved');return true}catch(err){said(el,err.message,true);return false}});return SQ}
+const HOST=(v)=>v.trim().toLowerCase().replace(/^[a-z]+:[/][/]/,'').replace(/[/].*$/,'').replace(/^www[.]/,'');
+document.addEventListener('change',async(ev)=>{const el=ev.target;if(!S||!el.closest('[data-autosave]'))return;
+ if(el.matches('[data-group]')){const p=el.dataset.group;const v=[...document.querySelectorAll('[data-group="'+p+'"]:checked')].map(c=>c.value);return saveS(s=>setPath(s,p,v),el.closest('.field')||el)}
+ if(!el.matches('[data-path]'))return;const p=el.dataset.path,t=el.dataset.type,sc=Number(el.dataset.scale||1);let v;
+ if(t==='bool')v=el.checked;else if(t==='num'){if(el.value.trim()===''||!Number.isFinite(Number(el.value)))return said(el,'Enter a number',true);v=Math.round(Number(el.value)*sc*1e6)/1e6}else v=el.value;
+ const ok=await saveS(s=>setPath(s,p,v),el);if(!ok||t!=='num')return;
+ const back=+(getPath(S,p)/sc).toFixed(sc===1?0:2);if(String(back)!==el.value&&el.tagName==='INPUT'){el.value=back;said(el,'Saved as '+back)}
+ const r=el.closest('.frow')?.querySelector('[data-action=reset]');if(r)r.hidden=String(back)===r.dataset.def});
+document.addEventListener('click',(ev)=>{const b=ev.target.closest('[data-action]');if(!b||!S)return;const a=b.dataset.action;
+ if(a==='reset'){const i=document.getElementById(b.dataset.for);i.value=b.dataset.def;i.dispatchEvent(new Event('change',{bubbles:true}));return}
+ if(a==='tz-here'){const z=b.dataset.tz,sel=document.getElementById('tz');sel.value=z;sel.dispatchEvent(new Event('change',{bubbles:true}));b.hidden=true;return}
+ const L=b.closest('[data-list]');if(L&&(a==='list-add'||a==='list-del')){const p=L.dataset.list,ul=L.querySelector('ul');
+  if(a==='list-del'){const v=b.dataset.value;saveS(s=>setPath(s,p,(getPath(s,p)||[]).filter(x=>x!==v)),L).then(ok=>ok&&b.closest('li').remove());return}
+  const inp=L.querySelector('input');let v=L.dataset.kind==='host'?HOST(inp.value):inp.value.trim().toLowerCase();if(!v)return inp.focus();
+  if((getPath(S,p)||[]).includes(v)){inp.value='';return said(L,'Already listed')}
+  saveS(s=>setPath(s,p,[...(getPath(s,p)||[]),v]),L).then(ok=>{if(!ok)return;const li=document.createElement('li'),sp=document.createElement('span'),x=document.createElement('button');sp.textContent=v;x.type='button';x.className='x';x.dataset.action='list-del';x.dataset.value=v;x.setAttribute('aria-label','Remove '+v);x.textContent='×';li.append(sp,x);ul.append(li);inp.value='';inp.focus()});return}
+ const P=b.closest('[data-pairs]');if(P&&(a==='pair-add'||a==='pair-del')){const p=P.dataset.pairs,rule=P.dataset.kind==='rule';
+  const put=(s,k,v)=>{if(rule){const r=(s.rules||[]).filter(x=>x.domain!==k);if(v!==null){const old=(s.rules||[]).find(x=>x.domain===k);r.push(old?{...old,category:v}:{domain:k,category:v})}s.rules=r}else{const m={...(getPath(s,p)||{})};if(v===null)delete m[k];else m[k]=v;setPath(s,p,m)}};
+  if(a==='pair-del'){const li=b.closest('li'),k=li.dataset.key;saveS(s=>put(s,k,null),P).then(ok=>ok&&li.remove());return}
+  const add=P.querySelector('.add'),inp=add.querySelector('input'),sel=add.querySelector('select'),k=HOST(inp.value);if(!k)return inp.focus();
+  saveS(s=>put(s,k,sel.value),P).then(ok=>{if(!ok)return;let li=P.querySelector('li[data-key="'+CSS.escape(k)+'"]');if(!li){li=document.createElement('li');li.dataset.key=k;const sp=document.createElement('span');sp.className='k';sp.textContent=k;const s2=sel.cloneNode(true);s2.dataset.action='pair-set';s2.setAttribute('aria-label',k);const x=document.createElement('button');x.type='button';x.className='x';x.dataset.action='pair-del';x.setAttribute('aria-label','Remove '+k);x.textContent='×';li.append(sp,s2,x);P.querySelector('ul').append(li)}li.querySelector('select').value=sel.value;inp.value=''})}});
+document.addEventListener('change',(ev)=>{const s=ev.target.closest('[data-action=pair-set]');if(!s||!S)return;const P=s.closest('[data-pairs]'),k=s.closest('li').dataset.key,rule=P.dataset.kind==='rule';
+ saveS(o=>{if(rule){o.rules=(o.rules||[]).map(x=>x.domain===k?{...x,category:s.value}:x)}else{const m={...(getPath(o,P.dataset.pairs)||{})};m[k]=s.value;setPath(o,P.dataset.pairs,m)}},s.closest('li'))});
+document.addEventListener('keydown',(ev)=>{if(ev.key!=='Enter')return;const i=ev.target;if(!i.matches('.add input'))return;ev.preventDefault();i.closest('.add').querySelector('button').click()});
+{const b=document.querySelector('[data-action=tz-here]'),sel=document.getElementById('tz');try{const z=Intl.DateTimeFormat().resolvedOptions().timeZone;if(b&&sel&&z&&z!==sel.dataset.value){b.dataset.tz=z;b.textContent="Use this device's ("+z+')';b.hidden=false}}catch{}}
+/* Goals: a row is a sentence; any change in it rebuilds that target and saves the list. */
+function readGoal(li){const k=li.dataset.kind,t={id:li.dataset.goal,kind:k},f=(n)=>li.querySelector('[data-f='+n+']');
+ if(f('op'))t.op=f('op').value;if(f('value')){const v=Number(f('value').value);t.value=k==='chosen_share'?v/100:v}
+ if(f('category'))t.category=f('category').value;if(f('domain'))t.domain=HOST(f('domain').value);if(f('hour'))t.hour=Number(f('hour').value);return t}
+document.addEventListener('change',(ev)=>{const li=ev.target.closest('[data-goal]');if(!li||!S)return;ev.stopImmediatePropagation();
+ if(ev.target.matches('[data-f=value]')&&(ev.target.value.trim()===''||!Number.isFinite(Number(ev.target.value))))return said(li,'Enter a number',true);
+ if(ev.target.matches('[data-f=domain]')&&!HOST(ev.target.value))return said(li,'Enter a site, like example.com',true);
+ const t=readGoal(li),known=S.goals.targets.some(x=>x.id===t.id);if(!known&&t.kind==='domain_minutes_per_day'&&!t.domain)return;
+ saveS(s=>{s.goals.targets=known?s.goals.targets.map(x=>x.id===t.id?t:x):[...s.goals.targets,t]},li)},true);
+document.addEventListener('click',(ev)=>{const b=ev.target.closest('[data-action=goal-del],[data-action=goal-add]');if(!b||!S)return;
+ if(b.dataset.action==='goal-del'){const li=b.closest('[data-goal]'),id=li.dataset.goal;saveS(s=>{s.goals.targets=s.goals.targets.filter(x=>x.id!==id)},li.parentElement.closest('.sset')).then(ok=>ok&&li.remove());return}
+ const kind=b.parentElement.querySelector('select').value,tpl=document.getElementById('goal-'+kind);if(!tpl)return;
+ const li=tpl.content.firstElementChild.cloneNode(true);li.dataset.goal=kind.split('_')[0]+'-'+Date.now().toString(36);
+ const needsSite=kind==='domain_minutes_per_day';document.querySelector('.goallist').append(li);
+ if(needsSite){li.querySelector('[data-f=domain]').focus();said(li,'Type a site, then press Enter or Tab');return}
+ const t=readGoal(li);saveS(s=>{s.goals.targets=[...s.goals.targets,t]},li)});
+/* A topic is either more of or less of, never both. */
+document.addEventListener('change',(ev)=>{const c=ev.target;if(!c.matches('[data-group="goals.more_of"],[data-group="goals.less_of"]')||!c.checked)return;const other=c.dataset.group==='goals.more_of'?'goals.less_of':'goals.more_of';
+ const o=document.querySelector('[data-group="'+other+'"][value="'+CSS.escape(c.value)+'"]');if(o&&o.checked){o.checked=false;const v=[...document.querySelectorAll('[data-group="'+other+'"]:checked')].map(x=>x.value);SQ=SQ.then(()=>{S=structuredClone(S);setPath(S,other,v)})}},true);
 /* Theme: Auto / Light / Dark, kept in this browser. THEME_BOOT applied it in <head>; this keeps the switch, the toolbar colour and other open tabs in step. */
 const THEME_COLOR=${JSON.stringify(THEME_COLOR)};
 function setTheme(t){if(t!=='light'&&t!=='dark')t='auto';document.documentElement.setAttribute('data-theme',t);
@@ -428,16 +657,17 @@ function themeSwitch(labelledBy: string): string {
 
 function layout(title: string, active: string, body: string, nonce: string, banner = ''): Response {
   const nav = NAV.map(([href, label]) => `<li><a href="${href}"${href === active ? ' aria-current="page"' : ''}>${label}</a></li>`).join('');
-  // The Settings page has the switch in its own Appearance section; every other page has it at the foot.
-  const foot = active === '/app/settings' ? '' : `<footer class="site"><span id="theme-l">Theme</span>${themeSwitch('theme-l')}</footer>`;
+  const inMore = MORE.some(([href]) => href === active);
+  const more = `<details class="menu${inMore ? ' on' : ''}"><summary>More</summary><ul>${MORE.map(([href, label]) => `<li><a href="${href}"${href === active ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul></details>`;
+  const find = `<form class="find" action="/app/search" role="search"><input type="search" name="q" placeholder="Search what you read" aria-label="Search what you read" autocapitalize="none" autocorrect="off" spellcheck="false"></form>`;
   const html = `<!doctype html><html lang="en" data-theme="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="${THEME_COLOR.light}"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="${THEME_COLOR.dark}"><meta name="color-scheme" content="light dark">
 <link rel="preload" href="${FONT_FILES.sans}" as="font" type="font/woff2" crossorigin><link rel="preload" href="${FONT_FILES.serif}" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="robots" content="noindex"><title>${e(title)} · Rot Report</title><style>${CSS}</style>
 <script nonce="${nonce}">${THEME_BOOT}</script></head>
 <body><a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="bar"><a class="brand" href="/app"><span class="mark" aria-hidden="true">${MARK_SVG}</span>Rot Report</a><nav class="main" aria-label="Sections"><ul>${nav}</ul></nav></div></header>
-<main id="main">${banner}${body}</main>${foot}<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<header class="top"><div class="bar"><a class="brand" href="/app"><span class="mark" aria-hidden="true">${MARK_SVG}</span><span class="label">Rot Report</span></a><nav class="main" aria-label="Sections"><ul>${nav}</ul></nav>${find}${more}</div></header>
+<main id="main">${banner}${body}</main><div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script nonce="${nonce}">${SCRIPT}</script></body></html>`;
   return new Response(html, {
     headers: {
@@ -502,6 +732,30 @@ export function leadSentence(p: WeekPanels, current: boolean): string {
 }
 
 /** The week as a Nutrition Facts panel: one big number, rows with your usual alongside. */
+/** Time by colour group, chosen and served, largest first ("not categorised" last). */
+function kindTotals(rows: { category: string | null; ms: number; chosen_ms: number; served_ms: number }[]) {
+  const m = new Map<GroupKey, { ms: number; ch: number; sv: number }>();
+  for (const r of rows) {
+    const k = groupOf(r.category === 'unknown' ? null : r.category);
+    const g = m.get(k) ?? { ms: 0, ch: 0, sv: 0 };
+    g.ms += r.ms;
+    g.ch += r.chosen_ms;
+    g.sv += r.served_ms;
+    m.set(k, g);
+  }
+  return [...m.entries()].filter(([, g]) => g.ms > 0).sort((a, b) => (a[0] === 'unset' ? 1 : b[0] === 'unset' ? -1 : b[1].ms - a[1].ms));
+}
+
+/** The label's "What it was": one bar split by kind (solid chosen, striped served), then minutes per kind. */
+function kindBlock(order: ReturnType<typeof kindTotals>): string {
+  const total = order.reduce((a, [, g]) => a + g.ms, 0);
+  if (total <= 0) return '';
+  const mix = order.map(([k, g]) => `<i class="g-${k}" style="--f:${g.ch}"></i><b class="g-${k}" style="--f:${g.sv}"></b><u class="g-${k}" style="--f:${Math.max(0, g.ms - g.ch - g.sv)}"></u>`).join('');
+  const legend = order.map(([k, g]) => `<span><i class="sw g g-${k}" aria-hidden="true"></i>${e(GROUP_NAME[k])}</span><b>${e(min(g.ms))}</b>`).join('');
+  return `<div class="r" style="border:0;padding-bottom:0"><span><b>What it was</b></span><span class="d">${e(min(total))}</span></div><div class="mix" role="img" aria-label="${e(order.map(([k, g]) => `${GROUP_NAME[k]} ${min(g.ms)}`).join(', '))}">${mix}</div>
+<div class="how"><span><i></i>You chose</span><span><i class="st"></i>A feed served</span></div><div class="lg">${legend}</div>`;
+}
+
 export function factsLabel(p: WeekPanels): string {
   const b = p.baseline.headline;
   const f = weekFraction(p);
@@ -531,7 +785,8 @@ ${row('Checks a day', e(n1(p.headline.checks_per_day)), vsAmount(p.headline.chec
 ${row('Late-night sessions', e(int(p.checking.late_night_sessions)), '', ' rule')}
 ${row('Read in full', p.headline.read_share === null ? '–' : `${e(pct(p.headline.read_share))} <span class="of">of articles</span>`, vsShare(p.headline.read_share, b?.read_share))}
 ${row('Long reads finished', e(int(p.headline.long_reads_finished)), vsAmount(p.headline.long_reads_finished, b?.long_reads_finished ? b.long_reads_finished * f : null))}
-${row('Sources', e(int(p.headline.distinct_sources)), f < 1 ? '' : vsAmount(p.headline.distinct_sources, b?.distinct_sources))}
+${row('Sources', e(int(p.headline.distinct_sources)), f < 1 ? '' : vsAmount(p.headline.distinct_sources, b?.distinct_sources), p.intake.by_day_kind?.length ? ' rule' : '')}
+${p.intake.by_day_kind ? kindBlock(kindTotals(p.intake.by_day_kind)) : ''}
 <p class="foot">${e(usualNote)}</p>
 </section>`;
 }
@@ -556,14 +811,37 @@ function dayBars(p: WeekPanels): string {
       const bh = base - y(d.ms);
       const x = i * bw + 7;
       const label = shortDay(d.day).split(' ')[0]!;
-      return `<rect x="${x.toFixed(1)}" y="${(base - Math.max(bh, d.ms > 0 ? 2 : 0)).toFixed(1)}" width="${(bw - 14).toFixed(1)}" height="${Math.max(bh, d.ms > 0 ? 2 : 0).toFixed(1)}" rx="2" class="col"/>${future ? `<rect x="${x.toFixed(1)}" y="${base - 1}" width="${(bw - 14).toFixed(1)}" height="1" class="future"/>` : d.ms === 0 ? `<rect x="${x.toFixed(1)}" y="${base - 1}" width="${(bw - 14).toFixed(1)}" height="1" class="zero"/>` : ''}<text x="${(i * bw + bw / 2).toFixed(1)}" y="${h - 4}" text-anchor="middle" class="axis${future ? ' later' : ''}">${e(label)}</text>${d.ms > 0 ? `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${(base - bh - 5).toFixed(1)}" text-anchor="middle" class="val">${e(colMin(d.ms))}</text>` : ''}`;
+      const colW = (bw - 14).toFixed(1);
+      // Stacked by kind from the bottom: chosen solid, served striped, unknown faint, in the label's order.
+      let stack = '';
+      const kinds = p.intake.by_day_kind?.filter((k) => k.day === d.day);
+      if (kinds?.length && d.ms > 0) {
+        let y0 = base;
+        const scale = bh / d.ms;
+        for (const [g, t] of kindTotals(kinds)) {
+          const parts: [number, string][] = [[t.ch, 'c'], [t.sv, 's'], [Math.max(0, t.ms - t.ch - t.sv), 'u']];
+          let seg = '';
+          for (const [v, kind] of parts) {
+            const hh = v * scale;
+            if (hh <= 0) continue;
+            y0 -= hh;
+            seg += kind === 's'
+              ? `<rect x="${x.toFixed(1)}" y="${y0.toFixed(2)}" width="${colW}" height="${hh.toFixed(2)}" class="kc"/><rect x="${x.toFixed(1)}" y="${y0.toFixed(2)}" width="${colW}" height="${hh.toFixed(2)}" fill="url(#rr-stripe)"/>`
+              : `<rect x="${x.toFixed(1)}" y="${y0.toFixed(2)}" width="${colW}" height="${hh.toFixed(2)}" class="k${kind}"/>`;
+          }
+          stack += `<g class="g-${g}">${seg}</g>`;
+        }
+      } else {
+        stack = `<rect x="${x.toFixed(1)}" y="${(base - Math.max(bh, d.ms > 0 ? 2 : 0)).toFixed(1)}" width="${colW}" height="${Math.max(bh, d.ms > 0 ? 2 : 0).toFixed(1)}" class="col"/>`;
+      }
+      return `${stack}${future ? `<rect x="${x.toFixed(1)}" y="${base - 1}" width="${(bw - 14).toFixed(1)}" height="1" class="future"/>` : d.ms === 0 ? `<rect x="${x.toFixed(1)}" y="${base - 1}" width="${(bw - 14).toFixed(1)}" height="1" class="zero"/>` : ''}<text x="${(i * bw + bw / 2).toFixed(1)}" y="${h - 4}" text-anchor="middle" class="axis${future ? ' later' : ''}">${e(label)}</text>${d.ms > 0 ? `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${(base - bh - 5).toFixed(1)}" text-anchor="middle" class="val">${e(colMin(d.ms))}</text>` : ''}`;
     })
     .join('');
   const ay = y(avg).toFixed(1);
   const avgLabel = usualDay ? 'your usual day' : 'this week’s average';
   const alt = `Time spent each day: ${p.intake.by_day.map((d) => `${shortDay(d.day)} ${min(d.ms)}`).join(', ')}. Dashed line: ${avgLabel}, ${min(avg)}.`;
-  return `<figure class="days"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${e(alt)}">${cols}${avg > 0 ? `<line x1="0" x2="${w}" y1="${ay}" y2="${ay}" class="avg"/>` : ''}</svg>
-${avg > 0 ? `<figcaption><span class="dash" aria-hidden="true"></span>${e(avgLabel)}, ${e(min(avg))}</figcaption>` : ''}</figure>`;
+  return `<figure class="days"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${e(alt)}"><defs><pattern id="rr-stripe" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.6" height="4" class="stp"/></pattern></defs>${cols}${avg > 0 ? `<line x1="0" x2="${w}" y1="${ay}" y2="${ay}" class="avg"/>` : ''}</svg>
+<figcaption>${avg > 0 ? `<span><span class="dash" aria-hidden="true"></span>${e(avgLabel)}, ${e(min(avg))}</span>` : ''}${p.intake.by_day_kind?.length ? '<span class="key"><i class="solid"></i>you chose <i class="st"></i>a feed served · colours as in the label</span>' : ''}</figcaption></figure>`;
 }
 
 /** Sites with a thin bar under each name, longest first. */
@@ -572,15 +850,19 @@ function sourceList(p: WeekPanels): string {
   if (!rows.length) return '<p class="empty">No sites yet.</p>';
   const max = Math.max(1, ...rows.map((r) => r.ms));
   return `<ol class="sources">${rows
-    .map((r) => `<li><span class="sn brk">${host(r.domain)}</span><span class="st">${e(min(r.ms))}</span><span class="sb" aria-hidden="true"><span style="width:${((r.ms / max) * 100).toFixed(1)}%"></span></span></li>`)
+    .map((r) => `<li class="g-${groupOf(r.category)}"><span class="sn brk"><i class="sw g" aria-hidden="true"></i>${host(r.domain)}</span><span class="st">${e(min(r.ms))}</span>${gbar(r.ms, r.chosen_ms ?? 0, r.served_ms ?? 0, max)}</li>`)
     .join('')}</ol>`;
 }
 
 /** A target's value and where it stands: "13.7 min/day, 1 of 7 days" and on/off target, or "not enough data yet". */
 export function goalStatus(t: TargetProgress): string {
   if (t.actual === null) return '<span class="nw">not enough data yet</span>';
-  const value = t.unit === 'share' ? pct(t.actual) : `${e(String(t.actual))} ${e(t.unit)}`;
-  return `<span class="nw">${value}</span>${t.days_met !== undefined ? `, <span class="nw">${t.days_met} of ${t.days} days</span>` : ''}${t.met === true ? '<span class="met">on target</span>' : t.met === false ? '<span class="off">off target</span>' : ''}`;
+  const UNIT: Record<string, string> = { 'min/day': 'min a day', 'checks/day': 'checks a day' };
+  const value = t.unit === 'share' ? pct(t.actual) : UNIT[t.unit] ? `${e(t.unit === 'min/day' ? int(Math.round(t.actual)) : n1(t.actual))} ${UNIT[t.unit]}` : `${e(String(t.actual))} ${e(t.unit)}`;
+  const days = t.days_met !== undefined ? `<span class="nw">met on ${t.days_met} of ${t.days} days</span>` : '';
+  // A day-by-day goal reads as the days it was met; its count of days missed would only repeat that.
+  if (days && /early/.test(t.unit)) return `${days}${t.met === true ? '<span class="met">on target</span>' : t.met === false ? '<span class="off">off target</span>' : ''}`;
+  return `<span class="nw">${value}</span>${days ? `, ${days}` : ''}${t.met === true ? '<span class="met">on target</span>' : t.met === false ? '<span class="off">off target</span>' : ''}`;
 }
 
 /** A folded section: its name, one figure that sums it up, and the detail inside. */
@@ -603,7 +885,7 @@ async function weekPage(env: Env, settings: Settings, url: URL): Promise<{ title
   const devName = (id: string) => p.devices[id] ?? id.slice(-6);
 
   const intake = detail('What it was', p.intake.by_category[0] ? `mostly ${p.intake.by_category[0].category}` : '–', `<p class="lede">Time spent by category${p.complete ? '' : ' so far'}.</p>
-${hbars(p.intake.by_category.map((c) => ({ label: c.category, value: c.ms, text: min(c.ms), muted: c.category === 'unknown' })), 'Time spent by category')}
+${hbars(p.intake.by_category.map((c) => ({ label: c.category === 'unknown' ? 'Not categorised yet' : cap(c.category), value: c.ms, text: min(c.ms), group: groupOf(c.category === 'unknown' ? null : c.category) })), 'Time spent by category')}
 <div class="stats">${stat('Background audio and video', min(p.intake.media_ms), 'not counted as reading')}${p.intake.by_device.slice(0, 3).map((d) => stat(devName(d.device_id), min(d.ms))).join('')}</div>
 ${coverageNote(p.intake.coverage, 'time spent (category)')}`);
 
@@ -677,7 +959,8 @@ ${coverageNote(p.labels, 'pages and feed posts (topic labels)')}`)}
     : stored?.narrative_note
       ? `<p class="cov">${e(stored.narrative_note)}</p>`
       : '';
-  const nav = `<nav class="weeknav" aria-label="Weeks"><a class="btn" href="/app?week=${addDays(ws, -7)}" aria-label="Previous week">←</a>${ws < thisWeek ? `<a class="btn" href="/app?week=${addDays(ws, 7)}" aria-label="Next week">→</a>` : ''}<h1>${current ? 'This week' : 'Week of'} ${e(shortRange(p))}</h1>${ws < thisWeek ? '<a class="btn" href="/app">This week</a>' : ''}</nav>`;
+  const heading = current ? 'This week' : ws === addDays(thisWeek, -7) ? 'Last week' : 'Week of';
+  const nav = `<div class="title weektitle"><h1>${heading}</h1><nav class="when" aria-label="Weeks"><a href="/app?week=${addDays(ws, -7)}" aria-label="Previous week">‹</a><span>${e(shortRange(p))}</span>${ws < thisWeek ? `<a href="/app?week=${addDays(ws, 7)}" aria-label="Next week">›</a>` : ''}</nav>${ws < thisWeek ? '<a class="btn small back" href="/app">Back to this week</a>' : ''}</div>`;
   const notices = `${p.baseline.building && p.has_data ? `<p class="banner">${e(baselineSentence(p))}</p>` : ''}${budget.reached ? `<p class="banner">The monthly AI budget ($${budget.cap.toFixed(2)}) is used up: labeling is paused until next month. Categories and topics will be partial.</p>` : ''}`;
   const body = `${nav}${notices}
 <div class="report">
@@ -687,67 +970,196 @@ ${coverageNote(p.labels, 'pages and feed posts (topic labels)')}`)}
 <section class="block"><h2>Day by day</h2>${dayBars(p)}</section>
 <section class="block"><h2>Where the time went</h2>${sourceList(p)}</section>
 ${goals}
-<section class="block"><h2>More detail</h2>${chosen}${checking}${depth}${focus}${range}${intake}${quality}${fresh}</section>
+<section class="block"><h2>More detail</h2>${chosen}${checking}${depth}${focus}${range}${intake}${p.quality.mean === null ? '' : quality}${p.freshness.within_48h_share === null ? '' : fresh}</section>
 </div></div>`;
   return { title: 'Week', body };
 }
 
+/** A bar for one row, as wide as its time on one scale for the page: solid for chosen, striped for served, faint for unknown. */
+function gbar(ms: number, chosen: number, served: number, maxMs: number): string {
+  const w = maxMs > 0 ? (ms / maxMs) * 100 : 0;
+  const part = (x: number) => (ms > 0 ? ((x / ms) * w).toFixed(2) : '0');
+  const unknown = Math.max(0, ms - chosen - served);
+  return `<span class="gbar" aria-hidden="true"><i style="width:${part(chosen)}%"></i><b style="width:${part(served)}%"></b><u style="width:${part(unknown)}%"></u></span>`;
+}
+
+/** "+22 min", "−31 min", "same" (within 2 min or 10%), "New", or "–" with no usual yet. */
+function vsUsual(ms: number, usual: number | null, isNew: boolean): string {
+  if (isNew) return '<span class="new">New</span>';
+  if (usual === null) return '<span class="flat">–</span>';
+  const d = ms - usual;
+  if (Math.abs(d) < Math.max(120_000, usual * 0.1)) return '<span class="flat">same</span>';
+  return `${d > 0 ? '+' : '−'}${min(Math.abs(d))}`;
+}
+
 async function sourcesPage(env: Env, settings: Settings, url: URL) {
   const tz = settings.home_tz;
+  const now = Date.now();
   let ws: string;
   try {
     ws = resolveWeek(settings, url.searchParams.get('week') ?? undefined, 'current');
   } catch {
-    ws = weekStartOf(Date.now(), tz);
+    ws = weekStartOf(now, tz);
   }
+  const span = url.searchParams.get('span') === '4w' ? 4 : 1;
+  const thisWeek = weekStartOf(now, tz);
   const wb = weekBounds(ws, tz);
-  const since = wb.start - 21 * 86_400_000;
-  const { results: domains } = await env.DB
+  const from = weekBounds(addDays(ws, -7 * (span - 1)), tz).start;
+  const priorFrom = weekBounds(addDays(ws, -7 * (span - 1) - 28), tz).start;
+  // Weeks of history before the window, up to four: a usual needs at least one.
+  const first = await env.DB.prepare('SELECT min(started_at) AS t FROM visit').first<{ t: number | null }>();
+  const priorWeeks = first?.t ? Math.max(0, Math.min(4, Math.floor((from - first.t) / (7 * 86_400_000)))) : 0;
+  // A week in progress is compared with the same share of a usual week.
+  const elapsed = now >= wb.end ? 1 : Math.max(0, Math.min(1, (now - wb.start) / (wb.end - wb.start)));
+  const weeksShown = span - 1 + elapsed;
+  const usualOf = (prior: number) => (priorWeeks > 0 && weeksShown > 0 ? (prior / priorWeeks) * weeksShown : null);
+
+  const { results: rows } = await env.DB
     .prepare(
-      `SELECT v.domain, sum(v.engaged_ms) AS ms, count(*) AS visits, l.category, l.category_origin, l.valued
+      `SELECT v.domain,
+         sum(CASE WHEN v.started_at >= ?2 THEN v.engaged_ms ELSE 0 END) AS ms,
+         sum(CASE WHEN v.started_at >= ?2 AND v.arrival = 'chosen' THEN v.engaged_ms ELSE 0 END) AS ch,
+         sum(CASE WHEN v.started_at >= ?2 AND v.arrival IN ('served', 'redirect_blocked') THEN v.engaged_ms ELSE 0 END) AS sv,
+         sum(CASE WHEN v.started_at < ?2 THEN v.engaged_ms ELSE 0 END) AS prior,
+         l.category, l.category_origin, l.valued
        FROM visit v LEFT JOIN label l ON l.target_type = 'domain' AND l.target = v.domain
-       WHERE v.started_at >= ? AND v.started_at < ? GROUP BY v.domain ORDER BY ms DESC LIMIT 60`
+       WHERE v.started_at >= ?1 AND v.started_at < ?3 GROUP BY v.domain HAVING ms > 0 ORDER BY ms DESC LIMIT 100`
     )
-    .bind(since, wb.end)
-    .all<{ domain: string; ms: number; visits: number; category: string | null; category_origin: string | null; valued: number | null }>();
+    .bind(priorFrom, from, wb.end)
+    .all<{ domain: string; ms: number; ch: number; sv: number; prior: number; category: string | null; category_origin: string | null; valued: number | null }>();
   const { results: accounts } = await env.DB
     .prepare(
-      `SELECT i.platform || ':' || i.author AS account, count(*) AS items, sum(i.dwell_ms) AS dwell, l.valued
+      `SELECT i.platform, i.author, count(*) AS items, sum(i.dwell_ms) AS dwell,
+         sum(CASE WHEN i.arrival = 'chosen' THEN 1 ELSE 0 END) AS ch, sum(CASE WHEN i.arrival = 'served' THEN 1 ELSE 0 END) AS sv, l.valued
        FROM item i LEFT JOIN label l ON l.target_type = 'account' AND l.target = i.platform || ':' || i.author
-       WHERE i.first_seen_at >= ? AND i.first_seen_at < ? AND i.author IS NOT NULL AND i.blocked_by IS NULL
+       WHERE i.first_seen_at >= ?1 AND i.first_seen_at < ?2 AND i.author IS NOT NULL AND i.blocked_by IS NULL
          AND i.platform NOT IN (${NON_SOURCE_PLATFORMS.map((p) => `'${p}'`).join(',')})
-       GROUP BY 1 ORDER BY items DESC LIMIT 60`
+       GROUP BY i.platform, i.author ORDER BY dwell DESC LIMIT 60`
     )
-    .bind(since, wb.end)
-    .all<{ account: string; items: number; dwell: number; valued: number | null }>();
-  const tagButtons = (type: string, target: string, valued: number | null) =>
-    `<span class="tags" role="group" aria-label="Tag ${e(target)}"><button data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="true" data-label="Valued" aria-pressed="${valued === 1}">Valued</button> <button data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="false" data-label="Low value" aria-pressed="${valued === 0}">Low value</button> <button data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="null" data-label="Clear" aria-pressed="false">Clear</button></span>`;
-  const catSelect = (domain: string, cat: string | null, origin: string | null) =>
-    `<select data-action="category" data-type="domain" data-target="${e(domain)}" aria-label="Category for ${e(domain)}"><option value="">${cat && origin !== 'user' ? `${e(cap(cat))} (automatic)` : 'Not set'}</option>${CATEGORIES.map((c) => `<option value="${c}"${origin === 'user' && cat === c ? ' selected' : ''}>${cap(c)}</option>`).join('')}</select>`;
-  const body = `<h1>Sources</h1><p class="lede">The last four weeks up to ${e(rangeLabel({ days: wb.days } as WeekPanels))}. Tag what you value; set a category to override rules and AI labels.</p>
-<div class="grid"><section class="card wide"><h2>Sites</h2><div class="tablewrap"><table class="cards fixed"><colgroup><col><col class="c-num"><col class="c-cat"><col class="c-tag"></colgroup><thead><tr><th>Site</th><th class="num">Time</th><th>Category</th><th>Your tag</th></tr></thead><tbody>
-${domains.map((d) => `<tr><td class="brk">${e(d.domain)}</td><td class="num">${min(d.ms)}</td><td>${catSelect(d.domain, d.category, d.category_origin)}</td><td>${tagButtons('domain', d.domain, d.valued)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No visits yet.</td></tr>'}
-</tbody></table></div></section>
-<section class="card wide"><h2>Accounts in feeds</h2><div class="tablewrap"><table class="cards fixed"><colgroup><col><col class="c-num"><col class="c-num"><col class="c-tag"></colgroup><thead><tr><th>Account</th><th class="num">Items seen</th><th class="num">Dwell</th><th>Your tag</th></tr></thead><tbody>
-${accounts.map((a) => `<tr><td class="brk">${e(a.account)}</td><td class="num" data-label="Items">${int(a.items)}</td><td class="num" data-label="Dwell">${min(a.dwell)}</td><td class="wide">${tagButtons('account', a.account, a.valued)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No feed items yet.</td></tr>'}
-</tbody></table></div></section></div>`;
+    .bind(from, wb.end)
+    .all<{ platform: string; author: string; items: number; dwell: number; ch: number; sv: number; valued: number | null }>();
+
+  const sites = rows.map((r) => {
+    const auto = r.category_origin === 'user' ? null : (r.category ?? ruleFor(settings, r.domain)?.category ?? null);
+    const category = r.category_origin === 'user' ? r.category : auto;
+    const usual = usualOf(r.prior);
+    return { ...r, auto, category, group: groupOf(category), usual, isNew: priorWeeks > 0 && r.prior === 0 };
+  });
+  const total = sites.reduce((a, s) => a + s.ms, 0);
+  const maxMs = Math.max(0, ...sites.map((s) => s.ms));
+  const top3 = sites.length > 4 ? 3 : 0;
+
+  const catSelect = (s: (typeof sites)[number]) => {
+    const user = s.category_origin === 'user';
+    const first = s.auto ? `${cap(s.auto)} (auto)` : user ? 'Automatic' : 'Choose';
+    return `<select class="inline${!user && !s.auto ? ' unset' : ''}" data-action="category" data-auto="${e(s.auto ?? '')}" data-type="domain" data-target="${e(s.domain)}" aria-label="Category for ${e(s.domain)}"><option value="">${e(first)}</option>${CATEGORIES.map((c) => `<option value="${c}"${user && s.category === c ? ' selected' : ''}>${cap(c)}</option>`).join('')}</select>`;
+  };
+  const tagSelect = (type: 'domain' | 'account', target: string, valued: number | null, name: string) =>
+    `<select class="inline${valued === null ? ' unset' : ''}" data-action="tagsel" data-type="${type}" data-target="${e(target)}" aria-label="Your tag for ${e(name)}"><option value="">Tag</option><option value="true"${valued === 1 ? ' selected' : ''}>Valued</option><option value="false"${valued === 0 ? ' selected' : ''}>Low value</option></select>`;
+  const chose = (ch: number, sv: number) => (ch + sv > 0 ? pct(ch / (ch + sv)) : '<span class="flat">–</span>');
+
+  const siteRows = sites
+    .map((s, i) => `<tr class="g-${s.group}${i === top3 - 1 ? ' top3' : ''}" data-domain="${e(s.domain)}"><td class="site">${e(s.domain).replace(/\./g, '.<wbr>')}</td><td class="time">${min(s.ms)}</td><td class="gcol">${gbar(s.ms, s.ch, s.sv, maxMs)}</td><td class="vs" data-label="vs usual">${vsUsual(s.ms, s.usual, s.isNew)}</td><td class="ch" data-label="You chose">${chose(s.ch, s.sv)}</td><td class="cat"><i class="sw g" aria-hidden="true"></i>${catSelect(s)}</td><td class="tag">${tagSelect('domain', s.domain, s.valued, s.domain)}</td></tr>`)
+    .join('');
+  const accMax = Math.max(0, ...accounts.map((a) => a.dwell));
+  const accRows = accounts
+    .map((a) => {
+      const id = `${a.platform}:${a.author}`;
+      const shown = a.platform === 'hn' ? a.author : `@${a.author}`;
+      const group = groupOf(ruleFor(settings, a.platform === 'hn' ? 'news.ycombinator.com' : `${a.platform}.com`)?.category ?? 'social');
+      const share = a.items > 0 ? a.dwell * (a.ch / a.items) : 0;
+      const served = a.items > 0 ? a.dwell * (a.sv / a.items) : 0;
+      return `<tr class="g-${group}"><td class="site">${e(shown)}<small>${e(SOURCE_PLATFORM_NAMES[a.platform] ?? a.platform)}</small></td><td class="time">${min(a.dwell)}</td><td class="gcol">${gbar(a.dwell, share, served, accMax)}</td><td class="vs" data-label="Posts seen">${int(a.items)}</td><td class="ch" data-label="You chose">${chose(a.ch, a.sv)}</td><td class="cat"></td><td class="tag">${tagSelect('account', id, a.valued, shown)}</td></tr>`;
+    })
+    .join('');
+
+  const order = kindTotals(sites.map((x) => ({ category: x.category, ms: x.ms, chosen_ms: x.ch, served_ms: x.sv })));
+  const withUsual = sites.filter((s) => s.usual !== null && !s.isNew).map((s) => ({ s, d: s.ms - (s.usual ?? 0) }));
+  const rise = withUsual.filter((x) => x.d >= 120_000).sort((a, b) => b.d - a.d)[0];
+  const drop = withUsual.filter((x) => x.d <= -120_000).sort((a, b) => a.d - b.d)[0];
+  const unset = sites.filter((s) => s.group === 'unset').length;
+  const range = (a: string, b: string) => shortRange({ days: [a, '', '', '', '', '', b] } as unknown as WeekPanels);
+  const when = e(range(addDays(ws, -7 * (span - 1)), addDays(ws, 6)));
+  const facts = `<aside class="facts" aria-label="Source facts"><h2>Source Facts</h2>
+<p class="serv"><b>${span === 4 ? '4 weeks to' : 'Week of'}</b><b>${when}</b></p>
+<div class="cal"><span>Sites</span><span class="big">${int(sites.length)}</span></div>
+${priorWeeks > 0 ? `<div class="r"><span><b>New</b> ${span === 4 ? 'in these weeks' : 'this week'}</span><span class="d">${int(sites.filter((s) => s.isNew).length)}</span></div>` : ''}
+${rise ? `<div class="r"><span><b>Biggest rise</b> ${e(rise.s.domain)}</span><span class="d">+${min(rise.d)}</span></div>` : ''}
+${drop ? `<div class="r"><span><b>Biggest drop</b> ${e(drop.s.domain)}</span><span class="d">−${min(-drop.d)}</span></div>` : ''}
+${kindBlock(order)}
+<div class="r"><span><b>No category</b> yet</span><span class="d">${plural(unset, 'site', 'sites')}</span></div>
+<p class="foot">${priorWeeks > 0 ? `Usual is your average over the ${priorWeeks === 1 ? 'week' : `${priorWeeks} weeks`} before${span === 4 ? ' these' : ' this one'}${elapsed < 1 ? ', for the same share of a week' : ''}. ` : 'Comparisons start once there is a week before this one. '}“You chose” is time you went looking for: typed, a bookmark, a search, a link from something you were reading, or your Following feed. The rest a feed put in front of you.</p></aside>`;
+
+  const q = (w: string, sp = span) => `/app/sources?week=${w}${sp === 4 ? '&amp;span=4w' : ''}`;
+  const body = `<div class="srcpage"><section>
+<div class="title"><h1>Sources</h1><div class="when"><a href="${q(addDays(ws, -7))}" aria-label="Previous week">‹</a><span>${when}</span>${ws < thisWeek ? `<a href="${q(addDays(ws, 7))}" aria-label="Next week">›</a>` : ''}</div></div>
+<div class="subbar"><span>In order of time spent, like ingredients by weight</span><span class="seg" role="group" aria-label="How much time"><a class="segl" href="${q(ws, 1)}"${span === 1 ? ' aria-current="page"' : ''}>This week</a><a class="segl" href="${q(ws, 4)}"${span === 4 ? ' aria-current="page"' : ''}>4 weeks</a></span></div>
+${sites.length ? `<div class="tablewrap"><table class="src cards"><colgroup><col><col class="time"><col class="gcol"><col class="vs"><col class="ch"><col class="cat"><col class="tag"></colgroup>
+<thead><tr><th>Site</th><th class="r">Time</th><th style="padding-left:var(--space-5)">Chosen <span class="hint">/</span> served</th><th class="r">vs usual</th><th class="r" style="padding-right:var(--space-4)">You chose</th><th style="padding-left:var(--space-4)">Category</th><th>Your tag</th></tr></thead>
+<tbody>${siteRows}</tbody></table></div>
+<p class="src-foot">${top3 ? `The heavy rule marks your top three: ${pct(sites.slice(0, 3).reduce((a, s) => a + s.ms, 0) / total)} of the time. ` : ''}Change a category or a tag right in the row; it saves as you choose.</p>`
+    : `<p class="src-foot">Nothing recorded ${span === 4 ? 'in these four weeks' : 'this week'} yet. Suspiciously clean. Is a device <a href="/app/devices">paired</a>?</p>`}
+<h2 class="acc">Accounts in your feeds</h2>
+${accounts.length ? `<div class="tablewrap"><table class="src cards"><colgroup><col><col class="time"><col class="gcol"><col class="vs"><col class="ch"><col class="cat"><col class="tag"></colgroup>
+<thead><tr><th>Account</th><th class="r">Time</th><th style="padding-left:var(--space-5)">Chosen <span class="hint">/</span> served</th><th class="r">Posts seen</th><th class="r" style="padding-right:var(--space-4)">You chose</th><th></th><th>Your tag</th></tr></thead>
+<tbody>${accRows}</tbody></table></div>` : '<p class="empty">No feed posts seen yet.</p>'}
+</section>${facts}</div>`;
   return { title: 'Sources', body };
 }
 
+/** The six kinds of goal, each written as a sentence with its blanks: the default it starts with when added. */
+const GOAL_KINDS = [
+  { kind: 'category_minutes_per_day', name: 'Time a day on a kind of thing', def: { op: '<=', value: 30, category: 'news' } },
+  { kind: 'domain_minutes_per_day', name: 'Time a day on one site', def: { op: '<=', value: 30, domain: '' } },
+  { kind: 'chosen_share', name: 'How much of my time I chose', def: { op: '>=', value: 0.6 } },
+  { kind: 'long_reads_per_week', name: 'Long reads finished a week', def: { op: '>=', value: 3 } },
+  { kind: 'checks_per_day', name: 'Checks a day', def: { op: '<=', value: 20 } },
+  { kind: 'no_feeds_before', name: 'No feeds before a time of day', def: { hour: 10 } },
+] as const;
+
+/** One goal as a sentence you can change in place: its blanks are real controls, and it saves as you change them. */
+function goalRow(t: Partial<Target> & { id: string; kind: Target['kind'] }, status: string): string {
+  const op = (v: string | undefined) => `<select class="inline" data-f="op" aria-label="At most or at least"><option value="<="${v === '<=' ? ' selected' : ''}>At most</option><option value=">="${v === '>=' ? ' selected' : ''}>At least</option></select>`;
+  const num = (v: number | undefined, label: string, w = '4.25rem') => `<input type="number" inputmode="numeric" min="0" step="1" data-f="value" value="${v ?? ''}" aria-label="${e(label)}" style="width:${w}">`;
+  const x = t as Record<string, unknown>;
+  let sentence = '';
+  switch (t.kind) {
+    case 'category_minutes_per_day':
+      sentence = `${op(t.op)} ${num(x.value as number, 'Minutes a day')} minutes a day on <select class="inline" data-f="category" aria-label="Kind of thing">${CATEGORIES.map((c) => `<option value="${c}"${c === x.category ? ' selected' : ''}>${c}</option>`).join('')}</select>`;
+      break;
+    case 'domain_minutes_per_day':
+      sentence = `${op(t.op)} ${num(x.value as number, 'Minutes a day')} minutes a day on <input type="text" data-f="domain" value="${e(String(x.domain ?? ''))}" placeholder="a site" aria-label="Site" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:11rem">`;
+      break;
+    case 'chosen_share':
+      sentence = `${op(t.op)} ${num(x.value === undefined ? undefined : Math.round((x.value as number) * 100), 'Percent chosen')}% of my time chosen, not served by a feed`;
+      break;
+    case 'long_reads_per_week':
+      sentence = `${op(t.op)} ${num(x.value as number, 'Long reads a week')} long reads finished a week`;
+      break;
+    case 'checks_per_day':
+      sentence = `${op(t.op)} ${num(x.value as number, 'Checks a day')} checks of feeds and news a day`;
+      break;
+    case 'no_feeds_before':
+      sentence = `No feeds before <select class="inline" data-f="hour" aria-label="Time of day">${Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h === x.hour ? ' selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}</select>`;
+      break;
+  }
+  return `<li class="goalrow field" data-goal="${e(t.id)}" data-kind="${t.kind}"><p class="sentence">${sentence}</p><div class="gs">${status}</div><button type="button" class="x" data-action="goal-del" aria-label="Remove this goal">×</button></li>`;
+}
+
 function goalsPage(settings: Settings, p: WeekPanels | null) {
-  const targets = JSON.stringify(settings.goals.targets, null, 2);
-  const progress = p
-    ? shownTargets(p).map((t) => `<div class="goal"><div>${host(t.label)}</div><div class="gs">${goalStatus(t)}</div></div>`).join('')
-    : '';
-  const body = `<h1>Goals</h1><p class="lede">Everything here is yours to define. Actual values are shown next to every target from the first week.</p>
-<div class="grid"><section class="card"><h2>This week so far</h2>${progress || '<p class="empty">No targets yet.</p>'}</section>
-<section class="card"><h2>Edit</h2><form data-form="settings">
-<label for="more">More of <span class="hint">topics, one per line</span></label><textarea id="more" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="goals.more_of" data-type="lines">${e(settings.goals.more_of.join('\n'))}</textarea>
-<label for="less">Less of <span class="hint">topics, one per line</span></label><textarea id="less" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="goals.less_of" data-type="lines">${e(settings.goals.less_of.join('\n'))}</textarea>
-<label for="targets">Targets <span class="hint">JSON list; kinds: category_minutes_per_day, domain_minutes_per_day, long_reads_per_week, chosen_share, checks_per_day, no_feeds_before</span></label>
-<textarea id="targets" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="goals.targets" data-type="json" style="min-height:14rem">${e(targets)}</textarea>
-<p class="hint">Topics come from this list (Settings → Topics): ${e(settings.topics.join(', '))}</p>
-<button type="submit" class="primary">Save goals</button></form></section></div>
+  const progress = new Map((p ? shownTargets(p) : []).map((t) => [t.id, t]));
+  const rows = settings.goals.targets.map((t) => goalRow(t, progress.has(t.id) ? goalStatus(progress.get(t.id)!) : '<span class="nw">from next week</span>')).join('');
+  const templates = GOAL_KINDS.map((k) => `<template id="goal-${k.kind}">${goalRow({ id: '', kind: k.kind, ...k.def } as never, '<span class="nw">shown once there is data</span>')}</template>`).join('');
+  const topicChips = (group: string, chosen: string[]) => `<div class="chipset" role="group" aria-label="${group === 'goals.more_of' ? 'More of' : 'Less of'}">${settings.topics.map((t) => `<label class="chip"><input type="checkbox" data-group="${group}" value="${e(t)}"${chosen.includes(t) ? ' checked' : ''}><span>${e(t)}</span></label>`).join('')}</div><input type="hidden" data-path="${group}" data-type="checks">`;
+  const body = `<div class="settings goals-page" data-autosave><h1>Goals</h1>
+<section class="sset"><h2>Targets</h2>
+<p class="note">Each one is checked against this week as it goes. Change a number or a word and it saves.</p>
+<ul class="goallist">${rows}</ul>
+<p class="add goal-add"><select class="inline" aria-label="Kind of goal to add">${GOAL_KINDS.map((k) => `<option value="${k.kind}">${e(k.name)}</option>`).join('')}</select><button type="button" data-action="goal-add">Add a goal</button></p>${templates}
+</section>
+<section class="sset"><h2>More of</h2><p class="note">Topics you want more of. The week's letter and the Week page say how they did.</p>${topicChips('goals.more_of', settings.goals.more_of)}</section>
+<section class="sset"><h2>Less of</h2>${topicChips('goals.less_of', settings.goals.less_of)}<p class="note">Topics come from the list in <a href="/app/settings">Settings</a>, under Advanced.</p></section>
+</div>
 <script type="application/json" id="settings-json">${JSON.stringify(settings).replace(/</g, '\\u003c')}</script>`;
   return { title: 'Goals', body };
 }
@@ -768,79 +1180,130 @@ async function devicesPage(env: Env, settings: Settings, email: string) {
     grants = [];
   }
   const tokenName = new Map(tokens.map((t) => [t.id, t.reported_name && t.reported_name !== t.name ? `${t.name} (${t.reported_name})` : t.name]));
+  const tokTable = (list: typeof tokens) =>
+    list.length
+      ? `<div class="tablewrap"><table class="cards"><thead><tr><th>Name</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>${list.map((t) => `<tr><td class="brk">${e(t.name)}${t.reported_name && t.reported_name !== t.name ? ` <span class="hint">(reports “${e(t.reported_name)}”)</span>` : ''}</td><td data-label="Created">${dateTime(t.created_at, tz)}</td><td data-label="Last used">${t.last_used_at ? dateTime(t.last_used_at, tz) : 'never'}</td><td class="num">${t.revoked_at ? `revoked ${dateTime(t.revoked_at, tz)}` : `<button class="text small danger" data-action="revoke-token" data-id="${e(t.id)}">Revoke</button>`}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="empty">None in use. A device gets one when you pair it.</p>';
+  const SOURCE_NAME: Record<string, string> = { extension: 'Browser extension', 'quietfeed-android': 'Quiet Feed on Android' };
   const body = `<h1>Devices and access</h1><p class="lede">Devices hold send-only tokens: they can upload records and read settings, never your data. Apps that read (Claude, via MCP) sign in with OAuth.</p>
 <div class="grid">
 <section class="card"><h2>Pair a device</h2><label for="pair-name">Device name</label><input id="pair-name" type="text" maxlength="80" placeholder="e.g. Pixel, Brave desktop" autocomplete="off">
 <p><button class="primary" data-action="pair-here">Pair this browser</button> <button data-action="pair">Code for another device</button></p><div id="pair-out" hidden><p class="code" aria-live="polite"></p><p class="exp hint"></p><p class="hint how"></p></div><div id="rr-pair-offer" hidden></div></section>
-<section class="card"><h2>Send-only token for a script</h2><label for="token-name">Name</label><input id="token-name" type="text" maxlength="80" autocomplete="off">
-<p><button data-action="token">Create token</button></p><div id="token-out" hidden><p class="hint">Shown once. Copy it now.</p><p><code style="word-break:break-all"></code></p></div></section>
+<section class="card"><h2>For a script</h2><details class="inner"><summary>Make a send-only token</summary><p class="note">For something you run yourself that sends records, like a script. It can't read anything.</p><label for="token-name">Name</label><input id="token-name" type="text" maxlength="80" autocomplete="off">
+<p><button data-action="token">Create token</button></p><div id="token-out" hidden><p class="hint">Shown once. Copy it now.</p><p><code style="word-break:break-all"></code></p></div></details></section>
 <section class="card wide"><h2>Devices</h2><div class="tablewrap"><table class="cards"><thead><tr><th>Device</th><th>Source</th><th>Collector</th><th>Time zone</th><th>Last sync</th></tr></thead><tbody>
-${devices.map((d) => `<tr><td class="brk">${e((d.token_id && tokenName.get(d.token_id)) || d.device_id.slice(-8))}</td><td>${e(d.source ?? '–')}</td><td class="brk" data-label="Collector">${e(d.collector_version)}</td><td class="brk">${e(d.tz)}</td><td data-label="Last sync">${dateTime(d.last_seen_at, tz)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No device has synced yet.</td></tr>'}
+${devices.map((d) => `<tr><td class="brk">${e((d.token_id && tokenName.get(d.token_id)) || d.device_id.slice(-8))}</td><td>${e((d.source && SOURCE_NAME[d.source]) || d.source || '–')}</td><td class="brk" data-label="Collector">${e(d.collector_version)}</td><td class="brk">${e(d.tz)}</td><td data-label="Last sync">${dateTime(d.last_seen_at, tz)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No device has synced yet.</td></tr>'}
 </tbody></table></div></section>
-<section class="card wide"><h2>Tokens</h2><div class="tablewrap"><table class="cards"><thead><tr><th>Name</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead><tbody>
-${tokens.map((t) => `<tr><td class="brk">${e(t.name)}${t.reported_name && t.reported_name !== t.name ? ` <span class="hint">(reports “${e(t.reported_name)}”)</span>` : ''}</td><td data-label="Created">${dateTime(t.created_at, tz)}</td><td data-label="Last used">${dateTime(t.last_used_at, tz)}</td><td>${t.revoked_at ? `revoked ${dateTime(t.revoked_at, tz)}` : 'active'}</td><td>${t.revoked_at ? '' : `<button class="small danger" data-action="revoke-token" data-id="${e(t.id)}">Revoke</button>`}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No tokens yet.</td></tr>'}
-</tbody></table></div></section>
+<section class="card wide"><h2>Tokens</h2>${tokTable(tokens.filter((t) => !t.revoked_at && t.last_used_at))}
+${tokens.some((t) => !t.revoked_at && !t.last_used_at) ? `<details class="inner"><summary>Never used (${int(tokens.filter((t) => !t.revoked_at && !t.last_used_at).length)})</summary>${tokTable(tokens.filter((t) => !t.revoked_at && !t.last_used_at))}</details>` : ''}
+${tokens.some((t) => t.revoked_at) ? `<details class="inner"><summary>Revoked (${int(tokens.filter((t) => t.revoked_at).length)})</summary>${tokTable(tokens.filter((t) => t.revoked_at))}</details>` : ''}</section>
 <section class="card wide"><h2>Connected apps (OAuth)</h2><p class="hint">Full read access. A connection unused for 30 days lapses on its own.</p><div class="tablewrap"><table class="cards"><thead><tr><th>App</th><th>Connected</th><th>Scope</th><th></th></tr></thead><tbody>
-${grants.map((g) => `<tr><td class="brk">${e(g.name)}</td><td data-label="Connected">${dateTime(g.createdAt * 1000, tz)}</td><td class="brk" data-label="Scope">${e(g.scope.join(' '))}</td><td><button class="small danger" data-action="revoke-grant" data-id="${e(g.id)}">Disconnect</button></td></tr>`).join('') || '<tr><td colspan="4" class="empty">No apps connected. Add <code>/mcp</code> on this server as a connector in Claude.</td></tr>'}
+${grants.map((g) => `<tr><td class="brk">${e(g.name)}</td><td data-label="Connected">${dateTime(g.createdAt * 1000, tz)}</td><td class="brk" data-label="Scope">${e(g.scope.join(' '))}</td><td><button class="text small danger" data-action="revoke-grant" data-id="${e(g.id)}">Disconnect</button></td></tr>`).join('') || '<tr><td colspan="4" class="empty">No apps connected. Add <code>/mcp</code> on this server as a connector in Claude.</td></tr>'}
 </tbody></table></div></section></div>`;
   return { title: 'Devices', body };
 }
 
-function settingsPage(settings: Settings) {
+/** A 24-hour clock select, saving the hour as a number. */
+function hourSelect(path: string, value: number, label: string, upTo = 23): string {
+  const opts = Array.from({ length: upTo + 1 }, (_, h) => `<option value="${h}"${h === value ? ' selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('');
+  return `<select class="inline" data-path="${path}" data-type="num" aria-label="${e(label)}">${opts}</select>`;
+}
+
+/** One Advanced row: what it is, the control in human units, and its default as a button that puts it back. */
+function advNum(path: string, label: string, value: number, def: number, unit: string, scale = 1, hint = ''): string {
+  const shown = (x: number) => +(x / scale).toFixed(scale === 1 ? 0 : 2);
+  const id = `f-${path.replace(/\./g, '-')}`;
+  return `<div class="frow field"><label for="${id}">${e(label)}${hint ? `<span class="hint">${e(hint)}</span>` : ''}</label><span class="unit"><input id="${id}" type="number" inputmode="decimal" step="any" data-path="${path}" data-type="num" data-scale="${scale}" value="${shown(value)}"><span>${e(unit)}</span></span><button type="button" class="text small" data-action="reset" data-for="${id}" data-def="${shown(def)}"${shown(value) === shown(def) ? ' hidden' : ''}>Default: ${int(shown(def))} ${e(unit)}</button></div>`;
+}
+
+/** An editable list of words or sites: each one with a remove button, and a field to add another. */
+function listEditor(path: string, items: string[], label: string, placeholder: string, kind: 'host' | 'word'): string {
+  return `<div class="field listed" data-list="${path}" data-kind="${kind}"><ul class="chips" aria-label="${e(label)}">${items.map((x) => `<li><span>${e(x)}</span><button type="button" class="x" data-action="list-del" data-value="${e(x)}" aria-label="Remove ${e(x)}">×</button></li>`).join('')}</ul><span class="add"><input type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="${e(placeholder)}" aria-label="${e(placeholder)}" enterkeyhint="done"><button type="button" data-action="list-add">Add</button></span></div>`;
+}
+
+/** Site → choice rows (per-site text, rules): each row's choice saves as you pick it. */
+function pairEditor(path: string, kind: 'policy' | 'rule', pairs: [string, string][], options: [string, string][], placeholder: string): string {
+  const sel = (v: string, extra: string) => `<select class="inline" ${extra}>${options.map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${e(n)}</option>`).join('')}</select>`;
+  return `<div class="field paired" data-pairs="${path}" data-kind="${kind}"><ul class="pairs">${pairs.map(([site, v]) => `<li data-key="${e(site)}"><span class="k">${e(site)}</span>${sel(v, `data-action="pair-set" aria-label="${e(site)}"`)}<button type="button" class="x" data-action="pair-del" aria-label="Remove ${e(site)}">×</button></li>`).join('')}</ul><span class="add"><input type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="${e(placeholder)}" aria-label="${e(placeholder)}">${sel(options[0]![0], 'aria-label="Choice for the new site"')}<button type="button" data-action="pair-add">Add</button></span></div>`;
+}
+
+function settingsPage(settings: Settings, hasKey: boolean) {
   const s = settings;
-  const num = (path: string, label: string, value: number, hint = '', step = 'any') =>
-    `<div><label for="${path}">${e(label)}${hint ? ` <span class="hint">${e(hint)}</span>` : ''}</label><input id="${path}" type="number" inputmode="${step === '1' ? 'numeric' : 'decimal'}" step="${step}" data-path="${path}" data-type="num" value="${value}"></div>`;
+  const d = DEFAULT_SETTINGS;
   const th = s.thresholds;
-  const body = `<h1>Settings</h1><p class="lede">Devices pick up exclusions, text policies, caps and thresholds within 6 hours.</p>
-<fieldset class="appearance"><legend id="theme-l">Appearance</legend><div class="pick">${themeSwitch('theme-l')}<p class="hint">Auto follows your system. Kept in this browser only.</p></div></fieldset>
-<form data-form="settings">
-<fieldset><legend>Time and email</legend><div class="row">
-<div class="whole"><label for="tz">Home time zone</label><select id="tz" data-path="home_tz" data-type="str" data-tz-select data-value="${e(s.home_tz)}"><option value="${e(s.home_tz)}">${e(s.home_tz)}</option></select></div>
-${num('schedule.email_hour', 'Weekly email (Monday, hour)', s.schedule.email_hour, '0–23', '1')}
-${num('schedule.label_hour', 'Nightly labeling (hour)', s.schedule.label_hour, '0–23', '1')}
-${num('schedule.daily_hour', 'Daily health check (hour)', s.schedule.daily_hour, '0–23', '1')}
-</div><label class="check"><input type="checkbox" data-path="schedule.email_enabled" data-type="bool"${s.schedule.email_enabled ? ' checked' : ''}> Send the weekly email</label>
-<p><button type="button" data-action="test-email">Send a test email</button></p></fieldset>
+  const dt = d.thresholds;
+  const policyOpts: [string, string][] = (['title_only', 'full', 'none'] as const).map((x) => [x, TEXT_POLICY_NAMES[x]]);
+  const catOpts: [string, string][] = CATEGORIES.map((c) => [c, cap(c)]);
+  const models = Object.keys(s.ai.prices);
+  const modelSelect = (path: string, value: string, label: string) =>
+    `<select class="inline" data-path="${path}" data-type="str" aria-label="${e(label)}">${[...new Set([value, ...models])].map((m) => `<option value="${e(m)}"${m === value ? ' selected' : ''}>${e(m)}${s.ai.prices[m] ? ` ($${s.ai.prices[m]!.input} / $${s.ai.prices[m]!.output} per M tokens)` : ''}</option>`).join('')}</select>`;
+  const effort = (path: string, value: string, label: string) =>
+    `<select class="inline" data-path="${path}" data-type="str" aria-label="${e(label)}">${['low', 'medium', 'high'].map((x) => `<option value="${x}"${x === value ? ' selected' : ''}>${x}</option>`).join('')}</select>`;
+  const check = (path: string, on: boolean) => `<input type="checkbox" data-path="${path}" data-type="bool"${on ? ' checked' : ''}>`;
 
-<fieldset><legend>AI labeling and narrative</legend>
-<label class="check"><input type="checkbox" data-path="ai.enabled" data-type="bool"${s.ai.enabled ? ' checked' : ''}> Use the Claude API (your own key)</label>
-<div class="row">${num('ai.monthly_budget_usd', 'Monthly budget (USD)', s.ai.monthly_budget_usd, 'hard cap')}
-<div><label for="lm">Labeling model</label><input id="lm" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="ai.label_model" data-type="str" value="${e(s.ai.label_model)}"></div>
-<div><label for="nm">Narrative model</label><input id="nm" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="ai.narrative_model" data-type="str" value="${e(s.ai.narrative_model)}"></div>
-<div><label for="le">Labeling effort</label><select id="le" data-path="ai.label_effort" data-type="str">${['low', 'medium', 'high'].map((x) => `<option value="${x}"${x === s.ai.label_effort ? ' selected' : ''}>${cap(x)}</option>`).join('')}</select></div>
-<div><label for="ne">Narrative effort</label><select id="ne" data-path="ai.narrative_effort" data-type="str">${['low', 'medium', 'high'].map((x) => `<option value="${x}"${x === s.ai.narrative_effort ? ' selected' : ''}>${cap(x)}</option>`).join('')}</select></div>
-${num('ai.max_chars_per_target', 'Max characters sent per item', s.ai.max_chars_per_target, '', '1')}</div>
-<label>Never send these categories to the Claude API</label><div class="row">${CATEGORIES.map((c) => `<label class="check"><input type="checkbox" data-group="ai.categories_off" value="${c}"${s.ai.categories_off.includes(c) ? ' checked' : ''}> ${c}</label>`).join('')}</div>
-<input type="hidden" data-path="ai.categories_off" data-type="checks">
-<p class="hint">Never sent, whatever you choose here: excluded and private pages, domains with text policy “none”, and items Quiet Feed blocked. Text already sent to Anthropic can't be recalled by deleting it here.</p></fieldset>
+  const body = `<div class="settings" data-autosave><h1>Settings</h1>
+<section class="sset"><h2>Your week</h2>
+<p class="sentence field">Weeks run Monday to Sunday in <select class="inline" id="tz" data-path="home_tz" data-type="str" data-tz-select data-value="${e(s.home_tz)}" aria-label="Home time zone"><option value="${e(s.home_tz)}">${e(s.home_tz)}</option></select> <button type="button" class="text small" data-action="tz-here" hidden></button></p>
+<p class="sentence field"><label class="check inline">${check('schedule.email_enabled', s.schedule.email_enabled)} Email me the report</label> every Monday at ${hourSelect('schedule.email_hour', s.schedule.email_hour, 'Weekly email time')}. <button type="button" class="text small" data-action="test-email">Send a test now</button></p>
+<p class="sentence">Look: <span id="theme-l" class="sr">Appearance</span>${themeSwitch('theme-l')} <span class="hint">Auto follows your system; kept in this browser.</span></p>
+</section>
 
-<fieldset><legend>Exclusions and text</legend><div class="row">
-<div><label for="ex">Never record these sites <span class="hint">one per line</span></label><textarea id="ex" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="exclusions.extra_hosts" data-type="lines">${e(s.exclusions.extra_hosts.join('\n'))}</textarea></div>
-<div><label for="al">Record these default-excluded sites anyway <span class="hint">one per line</span></label><textarea id="al" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="exclusions.allowed_hosts" data-type="lines">${e(s.exclusions.allowed_hosts.join('\n'))}</textarea></div>
-</div><div class="row"><div><label for="tpd">Default text policy</label><select id="tpd" data-path="text_policy.default" data-type="str">${(['full', 'title_only', 'none'] as const).map((x) => `<option value="${x}"${x === s.text_policy.default ? ' selected' : ''}>${TEXT_POLICY_NAMES[x]}</option>`).join('')}</select></div></div>
-<label for="tp">Per-site text policy <span class="hint">“domain = full | title_only | none”, one per line</span></label><textarea id="tp" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="text_policy.domains" data-type="policies">${e(Object.entries(s.text_policy.domains).map(([k, v]) => `${k} = ${v}`).join('\n'))}</textarea>
-<div class="row">${num('caps.title', 'Title cap', s.caps.title, 'max 300', '1')}${num('caps.excerpt', 'Excerpt cap', s.caps.excerpt, 'max 500', '1')}${num('caps.item_text', 'Feed item text cap', s.caps.item_text, 'max 4,000', '1')}</div></fieldset>
+<section class="sset"><h2>Claude</h2>
+<p class="sentence field"><label class="check inline">${check('ai.enabled', s.ai.enabled)} Let Claude label pages and write the weekly letter</label>, spending at most <span class="unit inline"><span>$</span><input type="number" inputmode="decimal" step="any" data-path="ai.monthly_budget_usd" data-type="num" value="${s.ai.monthly_budget_usd}" aria-label="Monthly budget in US dollars"></span> a month.</p>
+${hasKey ? '' : '<p class="note">No API key is set on this server yet, so nothing is sent. Add one with <code>npx wrangler secret put ANTHROPIC_API_KEY</code>.</p>'}
+<div class="field"><p class="sentence">Never send these kinds of pages to Claude:</p><div class="chipset" role="group" aria-label="Categories never sent to Claude">${CATEGORIES.map((c) => `<label class="chip"><input type="checkbox" data-group="ai.categories_off" value="${c}"${s.ai.categories_off.includes(c) ? ' checked' : ''}><span>${cap(c)}</span></label>`).join('')}</div><input type="hidden" data-path="ai.categories_off" data-type="checks"></div>
+<p class="note">Never sent, whatever you choose: excluded and private pages, sites set to keep nothing, and posts Quiet Feed hid. Text already sent can't be recalled.</p>
+</section>
 
-<fieldset><legend>Classification</legend>
-<label for="rules">Rules <span class="hint">“domain category [topic, topic]”, one per line; subdomains match</span></label><textarea id="rules" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="rules" data-type="rules" style="min-height:10rem">${e(s.rules.map((r) => `${r.domain} ${r.category}${r.topics?.length ? ` ${r.topics.join(', ')}` : ''}`).join('\n'))}</textarea>
-<label for="topics">Topics <span class="hint">the vocabulary for labels and goals, one per line</span></label><textarea id="topics" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="topics" data-type="lines">${e(s.topics.join('\n'))}</textarea></fieldset>
+<section class="sset"><h2>Privacy</h2>
+<h3>Never record these sites</h3>${listEditor('exclusions.extra_hosts', s.exclusions.extra_hosts, 'Sites never recorded', 'example.com', 'host')}
+<p class="sentence field">From the pages you read, keep <select class="inline" data-path="text_policy.default" data-type="str" aria-label="Text kept from pages">${policyOpts.map(([k, n]) => `<option value="${k}"${k === s.text_policy.default ? ' selected' : ''}>${e(n.toLowerCase())}</option>`).join('')}</select>, except on these sites:</p>
+${pairEditor('text_policy.domains', 'policy', Object.entries(s.text_policy.domains), policyOpts, 'Add a site')}
+</section>
 
-<fieldset><legend>Thresholds</legend><div class="row">
-${num('thresholds.idle_ms', 'Idle cut-off (ms)', th.idle_ms)}${num('thresholds.idle_article_ms', 'Idle cut-off on articles (ms)', th.idle_article_ms)}${num('thresholds.wpm', 'Reading speed (wpm)', th.wpm)}
-${num('thresholds.read_time_frac', 'Read: share of expected time', th.read_time_frac)}${num('thresholds.read_scroll_pct', 'Read: scroll %', th.read_scroll_pct)}
-${num('thresholds.partial_time_frac', 'Partly read: share of time', th.partial_time_frac)}${num('thresholds.partial_scroll_pct', 'Partly read: scroll %', th.partial_scroll_pct)}
-${num('thresholds.seen_visible_frac', 'Seen: visible share', th.seen_visible_frac)}${num('thresholds.seen_after_ms', 'Seen after (ms)', th.seen_after_ms)}
-${num('thresholds.visit_close_ms', 'Close a visit after (ms)', th.visit_close_ms)}${num('thresholds.check_gap_ms', 'Check gap (ms)', th.check_gap_ms)}${num('thresholds.session_gap_ms', 'Session gap (ms)', th.session_gap_ms)}
-${num('thresholds.long_read_words', 'Long read (words)', th.long_read_words)}${num('thresholds.late_night_start_hour', 'Late night from (hour)', th.late_night_start_hour)}${num('thresholds.late_night_end_hour', 'Late night until (hour)', th.late_night_end_hour)}
-${num('thresholds.stretch_min_ms', 'Long focused stretch (ms)', th.stretch_min_ms)}
-</div></fieldset>
-
-<fieldset><legend>Limits and health</legend><div class="row">
-${num('quotas.records_per_day', 'Records per token per day', s.quotas.records_per_day, '', '1')}${num('quotas.bytes_per_day', 'Bytes per token per day', s.quotas.bytes_per_day, '', '1')}
-${num('canary.drop_frac', 'Canary: alert on a drop of', s.canary.drop_frac, '0.5 = 50%')}${num('canary.window_days', 'Canary window (days)', s.canary.window_days, '', '1')}${num('canary.min_engaged_min', 'Canary: min feed minutes a day', s.canary.min_engaged_min)}
-</div></fieldset>
-<p><button type="submit" class="primary">Save settings</button></p></form>
-<details><summary>Edit as JSON (model prices, everything)</summary><form data-form="raw-settings"><textarea aria-label="Settings JSON" autocapitalize="none" autocorrect="off" spellcheck="false" style="min-height:24rem">${e(JSON.stringify(s, null, 2))}</textarea><p><button type="submit">Save JSON</button></p></form></details>
+<details class="adv"><summary><span>Advanced</span><span class="hint">Models, timings, what counts as read, limits, rules</span></summary>
+<section class="sset"><h3>Claude models</h3>
+<p class="sentence field">Label pages with ${modelSelect('ai.label_model', s.ai.label_model, 'Labeling model')} at ${effort('ai.label_effort', s.ai.label_effort, 'Labeling effort')} effort, nightly at ${hourSelect('schedule.label_hour', s.schedule.label_hour, 'Labeling time')}.</p>
+<p class="sentence field">Write the weekly letter with ${modelSelect('ai.narrative_model', s.ai.narrative_model, 'Letter model')} at ${effort('ai.narrative_effort', s.ai.narrative_effort, 'Letter effort')} effort.</p>
+<div class="fields">${advNum('ai.max_chars_per_target', 'Text sent per item, at most', s.ai.max_chars_per_target, d.ai.max_chars_per_target, 'characters')}</div>
+<h3>What counts as reading</h3><div class="fields">
+${advNum('thresholds.wpm', 'Reading speed', th.wpm, dt.wpm, 'words a minute')}
+${advNum('thresholds.read_time_frac', 'Read in full: time spent, of the time it takes', th.read_time_frac, dt.read_time_frac, '%', 0.01)}
+${advNum('thresholds.read_scroll_pct', 'Read in full: scrolled through', th.read_scroll_pct, dt.read_scroll_pct, '%')}
+${advNum('thresholds.partial_time_frac', 'Partly read: time spent, of the time it takes', th.partial_time_frac, dt.partial_time_frac, '%', 0.01)}
+${advNum('thresholds.partial_scroll_pct', 'Partly read: scrolled through', th.partial_scroll_pct, dt.partial_scroll_pct, '%')}
+${advNum('thresholds.long_read_words', 'A long read is at least', th.long_read_words, dt.long_read_words, 'words')}
+${advNum('thresholds.seen_visible_frac', 'A feed post counts as seen when this much is on screen', th.seen_visible_frac, dt.seen_visible_frac, '%', 0.01)}
+${advNum('thresholds.seen_after_ms', '… for at least', th.seen_after_ms, dt.seen_after_ms, 'seconds', 1000)}
+</div>
+<h3>Time and sessions</h3><div class="fields">
+${advNum('thresholds.idle_ms', 'Stop counting after no activity for', th.idle_ms, dt.idle_ms, 'seconds', 1000)}
+${advNum('thresholds.idle_article_ms', '… on an article', th.idle_article_ms, dt.idle_article_ms, 'seconds', 1000)}
+${advNum('thresholds.visit_close_ms', 'A visit ends after the tab sits unused for', th.visit_close_ms, dt.visit_close_ms, 'minutes', 60_000)}
+${advNum('thresholds.check_gap_ms', 'A new check is a visit at least this long after the last', th.check_gap_ms, dt.check_gap_ms, 'minutes', 60_000)}
+${advNum('thresholds.session_gap_ms', 'A session ends after a break of', th.session_gap_ms, dt.session_gap_ms, 'minutes', 60_000)}
+${advNum('thresholds.stretch_min_ms', 'A long focused stretch is at least', th.stretch_min_ms, dt.stretch_min_ms, 'minutes', 60_000)}
+<div class="frow field"><span class="lbl">Late night is</span><span>${hourSelect('thresholds.late_night_start_hour', th.late_night_start_hour, 'Late night from')} to ${hourSelect('thresholds.late_night_end_hour', th.late_night_end_hour, 'Late night until', 24)}</span></div>
+</div>
+<h3>Text kept per page</h3><div class="fields">
+${advNum('caps.title', 'Title', s.caps.title, d.caps.title, 'characters', 1, 'at most 300')}
+${advNum('caps.excerpt', 'Excerpt', s.caps.excerpt, d.caps.excerpt, 'characters', 1, 'at most 500')}
+${advNum('caps.item_text', 'Feed post text', s.caps.item_text, d.caps.item_text, 'characters', 1, 'at most 4,000')}
+</div>
+<h3>Sites to record anyway</h3><p class="note">Sites Rot Report leaves out by default (banking, email and the like) that you want recorded.</p>${listEditor('exclusions.allowed_hosts', s.exclusions.allowed_hosts, 'Default-excluded sites recorded anyway', 'example.com', 'host')}
+<h3>Site categories</h3><p class="note">The starting category for a site, before Claude or you change it. Subdomains match. You can also set a site's category on Sources.</p>
+${pairEditor('rules', 'rule', s.rules.map((r) => [r.domain, r.category] as [string, string]), catOpts, 'Add a site')}
+<h3>Topics</h3><p class="note">The words Claude labels pages with, and your goals choose from.</p>${listEditor('topics', s.topics, 'Topics', 'Add a topic', 'word')}
+<h3>Limits and health checks</h3><div class="fields">
+${advNum('quotas.records_per_day', 'Records each device may send a day', s.quotas.records_per_day, d.quotas.records_per_day, 'records')}
+${advNum('quotas.bytes_per_day', 'Data each device may send a day', s.quotas.bytes_per_day, d.quotas.bytes_per_day, 'MB', 1_000_000)}
+${advNum('canary.drop_frac', 'Warn when a site’s recorded posts drop by', s.canary.drop_frac, d.canary.drop_frac, '%', 0.01)}
+${advNum('canary.window_days', '… compared with the last', s.canary.window_days, d.canary.window_days, 'days')}
+${advNum('canary.min_engaged_min', '… on days with at least', s.canary.min_engaged_min, d.canary.min_engaged_min, 'minutes of feed time')}
+<div class="frow field"><span class="lbl">Daily health check at</span><span>${hourSelect('schedule.daily_hour', s.schedule.daily_hour, 'Daily health check time')}</span></div>
+</div>
+</section></details>
+</div>
 <script type="application/json" id="settings-json">${JSON.stringify(s).replace(/</g, '\\u003c')}</script>`;
   return { title: 'Settings', body };
 }
@@ -857,7 +1320,10 @@ async function healthPage(env: Env, settings: Settings) {
       const last = days[days.length - 1];
       const rate = (d: (typeof days)[number]) => (d.engaged_feed_ms > 0 ? d.items / (d.engaged_feed_ms / 60000) : 0);
       const alert = openAlerts.some((a) => a.platform === pl);
-      return `<tr><td>${e(pl)} ${alert ? '<span class="pill alert">check adapter</span>' : '<span class="pill">ok</span>'}</td><td class="num" data-label="Items/min">${last ? n1(rate(last)) : '–'}</td><td class="num" data-label="Feed min">${last ? int(last.engaged_feed_ms / 60000) : '–'}</td><td class="num" data-label="Surface known">${last && last.visits ? pct(1 - last.unknown_surface_visits / last.visits) : '–'}</td><td class="wide" data-label="Last 14 days">${days.map((d) => n1(rate(d))).join(' · ')}</td></tr>`;
+      const rates = days.map(rate);
+      const top = Math.max(0.1, ...rates);
+      const spark = rates.length > 1 ? `<svg class="spark" viewBox="0 0 ${(rates.length - 1) * 8} 24" preserveAspectRatio="none" role="img" aria-label="${e(`Posts a feed minute, last ${rates.length} days: ${rates.map((r) => n1(r)).join(', ')}`)}"><polyline points="${rates.map((r, i) => `${i * 8},${(22 - (r / top) * 20).toFixed(1)}`).join(' ')}"/></svg>` : '–';
+      return `<tr><td><b>${e(SOURCE_PLATFORM_NAMES[pl] ?? pl)}</b> ${alert ? '<span class="pill alert">check it</span>' : '<span class="pill">ok</span>'}</td><td class="num" data-label="Posts a feed minute">${last ? n1(rate(last)) : '–'}</td><td class="num" data-label="Feed time">${last ? min(last.engaged_feed_ms) : '–'}</td><td class="num" data-label="Feed type known">${last && last.visits ? pct(1 - last.unknown_surface_visits / last.visits) : '–'}</td><td class="wide" data-label="Last 14 days">${spark}</td></tr>`;
     })
     .join('');
   const labelRows = h.labels as { target_type: string; state: string; n: number }[];
@@ -867,24 +1333,24 @@ async function healthPage(env: Env, settings: Settings) {
     const done = rows.find((r) => r.state === 'done')?.n ?? 0;
     return { t, total, done, rows };
   });
-  const body = `<h1>Health</h1><p class="lede">Sync, adapters, labeling and spend.</p>
-${openAlerts.length ? `<p class="banner">${openAlerts.map((a) => `${e(a.platform)}: ${a.metric === 'items_per_feed_minute' ? 'items per feed minute' : 'share of feed visits with a known surface'} fell to ${a.value.toFixed(2)} on ${e(a.day)} (14-day median ${a.median.toFixed(2)})${a.emailed_at ? ', emailed' : ''}.`).join('<br>')}<br>${openAlerts.length === 1 ? 'The site' : 'These sites'} may have changed ${openAlerts.length === 1 ? 'its layout: fix and publish its definition' : 'their layout: fix and publish their definitions'}.</p>` : ''}
+  const body = `<h1>Health</h1><p class="lede">Whether everything is working: site readers, labels, Claude spend and backups.</p>
+${openAlerts.length ? `<p class="banner">${openAlerts.map((a) => `${e(SOURCE_PLATFORM_NAMES[a.platform] ?? a.platform)}: ${a.metric === 'items_per_feed_minute' ? 'items per feed minute' : 'share of feed visits with a known surface'} fell to ${a.value.toFixed(2)} on ${e(a.day)} (14-day median ${a.median.toFixed(2)})${a.emailed_at ? ', emailed' : ''}.`).join('<br>')}<br>${openAlerts.length === 1 ? 'The site' : 'These sites'} may have changed ${openAlerts.length === 1 ? 'its layout: fix and publish its definition' : 'their layout: fix and publish their definitions'}.</p>` : ''}
 <div class="grid">
-<section class="card"><h2>AI spend, ${e(b.month)}</h2>${stacked([
+<section class="card"><h2>Claude spend, ${e(monthName(b.month))}</h2>${stacked([
     { label: 'Spent', value: b.spent, cls: 'k1', text: usd(b.spent) },
     { label: 'Running batches (estimate)', value: b.reserved, cls: 'k3', text: usd(b.reserved) },
     { label: 'Left', value: Math.max(0, b.cap - b.spent - b.reserved), cls: 'k5', text: usd(Math.max(0, b.cap - b.spent - b.reserved)) },
   ], 'AI spend against the monthly budget')}
-<p>${b.reached ? '<strong>Budget reached: labeling is paused until next month.</strong>' : `Budget ${usd(b.cap)} a month.`} ${h.ai_configured ? '' : 'AI is off or no API key is set.'}</p>
+<p>${b.reached ? '<strong>Budget reached: labeling is paused until next month.</strong>' : `Budget ${usd(b.cap)} a month.`} ${h.ai_configured ? '' : 'Claude is off, or no API key is set.'}</p>
 <p><button class="small" data-action="job" data-job="label-submit">Submit labels now</button> <button class="small" data-action="job" data-job="label-poll">Check batches</button></p></section>
-<section class="card"><h2>Label coverage</h2>${labelSummary.map((l) => `<h3>${l.t === 'url' ? 'Pages' : l.t === 'item' ? 'Feed items' : 'Sites'}</h3><p>${int(l.done)} of ${int(l.total)} labeled${l.rows.filter((r) => r.state !== 'done').map((r) => ` · ${int(r.n)} ${e(r.state)}`).join('')}</p>`).join('')}</section>
-<section class="card wide"><h2>Adapters</h2><p class="hint">Items per feed minute, daily. An alert fires when a day falls below ${pct(1 - settings.canary.drop_frac)} of the ${settings.canary.window_days}-day median.</p><div class="tablewrap"><table class="cards"><thead><tr><th>Site</th><th class="num">Items/min</th><th class="num">Feed min</th><th class="num">Surface known</th><th>Last 14 days</th></tr></thead><tbody>${canaryRows || '<tr><td colspan="5" class="empty">No data yet; the check runs daily.</td></tr>'}</tbody></table></div>
+<section class="card"><h2>Categorised so far</h2>${labelSummary.map((l) => `<h3>${l.t === 'url' ? 'Pages' : l.t === 'item' ? 'Feed items' : 'Sites'}</h3><p>${int(l.done)} of ${int(l.total)} labeled${l.rows.filter((r) => r.state !== 'done').map((r) => ` · ${int(r.n)} ${e(r.state)}`).join('')}</p>`).join('')}</section>
+<section class="card wide"><h2>Site readers</h2><p class="hint">How many posts each site's feed shows a minute, day by day: a sudden drop usually means the site changed its layout. An alert fires when a day falls below ${pct(1 - settings.canary.drop_frac)} of the ${settings.canary.window_days}-day median.</p><div class="tablewrap"><table class="cards"><thead><tr><th>Site</th><th class="num">Posts a feed minute</th><th class="num">Feed time</th><th class="num">Feed type known</th><th>Last 14 days</th></tr></thead><tbody>${canaryRows || '<tr><td colspan="5" class="empty">No data yet; the check runs daily.</td></tr>'}</tbody></table></div>
 <p><button class="small" data-action="job" data-job="daily">Run the daily check now</button></p></section>
 <section class="card"><h2>Backups</h2><p class="lede">A full copy of the database goes to your R2 bucket every week (newest 12 kept). Restore steps are in docs/SELF-HOSTING.md.</p><p><button class="small" data-action="job" data-job="backup">Back up now</button></p></section>
-<section class="card wide"><h2>Devices</h2><div class="tablewrap"><table class="cards"><thead><tr><th>Device</th><th>Collector</th><th>Last sync</th></tr></thead><tbody>${(h.devices as { device_id: string; token_name: string | null; collector_version: string; last_seen_at: number; revoked_at: number | null }[]).map((d) => `<tr><td class="brk">${e(d.token_name ?? d.device_id.slice(-8))}${d.revoked_at ? ' (revoked)' : ''}</td><td class="brk" data-label="Collector">${e(d.collector_version)}</td><td data-label="Last sync">${dateTime(d.last_seen_at, tz)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">No device has synced yet.</td></tr>'}</tbody></table></div></section>
+<section class="card"><h2>Devices</h2><p>Last sync and versions are on <a href="/app/devices">Devices</a>.</p></section>
 <section class="card"><h2>Ingest errors, 7 days</h2>${(h.ingest_errors as { reason: string; count: number; last_at: number }[]).length ? `<div class="tablewrap"><table><tbody>${(h.ingest_errors as { reason: string; count: number; last_at: number }[]).map((r) => `<tr><td class="brk">${e(r.reason)}</td><td class="num">${int(r.count)}</td><td class="num">${dateTime(r.last_at, tz)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">None.</p>'}</section>
 <section class="card wide"><h2>Label batches</h2>${(h.batches as { id: number; status: string; request_count: number; submitted_at: number; succeeded: number; errored: number; expired: number; refused: number; cost_usd: number; kind: string; error: string | null }[]).length ? `<div class="tablewrap"><table class="cards"><thead><tr><th>Submitted</th><th>Status</th><th class="num">Requests</th><th class="num">Cost</th></tr></thead><tbody>${(h.batches as { id: number; status: string; request_count: number; submitted_at: number; succeeded: number; errored: number; expired: number; refused: number; cost_usd: number; kind: string; error: string | null }[]).map((x) => `<tr><td>${dateTime(x.submitted_at, tz)}${x.kind === 'retry' ? ' (retry)' : ''}</td><td class="brk wide">${e(x.status)}${x.status === 'ended' ? ` · ${int(x.succeeded)} ok, ${int(x.errored)} errored, ${int(x.expired)} expired, ${int(x.refused)} declined` : ''}${x.error ? ` · ${e(x.error)}` : ''}</td><td class="num" data-label="Requests">${int(x.request_count)}</td><td class="num" data-label="Cost">${usd(x.cost_usd)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">None yet.</p>'}</section>
-<section class="card wide"><h2>Scheduled jobs</h2><div class="tablewrap"><table class="cards"><thead><tr><th>Job</th><th>Period</th><th>Finished</th><th>Result</th></tr></thead><tbody>${(h.jobs as { job: string; period: string; finished_at: number | null; result: string | null }[]).map((j) => `<tr><td>${e(j.job)}</td><td data-label="Period">${e(j.period)}</td><td data-label="Finished">${dateTime(j.finished_at, tz)}</td><td class="wide"><code style="font-size:.75rem;word-break:break-all">${e((j.result ?? '').slice(0, 160))}</code></td></tr>`).join('') || '<tr><td colspan="4" class="empty">No runs yet.</td></tr>'}</tbody></table></div></section>
+<section class="card wide"><h2>Scheduled jobs</h2><details class="inner"><summary>Last runs, for troubleshooting</summary><div class="tablewrap"><table class="cards"><thead><tr><th>Job</th><th>Period</th><th>Finished</th><th>Result</th></tr></thead><tbody>${(h.jobs as { job: string; period: string; finished_at: number | null; result: string | null }[]).map((j) => `<tr><td>${e(JOB_NAMES[j.job] ?? j.job)}</td><td data-label="Period">${e(j.period)}</td><td data-label="Finished">${dateTime(j.finished_at, tz)}</td><td class="wide"><code style="font-size:.75rem;word-break:break-all">${e((j.result ?? '').slice(0, 160))}</code></td></tr>`).join('') || '<tr><td colspan="4" class="empty">No runs yet.</td></tr>'}</tbody></table></div></details></section>
 </div>`;
   return { title: 'Health', body };
 }
@@ -894,11 +1360,12 @@ async function dataPage(env: Env, settings: Settings) {
   const lists = await env.DB.prepare('SELECT source, count(*) AS n FROM list_entry GROUP BY source').all<{ source: string; n: number }>();
   const body = `<h1>Your data</h1><p class="lede">Everything is kept until you delete it. Export it any time.</p>
 <div class="grid">
-<section class="card"><h2>Export</h2><p><a class="btn primary" href="/api/export?format=json" download>Everything (JSON)</a></p>
-<p>CSV, one table per file:</p><p>${EXPORT_TABLES.map((t) => `<a class="btn" href="/api/export?format=csv&amp;table=${t}" download>${t.replace(/_/g, ' ')}</a>`).join(' ')}</p></section>
+<section class="card"><h2>Export</h2><p><a class="btn primary" href="/api/export?format=json" download>Download everything</a> <span class="hint">one JSON file</span></p>
+<p class="note">Or one spreadsheet (CSV) at a time:</p><ul class="links">${EXPORT_TABLES.map((t) => `<li><a href="/api/export?format=csv&amp;table=${t}" download>${e(EXPORT_NAMES[t] ?? t.replace(/_/g, ' '))}</a></li>`).join('')}</ul></section>
 <section class="card"><h2>Forget</h2><form data-form="forget">
-<label for="ft">What</label><select id="ft" name="target_type"><option value="domain">A site (and its subdomains)</option><option value="account">A feed account (e.g. x:someone)</option><option value="day">A day (YYYY-MM-DD)</option><option value="visit">One visit (id)</option><option value="all">Everything</option></select>
-<label for="fv">Which</label><input id="fv" name="target" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="example.com">
+<label for="ft">What</label><select id="ft" name="target_type"><option value="domain">A site (and its subdomains)</option><option value="account">A feed account</option><option value="day">Everything from one day</option><option value="visit">One visit (by its id, from an export)</option><option value="all">Everything</option></select>
+<div id="fwhich"><label for="fv">Which</label><span class="add"><select id="fplat" class="inline" aria-label="On" hidden><option value="x">on X</option><option value="instagram">on Instagram</option><option value="hn">on Hacker News</option></select><input id="fv" name="target" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="example.com"></span></div>
+<div id="fall" hidden><label for="fallc">Type <b>forget everything</b> to confirm</label><input id="fallc" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
 <fieldset id="fstop"><legend>And from now on?</legend>
 <label class="check"><input type="radio" name="stop" value="no"> Keep recording it: only delete what's recorded so far</label>
 <label class="check"><input type="radio" name="stop" value="yes"> Stop recording it too (adds it to your excluded sites)</label></fieldset>
@@ -907,9 +1374,9 @@ async function dataPage(env: Env, settings: Settings) {
 <p class="hint">Text already sent to the Claude API for labeling can't be recalled by deleting it here (Anthropic's data retention applies).</p>
 <p><button type="submit" class="danger">Forget</button></p></form>
 ${deletions.length ? `<details><summary>Recent deletions</summary><div class="tablewrap"><table><tbody>${deletions.map((d) => `<tr><td>${e(d.target_type)}</td><td class="brk">${e(d.target)}</td><td class="num">${dateTime(d.at, settings.home_tz)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}</section>
-<section class="card"><h2>Quality lists</h2><p class="hint">Import domain ratings (for example Lin et al.'s news-domain quality scores) as CSV: <code>domain,quality[,lean]</code>, quality 0–1 or 0–100. Lists rank below your rules and tags, above AI labels.</p>
+<section class="card"><h2>Quality lists</h2><details class="inner"><summary>Import ratings for news sites</summary><p class="hint">Import domain ratings (for example Lin et al.'s news-domain quality scores) as CSV: <code>domain,quality[,lean]</code>, quality 0–1 or 0–100. Lists rank below your rules and tags, above AI labels.</p>
 <p class="brk">${lists.results.map((l) => `${e(l.source)}: ${plural(l.n, 'domain', 'domains')}`).join('<br>') || 'No list imported.'}</p>
-<form data-form="list"><label for="ls">Source name</label><input id="ls" name="source" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="lin-2023"><label for="lc">CSV</label><textarea id="lc" autocapitalize="none" autocorrect="off" spellcheck="false" name="csv" placeholder="nytimes.com,0.85"></textarea><p><button type="submit">Import</button></p></form></section>
+<form data-form="list"><label for="ls">Source name</label><input id="ls" name="source" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="lin-2023"><label for="lc">CSV</label><textarea id="lc" autocapitalize="none" autocorrect="off" spellcheck="false" name="csv" placeholder="nytimes.com,0.85"></textarea><p><button type="submit">Import</button></p></form></details></section>
 <section class="card"><h2>Weekly email</h2><p><a class="btn" href="/app/email">Preview last week's email</a></p><p><button class="small" data-action="job" data-job="weekly">Send last week's summary now</button></p></section>
 </div>`;
   return { title: 'Your data', body };
@@ -918,18 +1385,30 @@ ${deletions.length ? `<details><summary>Recent deletions</summary><div class="ta
 async function searchPage(env: Env, url: URL) {
   const q = (url.searchParams.get('q') ?? '').slice(0, 200);
   const r = q ? await search(env.DB, q, null, 50) : null;
-  const body = `<h1>Search</h1><form method="get" action="/app/search" role="search"><label for="q">Titles, excerpts and feed item text</label><input id="q" type="search" name="q" value="${e(q)}" enterkeyhint="search"${q ? '' : ' autofocus'}></form>
-${r ? `<div class="grid" style="margin-top:1rem"><section class="card brk"><h2>Pages (${r.visits.length >= 50 ? 'first 50' : r.visits.length})</h2>${(r.visits as { url: string; title: string; domain: string; snippet: string; started_at: string }[]).map((v) => `<p><a href="${e(v.url)}" rel="noreferrer noopener" target="_blank">${e(v.title || v.url)}</a><br><span class="hint">${e(v.domain)} · ${e(v.started_at.slice(0, 10))}</span><br>${e(v.snippet)}</p>`).join('') || '<p class="empty">No pages.</p>'}</section>
-<section class="card brk"><h2>Feed items (${r.items.length >= 50 ? 'first 50' : r.items.length})</h2>${(r.items as { platform: string; author: string | null; snippet: string; first_seen_at: string; kind: string }[]).map((i) => `<p><strong>${e(i.platform)}:${e(i.author ?? '?')}</strong> <span class="hint">${e(i.kind)} · ${e(i.first_seen_at.slice(0, 10))}</span><br>${e(i.snippet)}</p>`).join('') || '<p class="empty">No feed items.</p>'}</section></div>` : ''}`;
+  const day = (iso: string) => e(iso.slice(0, 10));
+  const count = (n: number, one: string, many: string) => (n >= 50 ? `first 50 ${many}` : plural(n, one, many));
+  const pages = r
+    ? (r.visits as { url: string; title: string; domain: string; snippet: string; started_at: string }[])
+        .map((v) => `<li><a href="${e(v.url)}" rel="noreferrer noopener" target="_blank">${e(v.title || v.url)}</a><p class="bmeta"><span>${e(v.domain)}</span><span>${day(v.started_at)}</span></p>${v.snippet ? `<p>${e(v.snippet)}</p>` : ''}</li>`)
+        .join('')
+    : '';
+  const posts = r
+    ? (r.items as { platform: string; author: string | null; snippet: string; first_seen_at: string; kind: string }[])
+        .map((i) => `<li><p class="bmeta"><b>${e(i.author ? (i.platform === 'x' || i.platform === 'instagram' ? `@${i.author.replace(/^@/, '')}` : i.author) : '?')}</b><span>${e(SOURCE_PLATFORM_NAMES[i.platform] ?? i.platform)}</span><span>${day(i.first_seen_at)}</span></p><p>${e(i.snippet)}</p></li>`)
+        .join('')
+    : '';
+  const body = `<div class="title"><h1>Search</h1></div>
+<form method="get" action="/app/search" role="search" class="bigsearch"><label for="q" class="vh">Search what you read</label><input id="q" type="search" name="q" value="${e(q)}" placeholder="A word, a name, a site" enterkeyhint="search" autocapitalize="none" autocorrect="off" spellcheck="false"${q ? '' : ' autofocus'}><button class="primary" type="submit">Search</button></form>
+${r ? `<div class="results"><section><h2>Pages <span class="hint">${count(r.visits.length, 'page', 'pages')}</span></h2>${pages ? `<ul class="bookmarks">${pages}</ul>` : '<p class="empty">No page titles or excerpts match.</p>'}</section>
+<section><h2>Feed posts <span class="hint">${count(r.items.length, 'post', 'posts')}</span></h2>${posts ? `<ul class="bookmarks">${posts}</ul>` : '<p class="empty">No feed posts match.</p>'}</section></div>` : '<p class="note">Searches page titles, excerpts and the text of feed posts you saw, as far as your text settings kept them.</p>'}`;
   return { title: 'Search', body };
 }
 
-const PLATFORM_NAMES: Record<string, string> = { x: 'X', instagram: 'Instagram' };
-
-/** Posts saved with Quiet Feed's Save (decided 12-19), newest save first, 50 a page. */
 async function bookmarksPage(env: Env, settings: Settings, url: URL) {
+  const { results: present } = await env.DB.prepare('SELECT DISTINCT platform FROM item WHERE saved_at IS NOT NULL ORDER BY platform').all<{ platform: string }>();
+  const platforms = present.map((x) => x.platform);
   const platform = url.searchParams.get('platform') ?? '';
-  const pf = platform in PLATFORM_NAMES ? platform : '';
+  const pf = platforms.includes(platform) ? platform : '';
   const cursor = (url.searchParams.get('after') ?? '').slice(0, 100) || undefined;
   const r = await bookmarks(env.DB, { platform: pf || undefined, limit: 50, cursor, full_text: true });
   const tz = settings.home_tz;
@@ -938,20 +1417,23 @@ async function bookmarksPage(env: Env, settings: Settings, url: URL) {
     const s = p.toString();
     return s ? `?${s}` : '';
   };
-  const filters = ([['', 'All'], ...Object.entries(PLATFORM_NAMES)] as [string, string][])
-    .map(([id, label]) => `<a class="btn small"${id === pf ? ' aria-current="page"' : ''} href="/app/bookmarks${e(qs({ platform: id }))}">${e(label)}</a>`)
-    .join(' ');
+  const name = (pl: string) => SOURCE_PLATFORM_NAMES[pl] ?? cap(pl);
+  const filters = platforms.length > 1
+    ? `<span class="seg" role="group" aria-label="Show">${([['', 'All'], ...platforms.map((pl) => [pl, name(pl)])] as [string, string][]).map(([id, label]) => `<a class="segl" href="/app/bookmarks${e(qs({ platform: id }))}"${id === pf ? ' aria-current="page"' : ''}>${e(label)}</a>`).join('')}</span>`
+    : '';
   const rows = r.bookmarks
     .map((b) => {
-      const who = `${e(PLATFORM_NAMES[b.platform] ?? b.platform)}${b.author ? ` · ${e(b.author)}` : ''}`;
-      const link = b.url && /^https?:\/\//.test(b.url) ? `<a href="${e(b.url)}" rel="noreferrer noopener" target="_blank">Open post</a>` : '';
-      return `<li class="card brk"><p><strong>${who}</strong> <span class="hint">saved ${dateTime(Date.parse(b.saved_at), tz)}${b.category ? ` · ${e(b.category)}` : ''}</span></p>${b.text ? (b.text.length > 280 ? `<p class="short">${e(b.text.slice(0, 260).trimEnd())}…</p><details><summary>Show all</summary><p>${e(b.text)}</p></details>` : `<p>${e(b.text)}</p>`) : ''}${link ? `<p>${link}</p>` : ''}</li>`;
+      const who = b.author ? (b.platform === 'x' || b.platform === 'instagram' ? `@${b.author.replace(/^@/, '')}` : b.author) : name(b.platform);
+      const link = b.url && /^https?:\/\//.test(b.url) ? `<a href="${e(b.url)}" rel="noreferrer noopener" target="_blank">Open on ${e(name(b.platform))}</a>` : '';
+      const text = b.text ? (b.text.length > 280 ? `<p class="short">${e(b.text.slice(0, 260).trimEnd())}…</p><details><summary>Show all</summary><p>${e(b.text)}</p></details>` : `<p>${e(b.text)}</p>`) : '<p class="empty">No text kept for this post.</p>';
+      return `<li class="g-${groupOf(b.category)}"><p class="bmeta"><b>${e(who)}</b> <span>${e(name(b.platform))}</span> <span>saved ${dateTime(Date.parse(b.saved_at), tz)}</span>${b.category ? ` <span><i class="sw g" aria-hidden="true"></i>${e(cap(b.category))}</span>` : ''}</p>${text}${link ? `<p class="blink">${link}</p>` : ''}</li>`;
     })
     .join('');
   const empty = cursor
     ? '<p class="empty">No more bookmarks.</p>'
-    : '<p class="empty">No bookmarks yet. Posts you save with Quiet Feed’s Save on X or Instagram show up here.</p>';
-  const body = `<h1>Bookmarks</h1><p class="hint">Posts you saved with Quiet Feed, newest first. Text follows your text settings.</p><p>${filters}</p>
+    : '<p class="empty">Nothing saved yet. Posts you save with Quiet Feed’s Save on X or Instagram land here.</p>';
+  const body = `<div class="title"><h1>Bookmarks</h1></div>
+<div class="subbar"><span>Posts you saved with Quiet Feed, newest first. Text follows your text settings.</span>${filters}</div>
 ${rows ? `<ul class="bookmarks">${rows}</ul>` : empty}
 ${r.next_cursor ? `<p><a class="btn" href="/app/bookmarks${e(qs({ platform: pf, after: r.next_cursor }))}">Older</a></p>` : ''}`;
   return { title: 'Bookmarks', body };
@@ -984,7 +1466,7 @@ export async function handleDashboard(request: Request, env: Env, path: string):
       page = await devicesPage(env, settings, identity.email);
       break;
     case '/app/settings':
-      page = settingsPage(settings);
+      page = settingsPage(settings, !!env.ANTHROPIC_API_KEY);
       break;
     case '/app/health':
       page = await healthPage(env, settings);

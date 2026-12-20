@@ -75,8 +75,8 @@ async function render() {
   $('#sMode').innerHTML = !caps
     ? '…'
     : caps.mode === 'full'
-      ? 'Full (tabs, windows, navigation and alarms available)'
-      : `<b>Content-script only</b> (${why}). Engaged time and feed items still work; arrival is mostly “unknown”, focus comes from page visibility, and uploads run after page activity or “Sync now”.`;
+      ? 'Normal: the browser tells it about tabs, windows and pages'
+      : `<b>From the page only</b> (${why}). Time and feed posts still count; how you arrived is mostly “unknown”, focus comes from whether the page is visible, and uploads run after page activity or “Sync now”.`;
   ($('#forceContentOnly') as HTMLInputElement).checked = !!local[K.forceContentOnly];
   $('#sLastSync').textContent = `${fmtAgo(st.lastSyncAt)}${st.lastAccepted ? ` (${fmtCount(st.lastAccepted)} ${st.lastAccepted === 1 ? 'record' : 'records'} accepted)` : ''}`;
   $('#sLastAttempt').textContent = fmtAgo(st.lastAttemptAt);

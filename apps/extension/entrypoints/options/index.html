@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e1e7d6" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1d16" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121212" />
     <meta name="manifest.open_in_tab" content="true" />
     <title>Rot Report settings</title>
     <script src="/layout.js"></script>
@@ -49,48 +49,51 @@
     </section>
 
     <section class="card">
-      <h2>Status</h2>
+      <h2>Syncing</h2>
       <!-- Actions first: the values below change while a sync runs, and must not move these buttons. -->
       <div class="row">
         <button id="sync">Sync now</button>
-        <button id="refresh">Refresh settings + definitions</button>
+        <button id="refresh">Get the latest settings</button>
       </div>
       <!-- One line, so a long "Not synced: …" doesn't push the values below when the answer lands (the whole error is
            its title, and the Last error row below). -->
       <p id="syncMsg" class="muted line clip" aria-live="polite"></p>
       <dl>
-        <dt>Mode</dt><dd id="sMode">—</dd>
-        <dt></dt><dd><label style="margin: 0"><input id="forceContentOnly" type="checkbox" /> Content-script-only mode (use it if engaged time looks wrong on this browser: it stops relying on tab, window and timer APIs)</label></dd>
         <dt>Last sync</dt><dd id="sLastSync">—</dd>
-        <dt>Last attempt</dt><dd id="sLastAttempt">—</dd>
-        <dt>Next retry</dt><dd id="sNext">—</dd>
         <dt>Waiting to upload</dt><dd id="sBuffered" class="num">—</dd>
         <dt>Last error</dt><dd id="sError">—</dd>
-        <dt>Rejected by server</dt><dd id="sRejected">—</dd>
-        <dt>Settings fetched</dt><dd id="sSettings">—</dd>
-        <dt>Device id</dt><dd id="sDevice" class="mono">—</dd>
-        <dt>Version</dt><dd id="sVersion">—</dd>
       </dl>
+      <!-- What only matters when something looks wrong: folded, so the page reads as the few things you use. -->
+      <details class="adv">
+        <summary>Troubleshooting</summary>
+        <dl>
+          <dt>Mode</dt><dd id="sMode">—</dd>
+          <dt></dt><dd><label style="margin: 0"><input id="forceContentOnly" type="checkbox" /> Measure from the page only (try it if time looks wrong in this browser: it stops relying on tab, window and timer events)</label></dd>
+          <dt>Last attempt</dt><dd id="sLastAttempt">—</dd>
+          <dt>Next retry</dt><dd id="sNext">—</dd>
+          <dt>Rejected by server</dt><dd id="sRejected">—</dd>
+          <dt>Settings fetched</dt><dd id="sSettings">—</dd>
+          <dt>Device id</dt><dd id="sDevice" class="mono">—</dd>
+          <dt>Version</dt><dd id="sVersion">—</dd>
+        </dl>
+        <h3>How each site is read</h3>
+        <table>
+          <thead><tr><th>Site</th><th>Version</th><th>From</th></tr></thead>
+          <tbody id="defs"></tbody>
+        </table>
+        <p class="muted line" id="defsMeta"></p>
+      </details>
     </section>
 
     <section class="card">
-      <h2>Site definitions</h2>
-      <table>
-        <thead><tr><th>Site</th><th>Version</th><th>From</th></tr></thead>
-        <tbody id="defs"></tbody>
-      </table>
-      <p class="muted line" id="defsMeta"></p>
-    </section>
-
-    <section class="card">
-      <h2>Exclusions</h2>
-      <p class="muted">Never recorded: banking, health and payment pages; webmail and chat; document editors; password managers, sign-in and SSO pages; localhost, private IPs and intranet hosts; private surfaces on supported sites (X and Instagram DMs). Private windows are recorded only if you turn on "Allow in Private" for Rot Report in brave://extensions (off by default).</p>
+      <h2>Never recorded</h2>
+      <p class="muted">Banking, health and payment pages; webmail and chat; document editors; password managers, sign-in and SSO pages; localhost, private IPs and intranet hosts; private surfaces on supported sites (X and Instagram DMs). Private windows are recorded only if you turn on "Allow in Private" for Rot Report in brave://extensions (off by default).</p>
       <dl>
-        <dt>Your extra hosts</dt><dd id="exExtra">—</dd>
-        <dt>Allowed defaults</dt><dd id="exAllowed">—</dd>
-        <dt>Text policy</dt><dd id="exPolicy">—</dd>
+        <dt>Sites you added</dt><dd id="exExtra">—</dd>
+        <dt>Defaults you allowed</dt><dd id="exAllowed">—</dd>
+        <dt>Text kept</dt><dd id="exPolicy">—</dd>
       </dl>
-      <p class="muted">Edit these on the dashboard (Settings). This device picks changes up within 6 hours, or now with "Refresh".</p>
+      <p class="muted">Edit these on the dashboard (Settings). This device picks changes up within 6 hours, or now with "Get the latest settings".</p>
     </section>
 
     <section class="card">

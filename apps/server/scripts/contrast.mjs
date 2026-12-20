@@ -44,6 +44,7 @@ const ratio = (a, b) => {
 const TEXT = 4.5, UI = 3;
 const PAIRS = [
   ['ink', 'packet', TEXT, 'body text on the page'],
+  ['focus', 'packet', UI, 'keyboard focus ring'],
   ['ink', 'panel', TEXT, 'text in cards, fieldsets, buttons'],
   ['ink', 'track', TEXT, 'current nav item, pressed segment track'],
   ['ink', 'field', TEXT, 'typed text in fields'],
@@ -95,7 +96,7 @@ for (const mode of ['light', 'dark']) {
 
 console.log('| Mode | Foreground | Background | Ratio | Needs | Used for |\n|---|---|---|---|---|---|');
 for (const x of rows) console.log(`| ${x.mode} | ${x.fg} ${x.fgHex} | ${x.bg} ${x.bgHex} | ${x.r.toFixed(2)} | ${x.min} ${x.ok ? 'pass' : 'FAIL'} | ${x.where} |`);
-console.log(`\nDecorative, not checked: rule and track (dividers, bar grooves) and unknown (its value is always written beside it).`);
+console.log(`\nDecorative, not checked: rule, hair and track (dividers, bar grooves), unknown (its value is always written beside it), and the kind colours g-* (each always sits beside its name and minutes).`);
 if (problems.length) {
   console.error(`\n${problems.length} problem(s):\n${problems.join('\n')}`);
   process.exit(1);
