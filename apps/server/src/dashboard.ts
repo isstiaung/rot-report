@@ -430,7 +430,7 @@ table.src th.r{text-align:right}
 .src-foot+h2,.srcpage h2.acc{margin-top:var(--space-7)}
 
 /* Settings: everyday choices as sentences you fill in; the rest under Advanced, in human units, each with its default. */
-.settings{max-width:54rem}.settings>h1{border-bottom:10px solid var(--ink);padding-bottom:var(--space-2);margin:0 0 var(--space-2)}.settings>h1+.sset{border-top:0}
+.settings{max-width:46rem}.settings>h1{border-bottom:10px solid var(--ink);padding-bottom:var(--space-2);margin:0 0 var(--space-2)}.settings>h1+.sset{border-top:0}
 .sset{border-top:5px solid var(--ink);padding:var(--space-3) 0 var(--space-6)}
 .sset h3{margin:var(--space-5) 0 var(--space-2)}.sset h3:first-child{margin-top:var(--space-2)}
 .sentence{font-size:1.125rem;line-height:2.5rem;margin:0 0 var(--space-2);max-width:48rem}
@@ -447,21 +447,26 @@ label.chip input:checked+span{background:var(--ink);color:var(--packet)}label.ch
 ul.chips{list-style:none;display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0 0 var(--space-2)}
 ul.chips li{display:inline-flex;align-items:center;border:1.5px solid var(--ink);padding-left:var(--space-3);font-weight:600;font-size:var(--text-small)}
 button.x{border:0;background:none;min-height:2rem;padding:0 var(--space-2);font-size:1.125rem;font-weight:400;line-height:1}
-.add{display:flex;gap:var(--space-2);max-width:30rem;align-items:center}.add input{flex:1 1 auto;min-width:0}.add select.inline{flex:none}
-ul.pairs{list-style:none;padding:0;margin:0 0 var(--space-2);max-width:36rem}
-ul.pairs li{display:flex;align-items:center;gap:var(--space-3);border-bottom:1px solid var(--hair);padding:2px 0}ul.pairs .k{flex:1 1 auto;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.settings .add{display:grid;grid-template-columns:minmax(0,1fr) 10rem 5rem;gap:var(--space-2);align-items:center;max-width:none}.settings .add input{grid-column:1/3;min-width:0;width:100%;margin:0}.settings .add select+button,.settings .add input+select+button{grid-column:3}.settings .add input:has(+select){grid-column:1}.settings .add button{grid-column:3;width:100%;margin:0}
+.add{display:flex;gap:var(--space-2);max-width:30rem;align-items:center}.add input{flex:1 1 auto;min-width:0}.add select.inline{flex:none}.settings .add select.inline{grid-column:2;width:100%}
+ul.pairs{list-style:none;padding:0;margin:0 0 var(--space-2);border-top:1px solid var(--ink)}ul.pairs:empty{display:none}
+@media (max-width:40rem){.settings ul.pairs li,.settings .settings .add,.settings span.add{grid-template-columns:minmax(0,1fr) 7.5rem 3.5rem}.settings ul.pairs .k{overflow-wrap:normal;word-break:normal;font-size:var(--text-small)}}
+ul.pairs li{display:grid;grid-template-columns:minmax(0,1fr) 10rem 5rem;align-items:center;gap:var(--space-2);border-bottom:1px solid var(--hair);padding:2px 0;min-height:2.75rem}ul.pairs li select{width:100%}ul.pairs li .x{justify-self:center}ul.pairs .k{min-width:0;font-weight:600;overflow-wrap:anywhere}
 details.adv{border-top:5px solid var(--ink);margin-top:var(--space-2)}
-details.adv>summary{list-style:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-4);padding:var(--space-3) 0;color:var(--ink)}
+details.adv>summary{list-style:none;display:grid;grid-template-columns:1fr auto;align-items:baseline;row-gap:var(--space-1);padding:var(--space-3) 0;color:var(--ink);cursor:pointer}details.adv>summary>.hint{grid-column:1/-1}
+details.adv>summary::after{content:"Show";grid-row:1;grid-column:2;font-weight:700;font-size:var(--text-small);text-decoration:underline;text-underline-offset:3px}details.adv[open]>summary::after{content:"Hide"}
 details.adv>summary::-webkit-details-marker{display:none}
 details.adv>summary>span:first-child{font-family:var(--font-title);font-weight:900;font-stretch:76%;font-size:var(--text-h2);line-height:1.1}
-details.adv>summary>span:first-child::after{content:" +";font-weight:400}details.adv[open]>summary>span:first-child::after{content:" –"}
+
 details.adv .sset{border-top:0;padding-top:0}
-.fields{max-width:48rem;border-top:1px solid var(--ink)}
-.frow{display:grid;grid-template-columns:minmax(0,1fr) auto 9.5rem;align-items:center;gap:var(--space-1) var(--space-4);padding:var(--space-1) 0;border-bottom:1px solid var(--hair);min-height:3rem}
+.fields{border-top:1px solid var(--ink)}
+.frow{display:grid;grid-template-columns:minmax(0,1fr) 7.5rem 8.5rem;align-items:center;column-gap:var(--space-3);row-gap:var(--space-1);padding:var(--space-2) 0;border-bottom:1px solid var(--hair);min-height:3.25rem}
+.frow .unit{display:contents}.frow .unit input{width:100%;margin:0}.frow .unit>span{white-space:normal;font-size:var(--text-small);color:var(--muted)}
+.frow .pick{grid-column:2/-1;display:flex;align-items:center;gap:var(--space-2);font-size:var(--text-small)}
 .frow label,.frow .lbl{margin:0;font-weight:600;font-size:var(--text-small)}.frow label .hint{display:block}
-.frow button.text{justify-self:start;color:var(--muted);font-weight:600}
+.frow button.text{grid-column:2/-1;justify-self:start;color:var(--muted);font-weight:600;min-height:0}
 .frow .said{grid-column:1/-1}
-@media (max-width:40rem){.frow{grid-template-columns:minmax(0,1fr) auto}.frow button.text{grid-column:1/-1}.sentence{font-size:1rem;line-height:2.25rem}}
+@media (max-width:40rem){.frow{grid-template-columns:6.5rem minmax(0,1fr)}.frow>label,.frow>.lbl{grid-column:1/-1}.frow .pick,.frow button.text{grid-column:1/-1}.sentence{font-size:1rem;line-height:2.25rem}}
 /* Goals: each target a sentence with its blanks, its status for this week beside it. */
 ul.goallist{list-style:none;margin:0 0 var(--space-3);padding:0;border-top:1px solid var(--ink)}
 li.goalrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,auto) auto;align-items:center;gap:var(--space-1) var(--space-4);border-bottom:1px solid var(--hair);padding:var(--space-1) 0}
@@ -471,6 +476,7 @@ li.goalrow .gs{font-size:var(--text-caption);color:var(--muted);text-align:right
 li.goalrow .said{grid-column:1/-1}
 .goal-add{margin-top:var(--space-3)}
 @media (max-width:40rem){li.goalrow{grid-template-columns:minmax(0,1fr) auto}li.goalrow .sentence{grid-area:1/1}li.goalrow .x{grid-area:1/2}li.goalrow .gs{grid-area:2/1/3/3;text-align:left}li.goalrow .gs .met,li.goalrow .gs .off{display:inline;margin-left:var(--space-2)}}
+.lookrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3)}
 footer.site{display:none}
 /* Auto / Light / Dark. The segment that is on follows <html data-theme>, set in <head> before the first paint. */
 .seg{display:inline-flex;gap:0;padding:0;border:1.5px solid var(--ink)}
@@ -1224,7 +1230,7 @@ function listEditor(path: string, items: string[], label: string, placeholder: s
 /** Site → choice rows (per-site text, rules): each row's choice saves as you pick it. */
 function pairEditor(path: string, kind: 'policy' | 'rule', pairs: [string, string][], options: [string, string][], placeholder: string): string {
   const sel = (v: string, extra: string) => `<select class="inline" ${extra}>${options.map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${e(n)}</option>`).join('')}</select>`;
-  return `<div class="field paired" data-pairs="${path}" data-kind="${kind}"><ul class="pairs">${pairs.map(([site, v]) => `<li data-key="${e(site)}"><span class="k">${e(site)}</span>${sel(v, `data-action="pair-set" aria-label="${e(site)}"`)}<button type="button" class="x" data-action="pair-del" aria-label="Remove ${e(site)}">×</button></li>`).join('')}</ul><span class="add"><input type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="${e(placeholder)}" aria-label="${e(placeholder)}">${sel(options[0]![0], 'aria-label="Choice for the new site"')}<button type="button" data-action="pair-add">Add</button></span></div>`;
+  return `<div class="field paired" data-pairs="${path}" data-kind="${kind}"><ul class="pairs">${pairs.map(([site, v]) => `<li data-key="${e(site)}"><span class="k">${host(site)}</span>${sel(v, `data-action="pair-set" aria-label="${e(site)}"`)}<button type="button" class="x" data-action="pair-del" aria-label="Remove ${e(site)}">×</button></li>`).join('')}</ul><span class="add"><input type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="${e(placeholder)}" aria-label="${e(placeholder)}">${sel(options[0]![0], 'aria-label="Choice for the new site"')}<button type="button" data-action="pair-add">Add</button></span></div>`;
 }
 
 function settingsPage(settings: Settings, hasKey: boolean) {
@@ -1245,7 +1251,7 @@ function settingsPage(settings: Settings, hasKey: boolean) {
 <section class="sset"><h2>Your week</h2>
 <p class="sentence field">Weeks run Monday to Sunday in <select class="inline" id="tz" data-path="home_tz" data-type="str" data-tz-select data-value="${e(s.home_tz)}" aria-label="Home time zone"><option value="${e(s.home_tz)}">${e(s.home_tz)}</option></select> <button type="button" class="text small" data-action="tz-here" hidden></button></p>
 <p class="sentence field"><label class="check inline">${check('schedule.email_enabled', s.schedule.email_enabled)} Email me the report</label> every Monday at ${hourSelect('schedule.email_hour', s.schedule.email_hour, 'Weekly email time')}. <button type="button" class="text small" data-action="test-email">Send a test now</button></p>
-<p class="sentence">Look: <span id="theme-l" class="sr">Appearance</span>${themeSwitch('theme-l')} <span class="hint">Auto follows your system; kept in this browser.</span></p>
+<div class="sentence lookrow"><span id="theme-l">Look</span>${themeSwitch('theme-l')}<span class="hint">Auto follows your system; kept in this browser.</span></div>
 </section>
 
 <section class="sset"><h2>Claude</h2>
@@ -1283,7 +1289,7 @@ ${advNum('thresholds.visit_close_ms', 'A visit ends after the tab sits unused fo
 ${advNum('thresholds.check_gap_ms', 'A new check is a visit at least this long after the last', th.check_gap_ms, dt.check_gap_ms, 'minutes', 60_000)}
 ${advNum('thresholds.session_gap_ms', 'A session ends after a break of', th.session_gap_ms, dt.session_gap_ms, 'minutes', 60_000)}
 ${advNum('thresholds.stretch_min_ms', 'A long focused stretch is at least', th.stretch_min_ms, dt.stretch_min_ms, 'minutes', 60_000)}
-<div class="frow field"><span class="lbl">Late night is</span><span>${hourSelect('thresholds.late_night_start_hour', th.late_night_start_hour, 'Late night from')} to ${hourSelect('thresholds.late_night_end_hour', th.late_night_end_hour, 'Late night until', 24)}</span></div>
+<div class="frow field"><span class="lbl">Late night is</span><span class="pick">${hourSelect('thresholds.late_night_start_hour', th.late_night_start_hour, 'Late night from')} to ${hourSelect('thresholds.late_night_end_hour', th.late_night_end_hour, 'Late night until', 24)}</span></div>
 </div>
 <h3>Text kept per page</h3><div class="fields">
 ${advNum('caps.title', 'Title', s.caps.title, d.caps.title, 'characters', 1, 'at most 300')}
@@ -1300,7 +1306,7 @@ ${advNum('quotas.bytes_per_day', 'Data each device may send a day', s.quotas.byt
 ${advNum('canary.drop_frac', 'Warn when a site’s recorded posts drop by', s.canary.drop_frac, d.canary.drop_frac, '%', 0.01)}
 ${advNum('canary.window_days', '… compared with the last', s.canary.window_days, d.canary.window_days, 'days')}
 ${advNum('canary.min_engaged_min', '… on days with at least', s.canary.min_engaged_min, d.canary.min_engaged_min, 'minutes of feed time')}
-<div class="frow field"><span class="lbl">Daily health check at</span><span>${hourSelect('schedule.daily_hour', s.schedule.daily_hour, 'Daily health check time')}</span></div>
+<div class="frow field"><span class="lbl">Daily health check at</span><span class="pick">${hourSelect('schedule.daily_hour', s.schedule.daily_hour, 'Daily health check time')}</span></div>
 </div>
 </section></details>
 </div>
