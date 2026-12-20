@@ -190,12 +190,13 @@ a{color:var(--chosen);text-underline-offset:.15em}a:focus-visible,button:focus-v
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .skip{position:absolute;left:-9999px}.skip:focus{left:var(--space-4);top:var(--space-4);background:var(--panel);padding:var(--space-2);z-index:10}
 header.top{background:var(--packet);border-bottom:1px solid var(--rule);position:sticky;top:0;z-index:5}
-.bar{max-width:72rem;margin:0 auto;padding:var(--space-2) max(var(--space-4),env(safe-area-inset-right,0px)) var(--space-2) max(var(--space-4),env(safe-area-inset-left,0px));display:flex;align-items:center;gap:var(--space-5)}
+.bar{max-width:72rem;margin:0 auto;padding:2px max(var(--space-4),env(safe-area-inset-right,0px)) 2px max(var(--space-4),env(safe-area-inset-left,0px));display:flex;align-items:center;gap:var(--space-5)}
 .brand .mark svg{width:28px;height:28px;display:block}
 .brand{display:flex;align-items:center;gap:var(--space-2);font-family:var(--font-title);font-weight:900;font-stretch:76%;font-size:1.375rem;line-height:1;white-space:nowrap;color:var(--ink);text-decoration:none;padding:var(--space-1) 0}
-nav.main{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;min-width:0;position:relative}.grid>*{min-width:0}
+/* The nav scrolls sideways, and a scroll box clips whatever sticks out of it: 6 px of padding inside it (taken back from the bar and by the margins, so nothing moves) leave room for a link's focus ring and its touch area. */
+nav.main{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;min-width:0;position:relative;padding:6px;margin:0 -6px}.grid>*{min-width:0}
 nav.main ul{display:flex;gap:var(--space-1);list-style:none;margin:0;padding:0}
-nav.main a{display:block;padding:var(--space-2) var(--space-3);border-radius:var(--radius);color:var(--muted);text-decoration:none;white-space:nowrap;font-size:var(--text-small);font-weight:500;line-height:1.25rem}
+nav.main a{display:block;position:relative;padding:var(--space-2) var(--space-3);border-radius:var(--radius);color:var(--muted);text-decoration:none;white-space:nowrap;font-size:var(--text-small);font-weight:500;line-height:1.25rem}
 nav.main a[aria-current=page]{background:var(--track);color:var(--ink);font-weight:600}nav.main a:active{background:var(--track)}
 main{max-width:72rem;margin:0 auto;padding:var(--space-5) max(var(--space-4),env(safe-area-inset-right,0px)) var(--space-7) max(var(--space-4),env(safe-area-inset-left,0px))}main:not(:has(~footer)){padding-bottom:calc(var(--space-7) + env(safe-area-inset-bottom,0px))}
 h1{font-size:var(--text-h1);line-height:2.25rem;font-weight:800;letter-spacing:-.02em;margin:0 0 var(--space-2)}
@@ -206,10 +207,12 @@ p{margin:0 0 var(--space-3)}p:has(> :is(button,.btn):first-child){margin-top:var
 /* Controls: one height (2.5rem) for buttons, fields and selects, text centred in it by flex (not by padding, which drifts with the font). */
 .btn,button{font:inherit;font-size:var(--text-small);font-weight:550;line-height:1.25rem;border:1px solid var(--control);background:var(--panel);color:var(--ink);padding:0 var(--space-3);border-radius:var(--radius);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);vertical-align:middle;min-height:2.5rem}
 .btn.primary,button.primary{background:var(--chosen);border-color:var(--chosen);color:var(--on-chosen);font-weight:650}
-.btn:active,button:active:not(:disabled){background:var(--track)}button:disabled{opacity:.55;cursor:default}.btn.primary:active,button.primary:active:not(:disabled){background:var(--chosen);opacity:.85}
+.btn:not([aria-current=page]):active,button:active:not(:disabled,[aria-pressed=true]){background:var(--track)}button[aria-pressed=true]:active:not(:disabled),.btn[aria-current=page]:active{opacity:.85}button:disabled{opacity:.55;cursor:default}.btn.primary:active,button.primary:active:not(:disabled){background:var(--chosen);opacity:.85}
 .btn.small,button.small{padding:0 var(--space-3);min-height:2rem;font-size:var(--text-caption)}
-@media (hover:hover) and (pointer:fine){:is(.btn,button):not(.primary,.danger,:disabled,[aria-pressed=true],[aria-current=page]):hover{border-color:var(--ink)}:is(.btn,button).primary:not(:disabled):hover{opacity:.92}nav.main a:hover{color:var(--ink)}}
-@media (pointer:coarse){:is(.btn,button).small{min-height:2.5rem}label.check{min-height:2.25rem}}
+@media (hover:hover) and (pointer:fine){:is(.btn,button):not(.primary,.danger,:disabled,[aria-pressed=true],[aria-current=page]):hover{border-color:var(--ink)}:is(.btn,button).primary:not(:disabled):hover{opacity:.92}nav.main a:hover{color:var(--ink)}select:not(:disabled):hover{border-color:var(--ink)}details summary:hover,details.more>summary:hover .mt::before{color:var(--ink)}}
+@media (pointer:coarse){:is(.btn,button).small{min-height:2.5rem}label.check{min-height:2.25rem;position:relative}}
+/* A finger needs about 44 px: on touch screens the nav links, the theme segments and the checkbox and radio rows answer to at least that much, through an invisible ::after centred on them, so they look as they do with a mouse. */
+@media (pointer:coarse){:is(nav.main a,.seg label,label.check)::after{content:"";position:absolute;left:0;right:0;top:50%;height:max(calc(100% + 8px),44px);transform:translateY(-50%)}nav.main a::after{left:-2px;right:-2px}.seg label::after{left:-1px;right:-1px}}
 /* The press: a slight shrink while a pointer holds it, eased in over 160 ms and let go in 100 ms (the press is yours, the release just settles). Not on a Space press (keyboard, :focus-visible), which gets the colour only, and nothing moves with reduced motion. */
 @media (prefers-reduced-motion:no-preference){.btn,button{transition:transform .1s var(--ease-out)}:is(.btn,button):active:not(:disabled,:focus-visible){transform:scale(.97);transition-duration:.16s}}
 button[aria-pressed=true],.btn[aria-current=page]{background:var(--ink);border-color:var(--ink);color:var(--packet);font-weight:650}
@@ -257,7 +260,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--chosen);width:1rem;hei
 textarea{min-height:6rem;font-size:var(--text-small);line-height:1.25rem;font-variant-numeric:tabular-nums}@media (pointer:coarse){textarea{font-size:16px}}
 .row{display:grid;gap:0 var(--space-4);grid-template-columns:repeat(auto-fill,minmax(12rem,1fr))}.row>div{display:flex;flex-direction:column;justify-content:flex-end}.row>.whole{grid-column:1/-1;max-width:26rem}
 /* The box on the centre of the label's first line: (20 px line − 16 px box) / 2. */
-.check{display:flex;gap:var(--space-2);align-items:flex-start;font-weight:400;line-height:1.25rem}.check input{flex:none;margin-top:2px}
+.check{display:flex;gap:var(--space-2);align-items:flex-start;font-weight:400;line-height:1.25rem;cursor:pointer}.check input{flex:none;margin-top:2px}
 /* A fieldset is a card with its legend as the title inside it (floated, so it sits in the box instead of on its border). */
 fieldset{border:1px solid var(--rule);border-radius:var(--radius-card);padding:var(--space-4) var(--space-5) var(--space-5);margin:0 0 var(--space-5);background:var(--panel);min-width:0}
 legend{float:left;width:100%;padding:0;margin:0 0 var(--space-1);font-weight:700;font-size:var(--text-h2);line-height:1.5rem;letter-spacing:-.01em}legend+*{clear:both}

@@ -66,7 +66,7 @@ function showStatus({ st, caps, n }: StatusView) {
     h.className = 'pill ok';
   }
   $('#repair').classList.toggle('hidden', !(config && st.needsRepair));
-  const bits = [`Last sync ${fmtAgo(st.lastSyncAt)}`, `${fmtCount(n)} waiting`];
+  const bits = [st.lastSyncAt ? `Last sync ${fmtAgo(st.lastSyncAt)}` : 'Not synced yet', `${fmtCount(n)} waiting`];
   if (caps?.mode === 'content-only') bits.push('content-script-only mode');
   if (st.lastError && st.failures > 0) bits.push(`error: ${st.lastError}`);
   $('#syncLine').textContent = bits.join(' · ');

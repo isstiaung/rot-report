@@ -158,6 +158,9 @@ button:active:not(:disabled):not([aria-pressed='true']) { background: var(--trac
   .seg button:active { transform: none; }
 }
 button:disabled { opacity: 0.5; cursor: default; }
+/* A held toggle that is on (Valued, Low value) dims like the primary button: the press colour above would hide its label. */
+button[aria-pressed='true']:active:not(:disabled) { opacity: 0.85; }
+.seg button[aria-pressed='true']:active { opacity: 1; }
 /* Segments sit on a --track background, so the generic press colour (--track) would not show: a pressed segment lifts
    toward the chosen one instead. The segment that is on keeps its look (its rules are more specific). */
 .seg button:active:not(:disabled):not([aria-pressed='true']), .seg label:active { color: var(--ink); background: color-mix(in srgb, var(--panel) 55%, transparent); }
@@ -178,7 +181,7 @@ input[type='text'], input[type='url'] {
 }
 input[type='checkbox'] { accent-color: var(--chosen); }
 /* A checkbox and its label: the box on the centre of the first line ((20 px line − 16 px box) / 2). */
-label:has(> input[type='checkbox']) { display: flex; gap: var(--space-2); align-items: flex-start; line-height: 20px; }
+label:has(> input[type='checkbox']) { display: flex; gap: var(--space-2); align-items: flex-start; line-height: 20px; cursor: pointer; }
 label > input[type='checkbox'] { flex: none; width: 16px; height: 16px; margin: 2px 0 0; }
 label { display: block; margin: var(--space-3) 0; font-size: var(--text-small); touch-action: manipulation; }
 label > span { display: block; margin-bottom: var(--space-1); color: var(--muted); font-weight: 600; }
@@ -208,6 +211,13 @@ td.mono { white-space: nowrap; }
 .seg label:has(input:focus-visible) { outline: 3px solid var(--chosen); outline-offset: 1px; }
 /* A finger is less precise than a mouse: on touch screens the segments are as tall as the dashboard's (36 px). */
 @media (pointer: coarse) { .seg button, .seg label { min-height: 36px; } }
+/* A finger needs about 44 px: on touch screens the segments and the checkbox rows answer to at least that much, through
+   an invisible ::after centred on them, so they look as they do with a mouse. */
+@media (pointer: coarse) {
+  .seg button, label:has(> input[type='checkbox']) { position: relative; }
+  :is(.seg button, .seg label, label:has(> input[type='checkbox']))::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: max(calc(100% + 8px), 44px); transform: translateY(-50%); }
+  :is(.seg button, .seg label)::after { left: -1px; right: -1px; }
+}
 /* The theme segment that is on follows <html data-theme>, which public/layout.js set before the first paint. */
 :root[data-theme='auto'] .seg [data-v='auto'], :root[data-theme='light'] .seg [data-v='light'], :root[data-theme='dark'] .seg [data-v='dark'] { background: var(--panel); color: var(--ink); font-weight: 650; box-shadow: 0 1px 2px rgb(0 0 0 / 0.15); }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-small); }
