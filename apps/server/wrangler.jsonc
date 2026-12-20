@@ -8,6 +8,9 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": false,
+  // The dashboard's fonts (public/fonts, with their licences). A request for a file there is answered before the Worker
+  // runs, without sign-in (they hold no data); every other path reaches the Worker. Cache headers: public/_headers.
+  "assets": { "directory": "./public" },
   "preview_urls": false,
   "routes": [{ "pattern": "rotreport.example.com", "custom_domain": true }],
   "vars": {

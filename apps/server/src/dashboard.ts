@@ -24,6 +24,9 @@ const NUM = new Intl.NumberFormat('en-IN');
 const int = (x: number | null | undefined) => (x === null || x === undefined || !Number.isFinite(x) ? '–' : NUM.format(Math.round(x)));
 const usd = (x: number) => `$${x.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const plural = (n: number, one: string, many: string) => `${int(n)} ${n === 1 ? one : many}`;
+/** "social" → "Social", for categories and other stored words shown as choices. */
+const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+const TEXT_POLICY_NAMES = { full: 'Full text', title_only: 'Title only', none: 'Nothing' } as const;
 /** Escaped text with each duration kept on one line ("146 h 22 min", not "146 h 22 / min"). A span, not no-break spaces: serif no-break spaces set wide. */
 const keepDurations = (s: string) => e(s).replace(/\d+ h(?: \d+ min)?|\d+ min/g, '<span class="nw">$&</span>');
 /** Escaped host name with a break opportunity before each dot, so a long domain wraps at "…indiatimes / .com", not mid-word. */
@@ -125,115 +128,197 @@ const NAV = [
   ['/app/data', 'Your data'],
 ] as const;
 
-const CSS = `
-:root{--bg:#e1e7d6;--card:#f8faf3;--ink:#17201a;--muted:#465247;--faint:#5c685d;--line:#c3ccb8;--accent:#23489c;--accent-ink:#fff;
---c1:#23489c;--c2:#c0661a;--c3:#6b4fa8;--c4:#7a8577;--c5:#b3bca9;--good:#1f7a4d;--off:#9a4b12;--track:#d2d9c6;--warn-bg:#f6e7b8;--warn:#6b4a00;
---label-bg:#fff;--label-ink:#000;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
---serif:Charter,"Bitstream Charter","Iowan Old Style","Sitka Text",Cambria,"Noto Serif",Georgia,serif;--ease-out:cubic-bezier(.23,1,.32,1)}
-@media (prefers-color-scheme:dark){:root{--bg:#111611;--card:#192019;--ink:#e4eadc;--muted:#a9b3a3;--faint:#8e988a;--line:#2d362c;--accent:#93abff;--accent-ink:#0c120c;
---c1:#93abff;--c2:#f0a35e;--c3:#b39cf0;--c4:#7e887b;--c5:#46503f;--good:#68cf98;--off:#f0a35e;--track:#262e25;--warn-bg:#3a2f12;--warn:#f3d38a;--label-bg:#192019;--label-ink:#e4eadc}}
+/** The two typefaces, served from public/fonts as Workers static assets with a year's immutable caching (public/_headers):
+ *  the hash in each name changes with the file. Archivo for everything, Source Serif 4 for the lead sentence and the letter.
+ *  Both SIL Open Font License 1.1 (the OFL-*.txt files beside them), from github.com/google/fonts, subset to Latin. */
+export const FONT_FILES = { sans: '/fonts/archivo.acaa63b4.woff2', serif: '/fonts/source-serif-4.f67f8cd7.woff2' } as const;
+
+/** Page colour for the browser's toolbar, per theme (the --packet token). */
+const THEME_COLOR = { light: '#e1e7d6', dark: '#0f1d16' } as const;
+
+export const CSS = `
+@font-face{font-family:"Archivo";src:url(${FONT_FILES.sans}) format("woff2");font-weight:400 900;font-stretch:62% 100%;font-style:normal;font-display:swap}
+@font-face{font-family:"Source Serif 4";src:url(${FONT_FILES.serif}) format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
+/* Stand-ins while the fonts load, scaled to the width of the real ones so text keeps its lines when they arrive. */
+@font-face{font-family:"Archivo Fallback";src:local("Arial"),local("ArialMT");font-weight:400 599;size-adjust:97.9%;ascent-override:89.68%;descent-override:21.45%;line-gap-override:0%}
+@font-face{font-family:"Archivo Fallback";src:local("Arial Bold"),local("Arial-BoldMT");font-weight:600 900;size-adjust:97.8%;ascent-override:89.77%;descent-override:21.47%;line-gap-override:0%}
+@font-face{font-family:"Archivo Title Fallback";src:local("Arial Bold"),local("Arial-BoldMT");font-weight:400 900;size-adjust:89%;ascent-override:98.65%;descent-override:23.6%;line-gap-override:0%}
+@font-face{font-family:"Source Serif Fallback";src:local("Georgia");size-adjust:99.5%;ascent-override:104.12%;descent-override:33.67%;line-gap-override:0%}
+/* Theme tokens: the same names and values as apps/extension/lib/page.css (scripts/contrast.mjs checks both, and every pair). */
+:root {
+  color-scheme: light dark;
+  --packet: light-dark(#e1e7d6, #0f1d16);
+  --panel: light-dark(#f8faf3, #15261d);
+  --ink: light-dark(#17201a, #e6eee4);
+  --muted: light-dark(#465247, #a4b3a6);
+  --faint: light-dark(#5c685d, #8d9d90);
+  --rule: light-dark(#c3ccb8, #26382c);
+  --track: light-dark(#d2d9c6, #203328);
+  --field: light-dark(#ffffff, #0b1611);
+  --control: light-dark(#737f70, #62766a);
+  --chosen: light-dark(#23489c, #8fb0ff);
+  --on-chosen: light-dark(#ffffff, #0f1d16);
+  --served: light-dark(#c0661a, #f2a65a);
+  --hidden: light-dark(#6f7a6c, #7f9184);
+  --unknown: light-dark(#b3bca9, #4f6456);
+  --redirect: light-dark(#6b4fa8, #b9a2f2);
+  --good: light-dark(#1d7347, #6fd39d);
+  --off: light-dark(#9a4b12, #f4b076);
+  --warn: light-dark(#6b4a00, #f3d38a);
+  --warn-bg: light-dark(#f6e7b8, #3a2f12);
+  --danger: light-dark(#b3261e, #ff9a8f);
+  --label-paper: #ffffff;
+  --label-ink: #000000;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+}
+:root{--font-ui:"Archivo","Archivo Fallback",sans-serif;--font-title:"Archivo","Archivo Title Fallback",sans-serif;--font-serif:"Source Serif 4","Source Serif Fallback",serif;
+--text-caption:.8125rem;--text-small:.875rem;--text-body:1rem;--text-h2:1.125rem;--text-h1:1.75rem;--radius:8px;--radius-card:12px;--ease-out:cubic-bezier(.23,1,.32,1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* Held unpainted while the fonts load on a first visit (THEME_BOOT), so nothing rewraps when they arrive. */
+:root[data-fonts=wait] body{visibility:hidden}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
-a,button,summary,select,label.check{touch-action:manipulation}button,.btn,summary{-webkit-user-select:none;user-select:none}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans)}
-a{color:var(--accent)}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.skip{position:absolute;left:-9999px}.skip:focus{left:1rem;top:1rem;background:var(--card);padding:.5rem;z-index:10}
-header.top{background:var(--bg);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
-.bar{max-width:72rem;margin:0 auto;padding:.6rem max(1rem,env(safe-area-inset-right,0px)) .6rem max(1rem,env(safe-area-inset-left,0px));display:flex;align-items:center;gap:1rem}
-.brand .mark svg{width:1.6rem;height:1.6rem;display:block}.brand{display:flex;align-items:center;gap:.5rem;font-weight:900;font-size:1.1rem;letter-spacing:-.025em;white-space:nowrap;color:var(--ink);text-decoration:none;padding:.35rem 0}
-nav.main{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;min-width:0;position:relative}.grid>*,.tiles>*{min-width:0}nav.main ul{display:flex;gap:.25rem;list-style:none;margin:0;padding:0}
-nav.main a{display:block;padding:.4rem .65rem;border-radius:6px;color:var(--muted);text-decoration:none;white-space:nowrap}
+a,button,summary,select,label.check,.seg label{touch-action:manipulation}button,.btn,summary,.seg label{-webkit-user-select:none;user-select:none}
+body{margin:0;background:var(--packet);color:var(--ink);font:400 var(--text-body)/1.5 var(--font-ui)}
+a{color:var(--chosen);text-underline-offset:.15em}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--chosen);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip{position:absolute;left:-9999px}.skip:focus{left:var(--space-4);top:var(--space-4);background:var(--panel);padding:var(--space-2);z-index:10}
+header.top{background:var(--packet);border-bottom:1px solid var(--rule);position:sticky;top:0;z-index:5}
+.bar{max-width:72rem;margin:0 auto;padding:var(--space-2) max(var(--space-4),env(safe-area-inset-right,0px)) var(--space-2) max(var(--space-4),env(safe-area-inset-left,0px));display:flex;align-items:center;gap:var(--space-5)}
+.brand .mark svg{width:28px;height:28px;display:block}
+.brand{display:flex;align-items:center;gap:var(--space-2);font-family:var(--font-title);font-weight:900;font-stretch:76%;font-size:1.375rem;line-height:1;white-space:nowrap;color:var(--ink);text-decoration:none;padding:var(--space-1) 0}
+nav.main{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;min-width:0;position:relative}.grid>*{min-width:0}
+nav.main ul{display:flex;gap:var(--space-1);list-style:none;margin:0;padding:0}
+nav.main a{display:block;padding:var(--space-2) var(--space-3);border-radius:var(--radius);color:var(--muted);text-decoration:none;white-space:nowrap;font-size:var(--text-small);font-weight:500;line-height:1.25rem}
 nav.main a[aria-current=page]{background:var(--track);color:var(--ink);font-weight:600}nav.main a:active{background:var(--track)}
-main{max-width:72rem;margin:0 auto;padding:1.25rem max(1rem,env(safe-area-inset-right,0px)) calc(4rem + env(safe-area-inset-bottom,0px)) max(1rem,env(safe-area-inset-left,0px))}
-h1{font-size:1.6rem;font-weight:800;letter-spacing:-.02em;margin:.2rem 0 .3rem}h2{font-size:1.05rem;margin:0 0 .6rem}h3{font-size:.95rem;margin:1rem 0 .4rem}
-.lede{color:var(--muted);margin:0 0 1rem}
-.btn,button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:.45rem .8rem;border-radius:7px;cursor:pointer;text-decoration:none;display:inline-block;min-height:2.25rem;transition:transform .16s var(--ease-out)}
-.btn.primary,button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-.btn:active,button:active:not(:disabled){background:var(--track);transform:scale(.97)}button:disabled{opacity:.55;cursor:default}.btn.primary:active,button.primary:active:not(:disabled){background:var(--accent);opacity:.85}
-button.small{padding:.2rem .5rem;min-height:1.8rem;font-size:.85rem}
-@media (hover:hover) and (pointer:fine){:is(.btn,button):not(.primary,.danger,:disabled):hover{border-color:var(--faint)}:is(.btn,button).primary:not(:disabled):hover{opacity:.92}nav.main a:hover{color:var(--ink)}}
-@media (pointer:coarse){button.small{min-height:2.5rem;padding:.35rem .7rem}label.check{min-height:2.25rem}}button[aria-pressed=true]{background:var(--track);font-weight:600}
-button[data-label]::after{content:attr(data-label) / "";display:block;height:0;overflow:hidden;visibility:hidden;font-weight:600}
-.danger{border-color:#c0392b;color:#c0392b}
-.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(min(20rem,100%),1fr))}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem 1.1rem}
-.card.wide{grid-column:1/-1}
-.tiles{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr));margin-bottom:1rem}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem}
-.tile .tl{color:var(--muted);font-size:.82rem}.tile .tv{font-size:1.35rem;font-weight:650;margin:.1rem 0}.tile .tb{color:var(--faint);font-size:.8rem}
-.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(8rem,1fr));gap:.6rem;margin:.4rem 0 .6rem}
-.stat .sl{color:var(--muted);font-size:.8rem;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.stat .sv{font-size:1.1rem;font-weight:600}.stat .ss{color:var(--faint);font-size:.78rem}
-.hbars{list-style:none;margin:.3rem 0;padding:0}.hbars li{display:grid;grid-template-columns:minmax(5rem,9rem) 1fr auto;gap:.5rem;align-items:center;margin:.25rem 0;font-size:.88rem}
+main{max-width:72rem;margin:0 auto;padding:var(--space-5) max(var(--space-4),env(safe-area-inset-right,0px)) var(--space-7) max(var(--space-4),env(safe-area-inset-left,0px))}
+h1{font-size:var(--text-h1);line-height:2.25rem;font-weight:800;letter-spacing:-.02em;margin:0 0 var(--space-2)}
+h2{font-size:var(--text-h2);line-height:1.5rem;font-weight:700;letter-spacing:-.01em;margin:0 0 var(--space-3)}
+h3{font-size:var(--text-small);line-height:1.25rem;font-weight:650;margin:var(--space-5) 0 var(--space-2)}
+p{margin:0 0 var(--space-3)}p:has(> :is(button,.btn):first-child){margin-top:var(--space-3)}
+.lede{color:var(--muted);margin:0 0 var(--space-5);max-width:46rem}
+/* Controls: one height (2.5rem) for buttons, fields and selects, text centred in it by flex (not by padding, which drifts with the font). */
+.btn,button{font:inherit;font-size:var(--text-small);font-weight:550;line-height:1.25rem;border:1px solid var(--control);background:var(--panel);color:var(--ink);padding:0 var(--space-3);border-radius:var(--radius);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);vertical-align:middle;min-height:2.5rem;transition:transform .16s var(--ease-out)}
+.btn.primary,button.primary{background:var(--chosen);border-color:var(--chosen);color:var(--on-chosen);font-weight:650}
+.btn:active,button:active:not(:disabled){background:var(--track);transform:scale(.97)}button:disabled{opacity:.55;cursor:default}.btn.primary:active,button.primary:active:not(:disabled){background:var(--chosen);opacity:.85}
+.btn.small,button.small{padding:0 var(--space-3);min-height:2rem;font-size:var(--text-caption)}
+@media (hover:hover) and (pointer:fine){:is(.btn,button):not(.primary,.danger,:disabled,[aria-pressed=true],[aria-current=page]):hover{border-color:var(--ink)}:is(.btn,button).primary:not(:disabled):hover{opacity:.92}nav.main a:hover{color:var(--ink)}}
+@media (pointer:coarse){:is(.btn,button).small{min-height:2.5rem}label.check{min-height:2.25rem}}
+button[aria-pressed=true],.btn[aria-current=page]{background:var(--ink);border-color:var(--ink);color:var(--packet);font-weight:650}
+button[data-label]{flex-direction:column;gap:0}button[data-label]::after{content:attr(data-label) / "";display:block;height:0;overflow:hidden;visibility:hidden;font-weight:650}
+.danger{border-color:var(--danger);color:var(--danger)}
+.grid{display:grid;gap:var(--space-4);grid-template-columns:repeat(auto-fill,minmax(min(20rem,100%),1fr))}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:var(--radius-card);padding:var(--space-4) var(--space-5)}
+.card.wide{grid-column:1/-1}.card>:last-child{margin-bottom:0}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(8rem,1fr));gap:var(--space-3) var(--space-4);margin:var(--space-2) 0 var(--space-3)}
+.stat .sl{color:var(--muted);font-size:var(--text-caption);line-height:1.125rem;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.stat .sv{font-size:var(--text-h2);font-weight:650;font-variant-numeric:tabular-nums;line-height:1.5rem}.stat .ss{color:var(--faint);font-size:var(--text-caption);line-height:1.125rem}
+.hbars{list-style:none;margin:var(--space-2) 0;padding:0}.hbars li{display:grid;grid-template-columns:minmax(5rem,9rem) 1fr auto;gap:var(--space-2) var(--space-3);align-items:center;margin:var(--space-1) 0;font-size:var(--text-small)}
 .hl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hv{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-.track{background:var(--track);border-radius:4px;height:.6rem;overflow:hidden}.fill{display:block;height:100%;background:var(--c1);border-radius:4px}.fill.muted{background:var(--c5)}
-.stack{display:flex;height:1rem;border-radius:5px;overflow:hidden;background:var(--track);margin:.4rem 0}
-.legend{list-style:none;padding:0;margin:.2rem 0;display:flex;flex-wrap:wrap;gap:.3rem .9rem;font-size:.85rem;color:var(--muted)}
-.legend strong{color:var(--ink);font-weight:600}.sw{display:inline-block;width:.7rem;height:.7rem;border-radius:2px;margin-right:.3rem;vertical-align:-1px}
-.k1{background:var(--c1)}.k2{background:var(--c2)}.k3{background:var(--c3)}.k4{background:var(--c4)}.k5{background:var(--c5)}
-svg.cols{width:100%;height:auto;max-height:9rem}svg .col{fill:var(--c1)}svg .axis{fill:var(--faint);font-size:10px}svg .val{fill:var(--muted);font-size:9px}
-.cov{color:var(--faint);font-size:.8rem;margin:.5rem 0 0}.cov.partial{color:var(--warn)}
-.empty{color:var(--faint)}ul.bookmarks{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.75rem}ul.bookmarks p{margin:.35rem 0}.btn[aria-current=page]{background:var(--track);font-weight:600}
-.banner{background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:.6rem .9rem;margin:0 0 1rem}
-.note{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c3);border-radius:10px;padding:.9rem 1rem;margin:0 0 1rem}
-.question{font-size:1.1rem;margin-top:.4rem}
-table{width:100%;border-collapse:collapse;font-size:.88rem}th,td{text-align:left;padding:.45rem .4rem;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:600}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.track{background:var(--track);border-radius:4px;height:8px;overflow:hidden}.fill{display:block;height:100%;background:var(--chosen);border-radius:4px}.fill.muted{background:var(--unknown)}
+.stack{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--track);margin:var(--space-2) 0;gap:2px}
+.legend{list-style:none;padding:0;margin:var(--space-1) 0 var(--space-2);display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4);font-size:var(--text-small);color:var(--muted)}
+.legend strong{color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums}.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:var(--space-1)}
+.k1{background:var(--chosen)}.k2{background:var(--served)}.k3{background:var(--redirect)}.k4{background:var(--hidden)}.k5{background:var(--unknown)}
+svg.cols{width:100%;height:auto;max-height:9rem}svg .col{fill:var(--chosen)}svg .axis{fill:var(--muted);font-size:10px;font-family:var(--font-ui)}svg .val{fill:var(--muted);font-size:9px;font-family:var(--font-ui);font-variant-numeric:tabular-nums}
+.cov{color:var(--faint);font-size:var(--text-caption);line-height:1.125rem;margin:var(--space-2) 0 0}.cov.partial{color:var(--warn)}
+.empty{color:var(--faint)}ul.bookmarks{list-style:none;margin:var(--space-4) 0;padding:0;display:grid;gap:var(--space-3)}ul.bookmarks p{margin:var(--space-1) 0}
+.banner{background:var(--warn-bg);color:var(--warn);border:0;border-radius:var(--radius-card);padding:var(--space-3) var(--space-4);margin:0 0 var(--space-4)}.banner a{color:inherit}
+table{width:100%;border-collapse:collapse;font-size:var(--text-small);line-height:1.25rem}th,td{text-align:left;padding:var(--space-2);border-bottom:1px solid var(--rule);vertical-align:top}
+/* Rows that hold controls: every cell on the row's centre line, so the text lines up with the select and the buttons. */
+tr:has(> td > :is(button,select,.tags))>td{vertical-align:middle}
+th{color:var(--muted);font-weight:600;font-size:var(--text-caption)}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+th:first-child,td:first-child{padding-left:0}th:last-child,td:last-child{padding-right:0}
 .brk{overflow-wrap:anywhere}
 .tablewrap{overflow-x:auto;overscroll-behavior-x:contain}
-table.fixed{table-layout:fixed}col.c-num{width:6.5rem}col.c-cat{width:24%}col.c-tag{width:30%}
-.goal{display:flex;justify-content:space-between;gap:.75rem;padding:.45rem 0;border-bottom:1px solid var(--line)}.goal:last-child{border:0}
-.goal>:first-child{min-width:0;overflow-wrap:anywhere}.goal .gs{font-size:.8rem;color:var(--muted);text-align:right;flex:0 1 auto;max-width:55%}.goal .met{color:var(--good)}
-label{display:block;font-weight:600;font-size:.88rem;margin:.6rem 0 .2rem}.hint{color:var(--faint);font-size:.8rem;font-weight:400}
-input[type=text],input[type=number],input[type=search],select,textarea{font:inherit;width:100%;padding:.45rem .55rem;border:1px solid var(--line);border-radius:7px;background:var(--label-bg);color:var(--ink);font-size:16px}input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
-textarea{min-height:6rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}@media (pointer:coarse){textarea{font-size:16px}}
-.row{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fill,minmax(12rem,1fr))}
-.check{display:flex;gap:.4rem;align-items:center;font-weight:400}.check input{width:auto}
-fieldset{border:1px solid var(--line);border-radius:10px;padding:.5rem 1rem 1rem;margin:0 0 1rem}legend{font-weight:700;padding:0 .3rem}
-.toast{position:fixed;bottom:calc(1rem + env(safe-area-inset-bottom,0px));left:50%;background:var(--ink);color:var(--bg);padding:.6rem 1rem;border-radius:8px;opacity:0;transform:translate(-50%,.5rem);transition:opacity .15s var(--ease-out),transform .15s var(--ease-out);pointer-events:none;max-width:90vw}
+/* Sized for the longest values: "168 h 59 min", the widest category with "(automatic)", all three tag buttons. */
+table.fixed{table-layout:fixed}col.c-num{width:7.5rem}col.c-cat{width:15.75rem}col.c-tag{width:16rem}
+.tags{display:inline-flex;flex-wrap:wrap;gap:var(--space-1)}
+code{font:inherit;font-size:.92em;font-variant-numeric:tabular-nums;background:var(--track);border-radius:4px;padding:0 .3em}
+.goal{display:flex;justify-content:space-between;gap:var(--space-3);padding:var(--space-2) 0;border-bottom:1px solid var(--rule)}.goal:last-child{border:0}
+.goal>:first-child{min-width:0;overflow-wrap:anywhere}.goal .gs{font-size:var(--text-caption);color:var(--muted);text-align:right;flex:0 1 auto;max-width:55%;font-variant-numeric:tabular-nums}.goal .met{color:var(--good)}
+label{display:block;font-weight:600;font-size:var(--text-small);margin:var(--space-3) 0 var(--space-1)}.hint{color:var(--faint);font-size:var(--text-caption);font-weight:400}
+input[type=text],input[type=number],input[type=search],select,textarea{font:inherit;width:100%;padding:var(--space-2) var(--space-3);border:1px solid var(--control);border-radius:var(--radius);background:var(--field);color:var(--ink);font-size:16px;line-height:1.5rem}
+input[type=text],input[type=number],input[type=search],select{height:2.5rem;padding-block:0}
+/* Selects draw their own chevron, so the text sits the same in both themes and every browser. */
+select{appearance:none;-webkit-appearance:none;padding-right:2.25rem;background-image:var(--chevron);background-repeat:no-repeat;background-position:right var(--space-3) center;background-size:12px 8px;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+:root{--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23465247' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+:root[data-theme=dark]{--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23a4b3a6' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+@media (prefers-color-scheme:dark){:root[data-theme=auto]{--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23a4b3a6' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}}
+@media (pointer:fine){table select{font-size:var(--text-small)}}
+input[type=checkbox],input[type=radio]{accent-color:var(--chosen);width:1rem;height:1rem;margin:0}
+textarea{min-height:6rem;font-size:var(--text-small);line-height:1.25rem;font-variant-numeric:tabular-nums}@media (pointer:coarse){textarea{font-size:16px}}
+.row{display:grid;gap:0 var(--space-4);grid-template-columns:repeat(auto-fill,minmax(12rem,1fr))}.row>div{display:flex;flex-direction:column;justify-content:flex-end}.row>.whole{grid-column:1/-1;max-width:26rem}
+/* The box on the centre of the label's first line: (20 px line − 16 px box) / 2. */
+.check{display:flex;gap:var(--space-2);align-items:flex-start;font-weight:400;line-height:1.25rem}.check input{flex:none;margin-top:2px}
+/* A fieldset is a card with its legend as the title inside it (floated, so it sits in the box instead of on its border). */
+fieldset{border:1px solid var(--rule);border-radius:var(--radius-card);padding:var(--space-4) var(--space-5) var(--space-5);margin:0 0 var(--space-5);background:var(--panel);min-width:0}
+legend{float:left;width:100%;padding:0;margin:0 0 var(--space-1);font-weight:700;font-size:var(--text-h2);line-height:1.5rem;letter-spacing:-.01em}legend+*{clear:both}
+:is(fieldset,.card) fieldset{background:none;border-radius:var(--radius);padding:var(--space-3) var(--space-4)}:is(fieldset,.card) fieldset legend{font-size:var(--text-small);line-height:1.25rem}
+.toast{position:fixed;bottom:calc(var(--space-4) + env(safe-area-inset-bottom,0px));left:50%;background:var(--ink);color:var(--packet);font-size:var(--text-small);padding:var(--space-3) var(--space-4);border-radius:var(--radius);opacity:0;transform:translate(-50%,.5rem);transition:opacity .15s var(--ease-out),transform .15s var(--ease-out);pointer-events:none;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%);transition-duration:.2s}
-.code{font:600 1.8rem ui-monospace,Menlo,monospace;letter-spacing:.08em}
-details summary{cursor:pointer;color:var(--muted);font-size:.85rem;padding:.45rem 0}
-.pill{display:inline-block;padding:.05rem .45rem;border-radius:99px;background:var(--track);font-size:.78rem;color:var(--muted)}
+.code{font-size:1.75rem;font-weight:700;line-height:2.25rem;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+details summary{cursor:pointer;color:var(--muted);font-size:var(--text-small);padding:var(--space-2) 0}
+.pill{display:inline-block;padding:0 var(--space-2);border-radius:99px;background:var(--track);font-size:var(--text-caption);line-height:1.25rem;font-weight:500;color:var(--muted)}
 .pill.alert{background:var(--warn-bg);color:var(--warn)}
-.weeknav{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.4rem 0 1.4rem}.weeknav h1{font-size:1rem;font-weight:600;color:var(--muted);margin:0 .4rem;font-variant-numeric:tabular-nums}
-.weeknav .btn{min-width:2.5rem;text-align:center}
+.weeknav{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap;margin:0 0 var(--space-5)}.weeknav h1{font-size:var(--text-body);line-height:1.5rem;font-weight:600;letter-spacing:0;color:var(--muted);margin:0 var(--space-2);font-variant-numeric:tabular-nums}
+.weeknav .btn{min-width:2.5rem;text-align:center;font-size:var(--text-body)}
 /* The label spans both rows; with the lower row 1fr its extra height goes there, so the lead's row is the lead's height and the rest starts right under it, however much of the page has arrived. */
-.report{display:grid;gap:1.5rem 3.5rem;grid-template-columns:minmax(0,1fr) 22.5rem;grid-template-rows:auto 1fr;grid-template-areas:"lead facts" "rest facts";align-items:start}
+.report{display:grid;gap:var(--space-6) var(--space-8);grid-template-columns:minmax(0,1fr) 22.5rem;grid-template-rows:auto 1fr;grid-template-areas:"lead facts" "rest facts";align-items:start}
 .lead-col{grid-area:lead;min-width:0}.facts-col{grid-area:facts;position:sticky;top:4.75rem}@media (max-height:42rem){.facts-col{position:static}}.rest-col{grid-area:rest;min-width:0}
-.lead{font-family:var(--serif);font-size:1.9rem;line-height:1.28;letter-spacing:-.005em;margin:0;max-width:30ch;text-wrap:pretty}
-.letter{font-family:var(--serif);font-size:1.13rem;line-height:1.65;max-width:36rem;margin-top:1.4rem}.letter p{margin:0 0 .9rem}
-.letter .q span{display:block;font-family:var(--sans);font-size:.85rem;font-weight:650;color:var(--muted);margin-bottom:.15rem}
-.facts{container-type:inline-size;background:var(--label-bg);color:var(--label-ink);border:1px solid var(--label-ink);padding:.35rem .55rem .5rem;font-family:var(--sans);font-variant-numeric:tabular-nums;line-height:1.3}
-.facts h2{font-size:min(2.45rem,13.5cqi);font-weight:900;letter-spacing:-.035em;line-height:1;margin:0 0 .1rem;white-space:nowrap}
-.facts .serv{margin:0;padding:.1rem 0 .3rem;border-top:1px solid var(--label-ink);border-bottom:10px solid var(--label-ink);font-size:.95rem}
-.facts .serv b{font-weight:900;font-size:1.08rem}.facts .serv b+b{float:right}
-.facts .cal{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:0 .5rem;padding:.2rem 0 .15rem;border-bottom:5px solid var(--label-ink);font-weight:900;font-size:1.5rem;line-height:1.05}
-.facts .cal>span:first-child{white-space:nowrap}.facts .cal small{display:block;font-size:.72rem;font-weight:700;letter-spacing:0;margin-bottom:.1rem}.facts .cal .big{font-size:1.9rem;white-space:nowrap;margin-left:auto}
-.facts .dvh{display:flex;justify-content:space-between;gap:.5rem;font-size:.8rem;padding:.2rem 0;border-bottom:1px solid var(--label-ink)}
-.facts .r{display:flex;justify-content:space-between;align-items:baseline;gap:.75rem;padding:.2rem 0;border-bottom:1px solid var(--label-ink);font-size:.93rem}
-.facts .r b{font-weight:800}.facts .r.sub{padding-left:1.1rem}.facts .r.rule{border-bottom-width:5px}.facts .of{font-weight:400}
-.facts .d{font-weight:700;white-space:nowrap;text-align:right}
-.facts .foot{margin:.35rem 0 0;padding-top:.3rem;border-top:10px solid var(--label-ink);font-size:.74rem;line-height:1.35}
-.block{margin:2.4rem 0 0}.block>h2{font-size:1.05rem;font-weight:650;margin:0 0 .8rem}.rest-col>.block:first-child{margin-top:1rem}
+.lead{font-family:var(--font-serif);font-size:1.875rem;line-height:2.375rem;font-weight:400;letter-spacing:-.01em;margin:0;max-width:32ch;text-wrap:pretty}
+.letter{font-family:var(--font-serif);font-size:1.125rem;line-height:1.75rem;max-width:36rem;margin:var(--space-5) 0 0}.letter p{margin:0 0 var(--space-4)}
+.letter .q span{display:block;font-family:var(--font-ui);font-size:var(--text-caption);font-weight:600;color:var(--muted);margin-bottom:var(--space-1)}
+/* The label: black on white paper in both themes, a printed label on the packet. */
+.facts{container-type:inline-size;color-scheme:light;background:var(--label-paper);color:var(--label-ink);border:1px solid var(--label-ink);padding:2px 8px 8px;font-family:var(--font-ui);font-variant-numeric:tabular-nums;line-height:1.3}
+.facts h2{font-family:var(--font-title);font-size:15.3cqi;font-weight:900;font-stretch:76%;letter-spacing:0;line-height:1;margin:0 0 2px;white-space:nowrap;color:inherit}
+.facts .serv{margin:0;padding:2px 0 4px;border-top:1px solid var(--label-ink);border-bottom:10px solid var(--label-ink);font-size:.9375rem}
+.facts .serv b{font-weight:800;font-size:1.0625rem}.facts .serv b+b{float:right}
+.facts .cal{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:0 var(--space-2);padding:4px 0 2px;border-bottom:5px solid var(--label-ink);font-weight:900;font-size:min(1.5rem,7.4cqi);line-height:1.05}
+.facts .cal>span:first-child{white-space:nowrap}.facts .cal small{display:block;font-size:.75rem;font-weight:700;letter-spacing:0;margin-bottom:2px}.facts .cal .big{font-size:min(2rem,9.4cqi);font-stretch:88%;letter-spacing:-.01em;white-space:nowrap;margin-left:auto}
+.facts .dvh{display:flex;justify-content:space-between;gap:var(--space-2);font-size:.8125rem;padding:3px 0;border-bottom:1px solid var(--label-ink)}.facts .dvh b{font-weight:800}
+.facts .r{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-3);padding:3px 0;border-bottom:1px solid var(--label-ink);font-size:.9375rem}
+.facts .r b{font-weight:800}.facts .r.sub{padding-left:var(--space-4)}.facts .r.rule{border-bottom-width:5px}.facts .of{font-weight:400}
+.facts .d{font-weight:800;white-space:nowrap;text-align:right}
+.facts .foot{margin:var(--space-1) 0 0;padding-top:var(--space-1);border-top:10px solid var(--label-ink);font-size:.75rem;line-height:1.35}
+.block{margin:var(--space-7) 0 0}.block>h2{margin:0 0 var(--space-3)}.rest-col>.block:first-child{margin-top:var(--space-2)}
 figure.days{margin:0;max-width:34rem}figure.days svg{width:100%;height:auto;display:block}
-figure.days .col{fill:var(--c1)}figure.days .future{fill:var(--line)}figure.days .zero{fill:var(--c5)}figure.days .avg{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;opacity:.7}
-figure.days .axis{fill:var(--muted);font-size:10px;font-family:var(--sans)}figure.days .axis.later{fill:var(--faint);opacity:.7}figure.days .val{fill:var(--muted);font-size:9.5px;font-family:var(--sans);font-variant-numeric:tabular-nums}
-@media (max-width:30rem){figure.days .axis{font-size:11.5px}figure.days .val{font-size:11px}}figure.days figcaption{font-size:.82rem;color:var(--muted);margin-top:.35rem}.dash{display:inline-block;width:1.2rem;border-top:1.5px dashed var(--ink);vertical-align:middle;margin-right:.4rem;opacity:.7}
-ol.sources{list-style:none;margin:0;padding:0;max-width:34rem}ol.sources li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem .75rem;padding:.45rem 0}
-.sources .st{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}.sources .sb{grid-column:1/-1;height:4px;border-radius:2px;background:var(--track);overflow:hidden}.sources .sb span{display:block;height:100%;background:var(--c1);border-radius:2px}
+figure.days .col{fill:var(--chosen)}figure.days .future{fill:var(--rule)}figure.days .zero{fill:var(--unknown)}figure.days .avg{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;opacity:.7}
+figure.days .axis{fill:var(--muted);font-size:10px;font-family:var(--font-ui)}figure.days .axis.later{fill:var(--faint)}figure.days .val{fill:var(--muted);font-size:9.5px;font-family:var(--font-ui);font-variant-numeric:tabular-nums}
+@media (max-width:30rem){figure.days .axis{font-size:11.5px}figure.days .val{font-size:11px}}figure.days figcaption{font-size:var(--text-caption);color:var(--muted);margin-top:var(--space-2)}.dash{display:inline-block;width:1.2rem;border-top:1.5px dashed var(--ink);vertical-align:middle;margin-right:var(--space-2);opacity:.7}
+ol.sources{list-style:none;margin:0;padding:0;max-width:34rem}ol.sources li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-1) var(--space-3);padding:var(--space-2) 0}
+.sources .st{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}.sources .sb{grid-column:1/-1;height:4px;border-radius:2px;background:var(--track);overflow:hidden}.sources .sb span{display:block;height:100%;background:var(--chosen);border-radius:2px}
 ul.goals{list-style:none;margin:0;padding:0;max-width:34rem}.goal .gs .met,.goal .gs .off{display:block;font-weight:650}.nw{white-space:nowrap}.goal .gs .met{color:var(--good)}.goal .gs .off{color:var(--off)}
-details.more{border-top:1px solid var(--line);max-width:34rem}details.more:last-child{border-bottom:1px solid var(--line)}
-details.more>summary{list-style:none;display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.75rem 0;color:var(--ink);font-size:1rem}
-details.more>summary::-webkit-details-marker{display:none}details.more>summary .mt{font-weight:600;display:flex}details.more>summary .mt::before{content:"+";flex:0 0 1.1rem;color:var(--muted);font-weight:400}
+details.more{border-top:1px solid var(--rule);max-width:34rem}details.more:last-child{border-bottom:1px solid var(--rule)}
+details.more>summary{list-style:none;display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-4);padding:var(--space-3) 0;color:var(--ink);font-size:var(--text-body)}
+details.more>summary::-webkit-details-marker{display:none}details.more>summary .mt{font-weight:600;display:flex}details.more>summary .mt::before{content:"+";flex:0 0 1.25rem;color:var(--muted);font-weight:400}
 details.more[open]>summary .mt::before{content:"–"}details.more>summary .mk{color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;min-width:0;text-wrap:balance}
-details.more .mb{padding:0 0 1rem 1.1rem}
-@media (max-width:52rem){.report{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"lead" "facts" "rest";gap:1.5rem}.facts-col{position:static;max-width:24rem}.lead{font-size:1.5rem}}
-@media (max-width:48rem){nav.main{-webkit-mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent);mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent)}}
-@media (max-width:40rem){.hbars li{grid-template-columns:1fr auto;row-gap:.1rem}.hbars .hl{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}.tile .tv{font-size:1.15rem}h1{font-size:1.3rem}
-.goal{flex-direction:column;gap:.1rem}.goal .gs{text-align:left;max-width:none}
-table.cards thead,table.cards colgroup{display:none}table.cards,table.cards tbody{display:block}
-table.cards tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .9rem;padding:.55rem 0;border-bottom:1px solid var(--line)}
+details.more .mb{padding:0 0 var(--space-4) 1.25rem}details.more .mb .lede{font-size:var(--text-small);margin-bottom:var(--space-3)}
+footer.site{max-width:72rem;margin:0 auto;padding:var(--space-4) max(var(--space-4),env(safe-area-inset-right,0px)) calc(var(--space-8) + env(safe-area-inset-bottom,0px)) max(var(--space-4),env(safe-area-inset-left,0px));display:flex;justify-content:flex-end;align-items:center;gap:var(--space-3);color:var(--faint);font-size:var(--text-caption)}
+/* Auto / Light / Dark. The segment that is on follows <html data-theme>, set in <head> before the first paint. */
+.seg{display:inline-flex;gap:2px;padding:2px;background:var(--track);border-radius:var(--radius)}
+.seg label{position:relative;margin:0;padding:var(--space-1) var(--space-3);border-radius:6px;font-size:var(--text-caption);font-weight:500;line-height:1.25rem;color:var(--muted);cursor:pointer}
+.seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.seg label:has(input:focus-visible){outline:3px solid var(--chosen);outline-offset:1px}
+:root[data-theme=auto] .seg [data-v=auto],:root[data-theme=light] .seg [data-v=light],:root[data-theme=dark] .seg [data-v=dark]{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgb(0 0 0 / .15)}
+@media (hover:hover) and (pointer:fine){.seg label:hover{color:var(--ink)}}
+@media (pointer:coarse){.seg label{padding:var(--space-2) var(--space-3)}}
+.appearance .pick{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-4);margin-top:var(--space-2)}.appearance .hint{margin:0}
+@media (max-width:52rem){.report{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"lead" "facts" "rest";gap:var(--space-5)}.facts-col{position:static;max-width:24rem}.lead{font-size:1.5rem;line-height:2rem}}
+@media (max-width:48rem){nav.main{-webkit-mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent);mask-image:linear-gradient(to right,transparent,#000 1rem,#000 calc(100% - 1.5rem),transparent)}.bar{gap:var(--space-3)}}
+@media (max-width:40rem){.hbars li{grid-template-columns:1fr auto;row-gap:var(--space-1)}.hbars .hl{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}h1{font-size:1.5rem;line-height:2rem}
+.card{padding:var(--space-4)}fieldset{padding:var(--space-4)}.block{margin-top:var(--space-6)}
+.goal{flex-direction:column;gap:var(--space-1)}.goal .gs{text-align:left;max-width:none}}
+/* Below 56rem a table with controls or many columns becomes one card per row. */
+@media (max-width:56rem){table.cards thead,table.cards colgroup{display:none}table.cards,table.cards tbody{display:block}
+table.cards tr{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-4);padding:var(--space-3) 0;border-bottom:1px solid var(--rule)}
 table.cards td{display:block;border:0;padding:0;text-align:left}table.cards td:first-child{flex:1 1 100%;font-weight:600;overflow-wrap:anywhere}
-table.cards td.wide{flex:1 1 100%}table.cards td[data-label]::before{content:attr(data-label) " ";color:var(--faint);font-size:.78rem;font-weight:400}
+table.cards td.wide{flex:1 1 100%}table.cards td[data-label]::before{content:attr(data-label) " ";color:var(--faint);font-size:var(--text-caption);font-weight:400}
 table.cards td:empty{display:none}table.cards td.empty{font-weight:400}table.cards select{width:auto;max-width:100%}}
 @media (prefers-reduced-motion:reduce){.toast{transform:translateX(-50%)}.btn,button{transition:none}:is(.btn,button):active:not(:disabled){transform:none}}
 `;
@@ -287,22 +372,48 @@ document.addEventListener('submit',async(ev)=>{const f=ev.target;if(!f.dataset.f
  }catch(err){toast(err.message)}finally{btn&&(btn.disabled=false)}});
 {const nv=document.querySelector('nav.main'),na=nv&&nv.querySelector('[aria-current]');if(na&&nv.scrollWidth>nv.clientWidth)nv.scrollLeft=na.offsetLeft-(nv.clientWidth-na.offsetWidth)/2}
 for(const el of document.querySelectorAll('[data-tz-select]')){try{const cur=el.dataset.value;for(const z of Intl.supportedValuesOf('timeZone')){const o=document.createElement('option');o.value=o.textContent=z;if(z===cur)o.selected=true;el.append(o)}}catch{}}
+/* Theme: Auto / Light / Dark, kept in this browser. THEME_BOOT applied it in <head>; this keeps the switch, the toolbar colour and other open tabs in step. */
+const THEME_COLOR=${JSON.stringify(THEME_COLOR)};
+function setTheme(t){if(t!=='light'&&t!=='dark')t='auto';document.documentElement.setAttribute('data-theme',t);
+ for(const m of document.querySelectorAll('meta[name=theme-color]'))m.content=THEME_COLOR[t==='auto'?(m.media.includes('dark')?'dark':'light'):t];
+ const cs=document.querySelector('meta[name=color-scheme]');if(cs)cs.content=t==='auto'?'light dark':t;
+ for(const r of document.querySelectorAll('input[data-theme-choice]'))r.checked=r.value===t}
+document.addEventListener('change',(ev)=>{const r=ev.target;if(!r.matches('input[data-theme-choice]'))return;try{localStorage.setItem('rr-theme',r.value)}catch{}setTheme(r.value)});
+addEventListener('storage',(ev)=>{if(ev.key==='rr-theme')setTheme(ev.newValue)});
+setTheme(document.documentElement.getAttribute('data-theme'));
 `;
+
+/** Runs in <head>, after the styles, before the first paint. The remembered theme goes on <html>, so a dark page never
+ *  flashes light. If the fonts aren't ready (a first visit: after that they come from the cache), the page is held
+ *  unpainted until they are, for at most 3 s like the browser's own font-display: block, so no paragraph rewraps and
+ *  moves when they arrive. */
+export const THEME_BOOT = `(function(){var d=document.documentElement,t;try{t=localStorage.getItem('rr-theme')}catch(e){}if(t!=='light'&&t!=='dark')t='auto';d.setAttribute('data-theme',t);if(t!=='auto'){var c=t==='dark'?'${THEME_COLOR.dark}':'${THEME_COLOR.light}',m=document.querySelectorAll('meta[name=theme-color]');for(var i=0;i<m.length;i++)m[i].content=c;var s=document.querySelector('meta[name=color-scheme]');if(s)s.content=t}var f=document.fonts;if(!f||f.check('1em Archivo')&&f.check('1em "Source Serif 4"'))return;d.setAttribute('data-fonts','wait');var done=function(){d.removeAttribute('data-fonts')};Promise.all([f.load('400 1em Archivo'),f.load('400 1em "Source Serif 4"')]).then(done,done);setTimeout(done,3000)})()`;
+
+/** The Auto / Light / Dark switch: radios, so arrow keys move between them and a screen reader says which is on. */
+function themeSwitch(labelledBy: string): string {
+  return `<div class="seg" role="radiogroup" aria-labelledby="${labelledBy}">${(['auto', 'light', 'dark'] as const)
+    .map((v) => `<label data-v="${v}"><input type="radio" name="theme" value="${v}" data-theme-choice>${v[0]!.toUpperCase()}${v.slice(1)}</label>`)
+    .join('')}</div>`;
+}
 
 function layout(title: string, active: string, body: string, nonce: string, banner = ''): Response {
   const nav = NAV.map(([href, label]) => `<li><a href="${href}"${href === active ? ' aria-current="page"' : ''}>${label}</a></li>`).join('');
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#e1e7d6"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111611">
-<meta name="color-scheme" content="light dark"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="robots" content="noindex"><title>${e(title)} · Rot Report</title><style>${CSS}</style></head>
+  // The Settings page has the switch in its own Appearance section; every other page has it at the foot.
+  const foot = active === '/app/settings' ? '' : `<footer class="site"><span id="theme-l">Theme</span>${themeSwitch('theme-l')}</footer>`;
+  const html = `<!doctype html><html lang="en" data-theme="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="${THEME_COLOR.light}"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="${THEME_COLOR.dark}"><meta name="color-scheme" content="light dark">
+<link rel="preload" href="${FONT_FILES.sans}" as="font" type="font/woff2" crossorigin><link rel="preload" href="${FONT_FILES.serif}" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="robots" content="noindex"><title>${e(title)} · Rot Report</title><style>${CSS}</style>
+<script nonce="${nonce}">${THEME_BOOT}</script></head>
 <body><a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="bar"><a class="brand" href="/app"><span class="mark" aria-hidden="true">${MARK_SVG}</span>Rot Report</a><nav class="main" aria-label="Sections"><ul>${nav}</ul></nav></div></header>
-<main id="main">${banner}${body}</main><div id="toast" class="toast" role="status" aria-live="polite"></div>
+<main id="main">${banner}${body}</main>${foot}<div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script nonce="${nonce}">${SCRIPT}</script></body></html>`;
   return new Response(html, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
-      'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+      'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
     },
@@ -570,9 +681,9 @@ async function sourcesPage(env: Env, settings: Settings, url: URL) {
     .bind(since, wb.end)
     .all<{ account: string; items: number; dwell: number; valued: number | null }>();
   const tagButtons = (type: string, target: string, valued: number | null) =>
-    `<span class="tags" role="group" aria-label="Tag ${e(target)}"><button class="small" data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="true" data-label="Valued" aria-pressed="${valued === 1}">Valued</button> <button class="small" data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="false" data-label="Low value" aria-pressed="${valued === 0}">Low value</button> <button class="small" data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="null" data-label="Clear" aria-pressed="false">Clear</button></span>`;
+    `<span class="tags" role="group" aria-label="Tag ${e(target)}"><button data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="true" data-label="Valued" aria-pressed="${valued === 1}">Valued</button> <button data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="false" data-label="Low value" aria-pressed="${valued === 0}">Low value</button> <button data-action="tag" data-type="${type}" data-target="${e(target)}" data-valued="null" data-label="Clear" aria-pressed="false">Clear</button></span>`;
   const catSelect = (domain: string, cat: string | null, origin: string | null) =>
-    `<select data-action="category" data-type="domain" data-target="${e(domain)}" aria-label="Category for ${e(domain)}"><option value="">${cat && origin !== 'user' ? `(${e(cat)}, ${e(origin ?? '')})` : '—'}</option>${CATEGORIES.map((c) => `<option${origin === 'user' && cat === c ? ' selected' : ''}>${c}</option>`).join('')}</select>`;
+    `<select data-action="category" data-type="domain" data-target="${e(domain)}" aria-label="Category for ${e(domain)}"><option value="">${cat && origin !== 'user' ? `${e(cap(cat))} (automatic)` : 'Not set'}</option>${CATEGORIES.map((c) => `<option value="${c}"${origin === 'user' && cat === c ? ' selected' : ''}>${cap(c)}</option>`).join('')}</select>`;
   const body = `<h1>Sources</h1><p class="lede">The last four weeks up to ${e(rangeLabel({ days: wb.days } as WeekPanels))}. Tag what you value; set a category to override rules and AI labels.</p>
 <div class="grid"><section class="card wide"><h2>Sites</h2><div class="tablewrap"><table class="cards fixed"><colgroup><col><col class="c-num"><col class="c-cat"><col class="c-tag"></colgroup><thead><tr><th>Site</th><th class="num">Time</th><th>Category</th><th>Your tag</th></tr></thead><tbody>
 ${domains.map((d) => `<tr><td class="brk">${e(d.domain)}</td><td class="num">${min(d.ms)}</td><td>${catSelect(d.domain, d.category, d.category_origin)}</td><td>${tagButtons('domain', d.domain, d.valued)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No visits yet.</td></tr>'}
@@ -641,9 +752,10 @@ function settingsPage(settings: Settings) {
     `<div><label for="${path}">${e(label)}${hint ? ` <span class="hint">${e(hint)}</span>` : ''}</label><input id="${path}" type="number" inputmode="${step === '1' ? 'numeric' : 'decimal'}" step="${step}" data-path="${path}" data-type="num" value="${value}"></div>`;
   const th = s.thresholds;
   const body = `<h1>Settings</h1><p class="lede">Devices pick up exclusions, text policies, caps and thresholds within 6 hours.</p>
+<fieldset class="appearance"><legend id="theme-l">Appearance</legend><div class="pick">${themeSwitch('theme-l')}<p class="hint">Auto follows your system. Kept in this browser only.</p></div></fieldset>
 <form data-form="settings">
 <fieldset><legend>Time and email</legend><div class="row">
-<div><label for="tz">Home time zone</label><select id="tz" data-path="home_tz" data-type="str" data-tz-select data-value="${e(s.home_tz)}"><option value="${e(s.home_tz)}">${e(s.home_tz)}</option></select></div>
+<div class="whole"><label for="tz">Home time zone</label><select id="tz" data-path="home_tz" data-type="str" data-tz-select data-value="${e(s.home_tz)}"><option value="${e(s.home_tz)}">${e(s.home_tz)}</option></select></div>
 ${num('schedule.email_hour', 'Weekly email (Monday, hour)', s.schedule.email_hour, '0–23', '1')}
 ${num('schedule.label_hour', 'Nightly labeling (hour)', s.schedule.label_hour, '0–23', '1')}
 ${num('schedule.daily_hour', 'Daily health check (hour)', s.schedule.daily_hour, '0–23', '1')}
@@ -655,8 +767,8 @@ ${num('schedule.daily_hour', 'Daily health check (hour)', s.schedule.daily_hour,
 <div class="row">${num('ai.monthly_budget_usd', 'Monthly budget (USD)', s.ai.monthly_budget_usd, 'hard cap')}
 <div><label for="lm">Labeling model</label><input id="lm" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="ai.label_model" data-type="str" value="${e(s.ai.label_model)}"></div>
 <div><label for="nm">Narrative model</label><input id="nm" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="ai.narrative_model" data-type="str" value="${e(s.ai.narrative_model)}"></div>
-<div><label for="le">Labeling effort</label><select id="le" data-path="ai.label_effort" data-type="str">${['low', 'medium', 'high'].map((x) => `<option${x === s.ai.label_effort ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
-<div><label for="ne">Narrative effort</label><select id="ne" data-path="ai.narrative_effort" data-type="str">${['low', 'medium', 'high'].map((x) => `<option${x === s.ai.narrative_effort ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
+<div><label for="le">Labeling effort</label><select id="le" data-path="ai.label_effort" data-type="str">${['low', 'medium', 'high'].map((x) => `<option value="${x}"${x === s.ai.label_effort ? ' selected' : ''}>${cap(x)}</option>`).join('')}</select></div>
+<div><label for="ne">Narrative effort</label><select id="ne" data-path="ai.narrative_effort" data-type="str">${['low', 'medium', 'high'].map((x) => `<option value="${x}"${x === s.ai.narrative_effort ? ' selected' : ''}>${cap(x)}</option>`).join('')}</select></div>
 ${num('ai.max_chars_per_target', 'Max characters sent per item', s.ai.max_chars_per_target, '', '1')}</div>
 <label>Never send these categories to the Claude API</label><div class="row">${CATEGORIES.map((c) => `<label class="check"><input type="checkbox" data-group="ai.categories_off" value="${c}"${s.ai.categories_off.includes(c) ? ' checked' : ''}> ${c}</label>`).join('')}</div>
 <input type="hidden" data-path="ai.categories_off" data-type="checks">
@@ -665,7 +777,7 @@ ${num('ai.max_chars_per_target', 'Max characters sent per item', s.ai.max_chars_
 <fieldset><legend>Exclusions and text</legend><div class="row">
 <div><label for="ex">Never record these sites <span class="hint">one per line</span></label><textarea id="ex" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="exclusions.extra_hosts" data-type="lines">${e(s.exclusions.extra_hosts.join('\n'))}</textarea></div>
 <div><label for="al">Record these default-excluded sites anyway <span class="hint">one per line</span></label><textarea id="al" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="exclusions.allowed_hosts" data-type="lines">${e(s.exclusions.allowed_hosts.join('\n'))}</textarea></div>
-</div><div class="row"><div><label for="tpd">Default text policy</label><select id="tpd" data-path="text_policy.default" data-type="str">${['full', 'title_only', 'none'].map((x) => `<option${x === s.text_policy.default ? ' selected' : ''}>${x}</option>`).join('')}</select></div></div>
+</div><div class="row"><div><label for="tpd">Default text policy</label><select id="tpd" data-path="text_policy.default" data-type="str">${(['full', 'title_only', 'none'] as const).map((x) => `<option value="${x}"${x === s.text_policy.default ? ' selected' : ''}>${TEXT_POLICY_NAMES[x]}</option>`).join('')}</select></div></div>
 <label for="tp">Per-site text policy <span class="hint">“domain = full | title_only | none”, one per line</span></label><textarea id="tp" autocapitalize="none" autocorrect="off" spellcheck="false" data-path="text_policy.domains" data-type="policies">${e(Object.entries(s.text_policy.domains).map(([k, v]) => `${k} = ${v}`).join('\n'))}</textarea>
 <div class="row">${num('caps.title', 'Title cap', s.caps.title, 'max 300', '1')}${num('caps.excerpt', 'Excerpt cap', s.caps.excerpt, 'max 500', '1')}${num('caps.item_text', 'Feed item text cap', s.caps.item_text, 'max 4,000', '1')}</div></fieldset>
 
@@ -745,7 +857,7 @@ async function dataPage(env: Env, settings: Settings) {
 <section class="card"><h2>Export</h2><p><a class="btn primary" href="/api/export?format=json" download>Everything (JSON)</a></p>
 <p>CSV, one table per file:</p><p>${EXPORT_TABLES.map((t) => `<a class="btn" href="/api/export?format=csv&amp;table=${t}" download>${t.replace(/_/g, ' ')}</a>`).join(' ')}</p></section>
 <section class="card"><h2>Forget</h2><form data-form="forget">
-<label for="ft">What</label><select id="ft" name="target_type"><option value="domain">A site (and its subdomains)</option><option value="account">A feed account (platform:name, e.g. x:someone)</option><option value="day">A day (YYYY-MM-DD)</option><option value="visit">One visit (id)</option><option value="all">Everything</option></select>
+<label for="ft">What</label><select id="ft" name="target_type"><option value="domain">A site (and its subdomains)</option><option value="account">A feed account (e.g. x:someone)</option><option value="day">A day (YYYY-MM-DD)</option><option value="visit">One visit (id)</option><option value="all">Everything</option></select>
 <label for="fv">Which</label><input id="fv" name="target" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="example.com">
 <fieldset id="fstop"><legend>And from now on?</legend>
 <label class="check"><input type="radio" name="stop" value="no"> Keep recording it: only delete what's recorded so far</label>

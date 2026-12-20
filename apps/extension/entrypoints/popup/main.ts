@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { domainOf, semverLte } from '@info-diet/core';
 import { Db } from '../../lib/idb';
-import { $, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtDuration, lastLayout, openOptions, openUrl, saveLayout, syncNow, type Pill } from '../../lib/page';
+import { $, applyTheme, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtDuration, lastLayout, openOptions, openUrl, saveLayout, syncNow, type Pill } from '../../lib/page';
 import { localSummaries, type Summary } from '../../lib/rollup';
 import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus, getTags } from '../../lib/store';
@@ -195,6 +195,9 @@ async function main() {
   });
   document.body.dataset.ready = '1';
 }
+
+// Settings changed the theme while this was open (a popup pinned open, or opened as a tab).
+addEventListener('storage', (ev) => ev.key === 'rr-theme' && applyTheme(ev.newValue));
 
 browser.storage.onChanged.addListener((_c, area) => {
   if (area === 'local') void renderStatus();

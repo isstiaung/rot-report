@@ -4,10 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e1e7d6" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111611" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1d16" />
     <meta name="manifest.open_in_tab" content="true" />
     <title>Rot Report settings</title>
     <script src="/layout.js"></script>
+    <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
     <style>
       body { max-width: 720px; margin: 0 auto; }
     </style>
@@ -42,7 +43,7 @@
         <dt>Paired</dt><dd id="cPaired">—</dd>
       </dl>
       <div class="row" style="margin-top: 8px">
-        <button id="dashboard">Open dashboard ↗</button>
+        <button id="dashboard">Open dashboard<svg class="out" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 7.5l5-5M3.5 2.5h4v4"/></svg></button>
         <button id="disconnect" class="danger">Disconnect</button>
       </div>
     </section>
@@ -99,6 +100,17 @@
         URLs lose their query strings and fragments before anything is stored. Text is capped (titles 300, excerpts 500, feed items 4,000 characters)
         and follows your text policy. Disconnect deletes the token, everything waiting to upload, and this device's local summary.
       </p>
+    </section>
+    <section class="card">
+      <h2 id="themeTitle">Appearance</h2>
+      <div class="row">
+        <div class="seg" role="radiogroup" aria-labelledby="themeTitle">
+          <label data-v="auto"><input type="radio" name="theme" value="auto" />Auto</label>
+          <label data-v="light"><input type="radio" name="theme" value="light" />Light</label>
+          <label data-v="dark"><input type="radio" name="theme" value="dark" />Dark</label>
+        </div>
+        <span class="muted">Auto follows your system. The popup follows this too.</span>
+      </div>
     </section>
     <script type="module" src="./main.ts"></script>
   </body>

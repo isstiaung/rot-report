@@ -82,6 +82,36 @@ export function saveLayout(page: string, layout: Record<string, unknown>): void 
   }
 }
 
+/** Toolbar colour per theme (the --packet token in page.css). */
+const THEME_COLOR = { light: '#e1e7d6', dark: '#0f1d16' } as const;
+export type Theme = 'auto' | 'light' | 'dark';
+
+/** Applies a theme as public/layout.js does before the first paint: <html data-theme>, the toolbar colour, the switch. */
+export function applyTheme(choice: string | null): Theme {
+  const t: Theme = choice === 'light' || choice === 'dark' ? choice : 'auto';
+  document.documentElement.setAttribute('data-theme', t);
+  for (const m of document.querySelectorAll<HTMLMetaElement>('meta[name=theme-color]'))
+    m.content = THEME_COLOR[t === 'auto' ? (m.media.includes('dark') ? 'dark' : 'light') : t];
+  for (const r of document.querySelectorAll<HTMLInputElement>('input[name=theme]')) r.checked = r.value === t;
+  return t;
+}
+
+/** The Auto / Light / Dark switch: kept in this extension's localStorage (shared by its pages, readable before paint). */
+export function initThemeSwitch(): void {
+  applyTheme(document.documentElement.getAttribute('data-theme'));
+  document.addEventListener('change', (ev) => {
+    const r = ev.target as HTMLInputElement;
+    if (r.name !== 'theme') return;
+    try {
+      localStorage.setItem('rr-theme', r.value);
+    } catch {
+      /* storage off: this page still switches */
+    }
+    applyTheme(r.value);
+  });
+  addEventListener('storage', (ev) => ev.key === 'rr-theme' && applyTheme(ev.newValue));
+}
+
 /** Message the service worker. */
 export async function ask<T = ActionResult>(msg: ToSw): Promise<T> {
   return (await browser.runtime.sendMessage(msg)) as T;

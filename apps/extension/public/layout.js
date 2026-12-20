@@ -4,6 +4,18 @@
 // It also puts back the status pill and the values that are filled in late, as last drawn, so they open at the size
 // they will have. Each goes back as soon as the parser has read it (a MutationObserver's callback runs before the
 // browser can paint, and a slow machine can paint before the whole page is read); the rest when the page is read.
+// First of all, the theme (Auto / Light / Dark, chosen on the settings page and kept in this extension's localStorage, so
+// the popup follows it): page.css reads <html data-theme>, and the toolbar colour follows.
+try {
+  let t = localStorage.getItem('rr-theme');
+  if (t !== 'light' && t !== 'dark') t = 'auto';
+  document.documentElement.setAttribute('data-theme', t);
+  if (t !== 'auto') {
+    for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = t === 'dark' ? '#0f1d16' : '#e1e7d6';
+  }
+} catch {
+  document.documentElement.setAttribute('data-theme', 'auto');
+}
 try {
   const page = location.pathname.replace(/^\/|\.html$/g, '');
   const last = JSON.parse(localStorage.getItem('layout:' + page) || 'null');

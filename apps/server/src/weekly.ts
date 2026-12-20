@@ -99,23 +99,23 @@ export function renderWeeklyEmail(
 
   const rowHtml = rows
     .map(
-      (r) => `<tr><td style="padding:6px 12px 6px 0;color:#57606a">${escapeHtml(r.label)}</td><td style="padding:6px 12px 6px 0;font-weight:600">${escapeHtml(r.value)}</td><td style="padding:6px 0;color:#6e7781;font-size:13px">${r.baseline ? escapeHtml(r.baseline) : ''}</td></tr>`
+      (r) => `<tr><td style="padding:6px 12px;color:#465247">${escapeHtml(r.label)}</td><td style="padding:6px 12px 6px 0;font-weight:600">${escapeHtml(r.value)}</td><td style="padding:6px 12px 6px 0;color:#5c685d;font-size:13px">${r.baseline ? escapeHtml(r.baseline) : ''}</td></tr>`
     )
     .join('');
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your week</title></head>
-<body style="margin:0;background:#f6f8fa"><div style="font:15px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;color:#1f2328;max-width:38rem;margin:0 auto;padding:24px 16px">
-<p style="margin:0 0 4px;color:#6e7781;font-size:13px;letter-spacing:.04em;text-transform:uppercase">Rot Report</p>
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>Your week</title></head>
+<body style="margin:0;background:#e1e7d6"><div style="font:15px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;color:#17201a;max-width:38rem;margin:0 auto;padding:24px 16px">
+<p style="margin:0 0 4px;color:#5c685d;font-size:13px;letter-spacing:.04em;text-transform:uppercase">Rot Report</p>
 <h1 style="margin:0 0 12px;font-size:22px">Your week, ${escapeHtml(range)}</h1>
-<p style="margin:0 0 16px;color:#57606a;font-size:14px">${escapeHtml(baselineSentence(p))}</p>
+<p style="margin:0 0 16px;color:#465247;font-size:14px">${escapeHtml(baselineSentence(p))}</p>
 ${narrative.narrative ? `<p style="margin:0 0 16px">${escapeHtml(narrative.narrative)}</p>` : ''}
-${narrative.note ? `<p style="margin:0 0 16px;color:#57606a;font-size:14px">${escapeHtml(narrative.note)}</p>` : ''}
-${narrative.question ? `<div style="margin:0 0 20px;padding:12px 16px;background:#fff;border-left:4px solid #8250df;border-radius:6px"><div style="font-size:13px;color:#6e7781">A question for the week</div><div style="font-size:17px">${escapeHtml(narrative.question)}</div></div>` : ''}
-<table role="presentation" style="border-collapse:collapse;width:100%;background:#fff;border-radius:8px;padding:8px 12px;margin:0 0 16px">${rowHtml}</table>
+${narrative.note ? `<p style="margin:0 0 16px;color:#465247;font-size:14px">${escapeHtml(narrative.note)}</p>` : ''}
+${narrative.question ? `<div style="margin:0 0 20px;padding:12px 16px;background:#f8faf3;border-left:4px solid #23489c;border-radius:6px"><div style="font-size:13px;color:#5c685d">A question for the week</div><div style="font-size:17px">${escapeHtml(narrative.question)}</div></div>` : ''}
+<table role="presentation" style="border-collapse:collapse;width:100%;background:#f8faf3;border-radius:8px;padding:8px 12px;margin:0 0 16px">${rowHtml}</table>
 ${firstCheck ? `<p style="margin:0 0 8px;font-size:14px">${escapeHtml(firstCheck)}</p>` : ''}
-${coverageLine ? `<p style="margin:0 0 8px;font-size:14px;color:#57606a">${escapeHtml(coverageLine)}</p>` : ''}
+${coverageLine ? `<p style="margin:0 0 8px;font-size:14px;color:#465247">${escapeHtml(coverageLine)}</p>` : ''}
 ${goals.length ? `<h2 style="font-size:16px;margin:20px 0 6px">Goals</h2><ul style="margin:0 0 16px;padding-left:20px">${goals.map((g) => `<li>${escapeHtml(g)}</li>`).join('')}</ul>` : ''}
-<p style="margin:24px 0"><a href="${escapeHtml(link)}" style="display:inline-block;background:#1f2328;color:#fff;text-decoration:none;padding:10px 16px;border-radius:6px">See the whole week</a></p>
-<p style="color:#8c959f;font-size:12px">Sent by your own Rot Report server. Nothing in this email tracks whether you opened it.</p>
+<p style="margin:24px 0"><a href="${escapeHtml(link)}" style="display:inline-block;background:#23489c;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:6px">See the whole week</a></p>
+<p style="color:#5c685d;font-size:12px">Sent by your own Rot Report server. Nothing in this email tracks whether you opened it.</p>
 </div></body></html>`;
   return { subject: `Your week, ${range}`, text, html };
 }

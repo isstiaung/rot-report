@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser';
 import { BUNDLED_DEFINITIONS, CORE_VERSION } from '../../lib/bundled';
 import { loadDefsState } from '../../lib/definitions';
 import { Db } from '../../lib/idb';
-import { $, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtWhen, lastLayout, openUrl, saveLayout, snapshot, syncNow, type Pill } from '../../lib/page';
+import { $, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtWhen, initThemeSwitch, lastLayout, openUrl, saveLayout, snapshot, syncNow, type Pill } from '../../lib/page';
 import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus } from '../../lib/store';
 import { K, type ActionResult, type ActiveDefinition, type PairOffer } from '../../lib/types';
@@ -135,6 +135,7 @@ function showConn({ server, device, paired }: { server: string; device: string; 
 }
 
 async function main() {
+  initThemeSwitch();
   // Before any read: the cards of the last visit (a fresh install has none: pairing, not connected yet), and one
   // row per bundled site definition, so the page already has its usual shape when the reads fill it in.
   const last = lastLayout<Layout>('options');

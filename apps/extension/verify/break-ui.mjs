@@ -215,6 +215,7 @@ const VIEWS = {
     ['460', { width: 460, height: 600 }],
     ['phone390', { width: 390, height: 844 }],
     ['dark320', { width: 320, height: 600 }, { colorScheme: 'dark' }],
+    ['dark460', { width: 460, height: 600 }, { colorScheme: 'dark' }],
   ],
   options: [
     ['320', { width: 320, height: 800 }],
@@ -224,6 +225,7 @@ const VIEWS = {
     // 200 % browser zoom on a 1280 × 900 window: the page lays out in 640 × 450 CSS pixels.
     ['zoom200', { width: 640, height: 450 }],
     ['dark390', { width: 390, height: 844 }, { colorScheme: 'dark' }],
+    ['dark1280', { width: 1280, height: 900 }, { colorScheme: 'dark' }],
   ],
 };
 
