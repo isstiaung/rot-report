@@ -337,6 +337,14 @@ try {
   const savedRec = await until(() => [...server.state.records.values()].find((r) => r.type === 'item' && r.platform_item_id === '186900000000000030' && r.saved_at === savedAt), 5000);
   await options.bringToFront();
   check('bookmarks: the save reaches the server within seconds, with its time and link', savedRec?.action === 'save' && savedRec.url === postUrl, JSON.stringify(savedRec && { action: savedRec.action, saved_at: savedRec.saved_at, url: savedRec.url }));
+  // 4d'. Undo: Quiet Feed's "unsave" takes that save back, answered like a save, and uploads at once.
+  const unsavedAt = Date.now();
+  const undoReply = await save({ type: 'unsave', tabId: xTab, platform: 'x', item_id: '186900000000000030', url: postUrl, at: unsavedAt });
+  check('bookmarks: an Undo from Quiet Feed is answered ok', undoReply?.ok === true, JSON.stringify(undoReply));
+  const undoAgain = await save({ type: 'unsave', tabId: xTab, platform: 'x', item_id: '186900000000000030', url: postUrl, at: Date.now() });
+  check('bookmarks: an Undo of a post that is no longer saved is answered not ok', undoAgain?.ok === false, JSON.stringify(undoAgain));
+  const unsavedRec = await until(() => [...server.state.records.values()].find((r) => r.type === 'item' && r.platform_item_id === '186900000000000030' && r.unsaved_at >= unsavedAt), 5000);
+  check('bookmarks: the Undo reaches the server within seconds: no save time or link, unsaved_at set, action back', !!unsavedRec && unsavedRec.saved_at === undefined && unsavedRec.url === undefined && unsavedRec.action !== 'save', JSON.stringify(unsavedRec && { action: unsavedRec.action, saved_at: unsavedRec.saved_at, unsaved_at: unsavedRec.unsaved_at, url: unsavedRec.url }));
   await xp.close();
   await ctx.unroute('https://x.com/**');
 

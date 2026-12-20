@@ -74,6 +74,11 @@ export interface ItemRecord extends RecordBase {
   text_truncated?: boolean;
   /** When the user saved it as a bookmark (Quiet Feed's Save, via recordSave). */
   saved_at?: number;
+  /**
+   * When the user took the save back (Quiet Feed's Undo, via recordUnsave). Sent after an Undo, with no `saved_at`;
+   * cleared when the item is saved again. A save counts only if its `saved_at` is later than the latest `unsaved_at`.
+   */
+  unsaved_at?: number;
   /** The item's permalink, given with a save. Omitted when the site's text policy is `none`. */
   url?: string;
 }

@@ -86,6 +86,8 @@ export interface Item extends Common {
   blocked_by: string | null;
   text_truncated: boolean;
   saved_at: number | null;
+  /** When the save was taken back (Quiet Feed's Undo). A save counts only if its saved_at is later. */
+  unsaved_at: number | null;
   url: string | null;
 }
 
@@ -262,8 +264,14 @@ export function validateRecord(raw: unknown, now: number, skew = 0): Validation 
         blocked_by,
         text_truncated: bool(r, 'text_truncated'),
         saved_at: r.saved_at === undefined || r.saved_at === null ? null : timestamp(r, 'saved_at', now, skew)!,
+        unsaved_at: r.unsaved_at === undefined || r.unsaved_at === null ? null : timestamp(r, 'unsaved_at', now, skew)!,
         url: itemUrl(optStr(r, 'url', 500), r.platform as string),
       };
+      // A save no later than the undo in the same record was taken back (the link only ever comes with a save).
+      if (it.saved_at !== null && it.unsaved_at !== null && it.saved_at <= it.unsaved_at) {
+        it.saved_at = null;
+        it.url = null;
+      }
       return { ok: true, record: it };
     }
 
@@ -346,16 +354,29 @@ ON CONFLICT(id) DO UPDATE SET
   last_heartbeat_at = max(visit.last_heartbeat_at, excluded.last_heartbeat_at),
   updated_at = excluded.updated_at`;
 
+// Saves and their undos (spec/records.md "Saves and undo"). UNSAVED is the latest undo known for the row (-1: none). A
+// saved_at counts only if it is later than that, so an undo clears an older save, a stale replayed save stays withdrawn,
+// and a save after the undo counts again; of two that count, the later is kept. Every SET expression reads the row as it
+// was before this update.
+const UNSAVED = `max(coalesce(item.unsaved_at, excluded.unsaved_at, -1), coalesce(excluded.unsaved_at, item.unsaved_at, -1))`;
+const OLD_SAVE = `(CASE WHEN item.saved_at > ${UNSAVED} THEN item.saved_at END)`;
+const NEW_SAVE = `(CASE WHEN excluded.saved_at > ${UNSAVED} THEN excluded.saved_at END)`;
+const SAVED_AT = `max(coalesce(${OLD_SAVE}, ${NEW_SAVE}), coalesce(${NEW_SAVE}, ${OLD_SAVE}))`;
+
 const ITEM_UPSERT = `INSERT INTO item (id, visit_id, platform, platform_item_id, kind, surface, author, text, media_type,
   first_seen_at, dwell_ms, max_visible_pct, action, arrival, blocked_by, text_truncated, device_id, tz, utc_offset_min,
-  local_day, collector_version, received_at, updated_at, saved_at, url)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  local_day, collector_version, received_at, updated_at, saved_at, url, unsaved_at)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(visit_id, platform, platform_item_id) DO UPDATE SET
   dwell_ms = max(item.dwell_ms, excluded.dwell_ms),
   max_visible_pct = max(item.max_visible_pct, excluded.max_visible_pct),
   local_day = CASE WHEN excluded.first_seen_at < item.first_seen_at THEN excluded.local_day ELSE item.local_day END,
   first_seen_at = min(item.first_seen_at, excluded.first_seen_at),
-  action = CASE WHEN excluded.action <> 'none' THEN excluded.action ELSE item.action END,
+  action = CASE
+    WHEN excluded.action = 'save' AND excluded.saved_at IS NOT NULL AND excluded.saved_at <= ${UNSAVED} THEN item.action
+    WHEN item.action = 'save' AND excluded.unsaved_at > coalesce(item.unsaved_at, -1)
+      AND excluded.unsaved_at >= coalesce(item.saved_at, -1) THEN excluded.action
+    WHEN excluded.action <> 'none' THEN excluded.action ELSE item.action END,
   text = CASE WHEN coalesce(excluded.text, '') <> '' THEN excluded.text ELSE item.text END,
   author = CASE WHEN coalesce(excluded.author, '') <> '' THEN excluded.author ELSE item.author END,
   media_type = CASE WHEN coalesce(excluded.media_type, '') <> '' THEN excluded.media_type ELSE item.media_type END,
@@ -364,8 +385,9 @@ ON CONFLICT(visit_id, platform, platform_item_id) DO UPDATE SET
   arrival = CASE WHEN item.arrival = 'unknown' THEN excluded.arrival ELSE item.arrival END,
   blocked_by = CASE WHEN item.blocked_by IS NULL OR excluded.blocked_by IS NULL THEN NULL ELSE excluded.blocked_by END,
   text_truncated = max(item.text_truncated, excluded.text_truncated),
-  saved_at = coalesce(item.saved_at, excluded.saved_at),
-  url = coalesce(excluded.url, item.url),
+  saved_at = ${SAVED_AT},
+  url = CASE WHEN ${SAVED_AT} IS NULL AND ${UNSAVED} >= 0 THEN NULL ELSE coalesce(excluded.url, item.url) END,
+  unsaved_at = nullif(${UNSAVED}, -1),
   updated_at = excluded.updated_at`;
 
 const SPAN_INSERT = `INSERT OR IGNORE INTO focus_span (id, device_id, visit_id, started_at, ended_at, kind, tz, utc_offset_min,
@@ -509,7 +531,7 @@ export async function ingestRecords(
           r.id, r.visit_id, r.platform, r.platform_item_id, r.kind, r.surface, r.author, r.text, r.media_type,
           r.first_seen_at, r.dwell_ms, r.max_visible_pct, r.action, r.arrival, r.blocked_by, r.text_truncated ? 1 : 0,
           r.device_id, r.tz, r.utc_offset_min, localDay(r.first_seen_at, r.tz), r.collector_version, now, now,
-          r.saved_at, r.url
+          r.saved_at, r.url, r.unsaved_at
         )
       );
     } else {

@@ -26,6 +26,8 @@ collector.updateDefinitions(newDefs);
 collector.flush('pagehide');               // emit current state of the open visit/items now
 collector.stop();                          // detaches; emits final records (visit ended_at set)
 collector.debug();                         // { visit, items, excluded, reason, surface, layout } for the results/debug page
+collector.recordSave({ item_id, url, at }); // Quiet Feed's Save: true once recorded on that item and emitted
+collector.recordUnsave({ item_id, at });   // its Undo: true once this visit's save is withdrawn and emitted; false if unknown or not saved
 ```
 
 ## Behaviour the host can rely on

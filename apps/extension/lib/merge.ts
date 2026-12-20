@@ -52,6 +52,15 @@ export function mergeVisit(a: VisitRecord, b: VisitRecord): VisitRecord {
   return out;
 }
 
+/** Latest non-`none` action, except: a stale save (no later than a known Undo) doesn't bring 'save' back, and a new
+ *  Undo of the existing save puts back the action it carries (even `none`). Mirrors the server's ITEM_UPSERT. */
+function itemAction(a: ItemRecord, b: ItemRecord): ItemRecord['action'] {
+  const unsaved = maxDef(a.unsaved_at, b.unsaved_at) ?? -1;
+  if (b.action === 'save' && b.saved_at !== undefined && b.saved_at <= unsaved) return a.action;
+  if (a.action === 'save' && b.unsaved_at !== undefined && b.unsaved_at > (a.unsaved_at ?? -1) && b.unsaved_at >= (a.saved_at ?? -1)) return b.action;
+  return b.action !== 'none' ? b.action : a.action;
+}
+
 export function mergeItem(a: ItemRecord, b: ItemRecord): ItemRecord {
   // Items have no "updated at"; the incoming record (b) is the latest.
   const out: ItemRecord = {
@@ -61,8 +70,18 @@ export function mergeItem(a: ItemRecord, b: ItemRecord): ItemRecord {
     first_seen_at: Math.min(a.first_seen_at, b.first_seen_at),
     dwell_ms: Math.max(a.dwell_ms, b.dwell_ms),
     max_visible_pct: Math.max(a.max_visible_pct, b.max_visible_pct),
-    action: b.action !== 'none' ? b.action : a.action,
+    action: itemAction(a, b),
   };
+  // Saves and their Undo (spec/records.md "Saves and undo"): a saved_at counts only if later than the latest
+  // unsaved_at; of two that count, the later is kept. The link only ever comes with a save.
+  const unsaved = maxDef(a.unsaved_at, b.unsaved_at);
+  const counts = (s: number | undefined) => (s !== undefined && (unsaved === undefined || s > unsaved) ? s : undefined);
+  const saved = maxDef(counts(a.saved_at), counts(b.saved_at));
+  if (unsaved === undefined) delete out.unsaved_at;
+  else out.unsaved_at = unsaved;
+  if (saved === undefined) delete out.saved_at;
+  else out.saved_at = saved;
+  if (saved === undefined && unsaved !== undefined) delete out.url;
   for (const f of ['author', 'text', 'media_type', 'surface'] as const) {
     const v = latestNonEmpty(b[f], a[f]);
     if (v === undefined) delete out[f];

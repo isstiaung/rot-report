@@ -69,11 +69,11 @@ export default defineBackground({
       return true; // async response
     });
 
-    // ---- bookmarks from Quiet Feed (only its extension id; externally_connectable blocks web pages) ----
+    // ---- bookmarks from Quiet Feed: saves and their Undo (only its extension id; externally_connectable blocks web pages) ----
     guard(() =>
       b.runtime.onMessageExternal.addListener((raw: unknown, sender: any, sendResponse: (r: unknown) => void) => {
         if (sender?.id !== QUIET_FEED_ID) return false;
-        engine.externalSave(raw).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
+        engine.externalMessage(raw).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
         return true;
       }),
     );

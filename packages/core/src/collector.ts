@@ -88,6 +88,13 @@ export interface Collector {
    * excluded or private page, no site adapter) or `item_id` isn't an item seen on this page.
    */
   recordSave(save: { item_id: string; url: string; at: number }): boolean;
+  /**
+   * Takes back this visit's save of an item (Quiet Feed's Undo): clears its save time and link, puts its action back to
+   * what it was before the save, sets `unsaved_at`, and emits it at once. Synchronous. True once withdrawn and emitted;
+   * false if nothing is being recorded here, `item_id` isn't an item seen on this page, or the item isn't saved.
+   * Removing a `data-ind-action="save"` marker never withdraws a save; only this call does.
+   */
+  recordUnsave(unsave: { item_id: string; at: number }): boolean;
 }
 
 /** Heartbeat interval while engaged (collector-api.md). */
@@ -121,6 +128,10 @@ interface ItemState {
   forcedSeenAt?: number;
   savedAt?: number;
   savedUrl?: string;
+  /** The action before it became 'save' (recordSave or a "save" marker); restored by recordUnsave. */
+  preSaveAction?: ItemAction;
+  /** When the last save was withdrawn (recordUnsave); cleared by a new save. */
+  unsavedAt?: number;
   blockedAt?: number;
   blockedKind?: string;
   lastSent?: string;
@@ -489,12 +500,13 @@ export function createCollector(opts: CollectorOptions): Collector {
       blocked_by: blocked ? snap.blockedBy : undefined,
       text_truncated: text.truncated || undefined,
       saved_at: st.savedAt,
+      unsaved_at: st.unsavedAt,
       url: policy === 'none' ? undefined : st.savedUrl,
     });
   }
 
   function itemKey(r: ItemRecord): string {
-    return [r.kind, r.author, r.text, r.media_type, r.dwell_ms, r.max_visible_pct, r.action, r.blocked_by, r.arrival, r.saved_at, r.url].join('\u0001');
+    return [r.kind, r.author, r.text, r.media_type, r.dwell_ms, r.max_visible_pct, r.action, r.blocked_by, r.arrival, r.saved_at, r.unsaved_at, r.url].join('\u0001');
   }
 
   function emitItems(v: Visit, t: number, only?: string): void {
@@ -647,6 +659,7 @@ export function createCollector(opts: CollectorOptions): Collector {
   function setAction(v: Visit, id: string, action: ItemAction, t: number, emitNow: boolean): void {
     const st = v.items.get(id);
     if (!st) return;
+    if (action === 'save' && st.action !== 'save') st.preSaveAction = st.action;
     st.action = action;
     const snap = v.tracker.get(id);
     if (snap && snap.phase !== 'seen' && snap.phase !== 'blocked' && st.forcedSeenAt === undefined) st.forcedSeenAt = t;
@@ -952,9 +965,30 @@ export function createCollector(opts: CollectorOptions): Collector {
       } catch {
         /* no usable link: still a save */
       }
-      st.savedAt = typeof save.at === 'number' && Number.isFinite(save.at) ? save.at : t;
+      const at = typeof save.at === 'number' && Number.isFinite(save.at) ? save.at : t;
+      // A save after an Undo must read as later than it (the server keeps a save only if it is newer than the last undo).
+      st.savedAt = st.unsavedAt !== undefined ? Math.max(at, st.unsavedAt + 1) : at;
+      st.unsavedAt = undefined;
       if (url) st.savedUrl = url;
       setAction(v, save.item_id, 'save', t, true);
+      return true;
+    },
+
+    recordUnsave(unsave) {
+      const v = visit;
+      if (!started || !v || v.ended || !v.adapter || typeof unsave?.item_id !== 'string') return false;
+      const st = v.items.get(unsave.item_id);
+      if (!st || (st.savedAt === undefined && st.action !== 'save')) return false;
+      const t = now();
+      const at = typeof unsave.at === 'number' && Number.isFinite(unsave.at) ? unsave.at : t;
+      // Later than the save it takes back, whatever the clocks say, so the server lets it win.
+      st.unsavedAt = st.savedAt !== undefined ? Math.max(at, st.savedAt + 1) : at;
+      st.savedAt = undefined;
+      st.savedUrl = undefined;
+      // Back to the action before the save; an action taken since (a like after the save) stays.
+      if (st.action === 'save') st.action = st.preSaveAction ?? 'none';
+      st.preSaveAction = undefined;
+      emitItems(v, t, unsave.item_id);
       return true;
     },
 

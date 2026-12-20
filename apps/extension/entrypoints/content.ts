@@ -157,6 +157,18 @@ async function run(ctx: { isInvalid: boolean; onInvalidated(cb: () => void): voi
       );
       return true;
     }
+    // Quiet Feed's Undo of that save: the same, for the withdrawn save. 'unknown_item' also covers "not saved here".
+    if (m?.type === 'recordUnsave') {
+      if (!collector?.recordUnsave({ item_id: m.item_id, at: m.at })) {
+        sendResponse({ ok: false, reason: collector ? 'unknown_item' : 'not_recording' });
+        return undefined;
+      }
+      flushQueue().then(
+        () => sendResponse({ ok: true }),
+        () => sendResponse({ ok: false, reason: 'not_queued' }),
+      );
+      return true;
+    }
     if (m?.type === 'hints') collector?.setHints(m.hints);
     if (m?.type === 'route') collector?.flush('route');
     else if (m?.type === 'settings') collector?.updateSettings(m.settings);

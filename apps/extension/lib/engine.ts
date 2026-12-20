@@ -7,7 +7,7 @@ import { RecordBuffer } from './buffer';
 import { BUNDLED_DEFINITIONS, CORE_VERSION, PUBLIC_KEYS } from './bundled';
 import { effectiveDefinitions, loadDefsState, updateDefinitions } from './definitions';
 import { apiUrl, authHeaders, errorFrom, errStr, normalizeServerUrl, NOT_A_SERVER, pairFailureMessage, plainNetworkError } from './http';
-import { parseExternalSave, type SaveReply } from './bookmarks';
+import { parseExternalSave, parseExternalUnsave, type SaveReply } from './bookmarks';
 import { Db } from './idb';
 import { localDay } from './merge';
 import { stepMedia, type MediaState } from './media';
@@ -533,14 +533,35 @@ export class Engine {
     if (!save) return { ok: false, reason: 'bad_message' };
     if (!(await getConfig())?.token) return { ok: false, reason: 'unpaired' };
     if ((await getStatus()).needsRepair) return { ok: false, reason: 'repair_needed' };
-    const msg: ToContent = { type: 'recordSave', item_id: save.item_id, url: save.url, at: save.at };
+    return this.toCollector(save.tabId, { type: 'recordSave', item_id: save.item_id, url: save.url, at: save.at });
+  }
+
+  /**
+   * Quiet Feed's Undo of a save it just made (lib/bookmarks.ts). Answered like a save: ok only once the collector in
+   * that tab has withdrawn the save and handed the record to this worker. Not ok: the save stands.
+   */
+  async externalUnsave(raw: unknown): Promise<SaveReply> {
+    const unsave = parseExternalUnsave(raw);
+    if (!unsave) return { ok: false, reason: 'bad_message' };
+    if (!(await getConfig())?.token) return { ok: false, reason: 'unpaired' };
+    if ((await getStatus()).needsRepair) return { ok: false, reason: 'repair_needed' };
+    return this.toCollector(unsave.tabId, { type: 'recordUnsave', item_id: unsave.item_id, at: unsave.at });
+  }
+
+  /** A message from Quiet Feed: a save, or the Undo of one. */
+  externalMessage(raw: unknown): Promise<SaveReply> {
+    return (raw as { type?: unknown } | null)?.type === 'unsave' ? this.externalUnsave(raw) : this.externalSave(raw);
+  }
+
+  private async toCollector(tabId: number, msg: ToContent): Promise<SaveReply> {
     try {
       const reply = (await Promise.race([
-        browser.tabs.sendMessage(save.tabId, msg, { frameId: 0 }),
+        browser.tabs.sendMessage(tabId, msg, { frameId: 0 }),
         new Promise((r) => setTimeout(() => r({ ok: false, reason: 'timeout' }), 2500)),
       ])) as Partial<SaveReply> | undefined;
       if (reply?.ok !== true) return { ok: false, reason: (reply as { reason?: string } | undefined)?.reason ?? 'no_collector' };
-      // A save is something the user did on purpose and looks for on the dashboard: upload it now, not with the next batch.
+      // A save (or its Undo) is something the user did on purpose and looks for on the dashboard: upload it now, not
+      // with the next batch.
       this.syncAfterCurrent();
       return { ok: true };
     } catch {

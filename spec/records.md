@@ -22,6 +22,15 @@ One feed item in one visit, keyed for merging by **(`visit_id`, `platform`, `pla
 - Seen items: `first_seen_at`, `dwell_ms` (grows), `max_visible_pct` (0–100), `text` ≤ 4,000 chars after policy.
 - Blocked items (Quiet Feed marker): `blocked_by` = filter id; **no** `text`, `dwell_ms = 0`, `first_seen_at` = when the blocked element was found. Only `platform_item_id`, `author`, `kind`, `blocked_by` carry information (D-2).
 - `arrival`: per item (D-5). `action`: `none` | `open` | `like` | `save` | `skip` | `reply`.
+- Saves (Quiet Feed's Save, `recordSave`): `saved_at` (ms) and `url` (the post's permalink, on the site's own host; omitted when the site's text policy is `none`). `action` becomes `save`.
+- Undo of a save (Quiet Feed's Undo, `recordUnsave`): the record is sent again at once with **no** `saved_at` or `url`, `unsaved_at` (ms) set, and `action` back to what it was before the save (`none` if nothing). `unsaved_at` is later than the `saved_at` it takes back, and a later save is later than the undo (core keeps them in order whatever the clocks say). A new save clears `unsaved_at` from the record. Removing a `data-ind-action="save"` marker never withdraws a save.
+
+### Saves and undo (merge)
+Let *U* be the latest `unsaved_at` known for the item (stored or incoming). A `saved_at` counts only if it is **later than** *U*; of the ones that count, the later is kept. So:
+- an undo later than the stored save clears `saved_at` and `url` (the item `url` only ever comes with a save), and a stored `save` action takes the undo record's action (even `none`);
+- a stale save sent again (an old batch retried, or arriving after its undo) doesn't bring the save, its link or its `save` action back;
+- a save after the undo counts again; the same undo sent again changes nothing.
+`unsaved_at` itself is kept at its max. Readers of saves (Bookmarks, MCP `bookmarks`, exports) only see `saved_at`, so a withdrawn save disappears from all of them. The extension's buffer applies the same rule before upload.
 
 ## Server merge rules (upsert)
 Records can arrive more than once, out of order, from several sends.
@@ -29,7 +38,7 @@ Records can arrive more than once, out of order, from several sends.
 | Record | Key | On conflict |
 |---|---|---|
 | `visit` | `id` | numeric fields take the **max** (`open_ms`, `engaged_ms`, `max_scroll_pct`, `last_heartbeat_at`, `word_count`); `ended_at` = max when set; `read_state` from the record with the latest `last_heartbeat_at`; text fields: latest non-empty; `arrival`: first non-`unknown` wins |
-| `item` | (`visit_id`, `platform`, `platform_item_id`) | `dwell_ms`, `max_visible_pct` max; `first_seen_at` min; `action`: latest non-`none`; text fields latest non-empty; a seen item never turns back into blocked |
+| `item` | (`visit_id`, `platform`, `platform_item_id`) | `dwell_ms`, `max_visible_pct` max; `first_seen_at` min; `action`: latest non-`none` (except for saves and their undo, below); text fields latest non-empty; a seen item never turns back into blocked; `saved_at`, `unsaved_at`, `url`: "Saves and undo" above |
 | `focus_span` | `id` | ignore duplicates |
 
 Records covered by a deletion tombstone (`api.md`) are dropped on arrival. A tombstone covers a record when the target matches **and** the record's time (`started_at` for visits and focus spans, `first_seen_at` for items) is ≤ the tombstone's `at`; `visit` tombstones (by id) always match. "Forget this domain" therefore deletes the past, and new visits after it are recorded again (exclusions are the tool for "never record").

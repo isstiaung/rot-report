@@ -101,6 +101,7 @@ export type ToContent =
   | { type: 'definitions'; definitions: SiteDefinition[] }
   | { type: 'stop' }
   | { type: 'recordSave'; item_id: string; url: string; at: number }
+  | { type: 'recordUnsave'; item_id: string; at: number }
   | { type: 'route' };
 
 export interface ActionResult {
