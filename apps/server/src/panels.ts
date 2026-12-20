@@ -219,6 +219,16 @@ export interface TargetProgress {
   note?: string;
 }
 
+/** A target in a week with nothing recorded: no value and neither on nor off target (shown as "not enough data yet"). */
+export function unmeasured(t: TargetProgress): TargetProgress {
+  return { id: t.id, label: t.label, op: t.op, target: t.target, actual: null, unit: t.unit, met: null };
+}
+
+/** A week's targets as they should be shown: stored weeks from before `unmeasured` are corrected here too. */
+export function shownTargets(p: Pick<WeekPanels, 'has_data' | 'goals'>): TargetProgress[] {
+  return p.has_data ? p.goals.targets : p.goals.targets.map(unmeasured);
+}
+
 export interface WeekPanels {
   week_start: string;
   tz: string;
@@ -454,7 +464,8 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
   const valuedItems = sum(input.items.accounts.filter((a) => a.valued === 1).map((a) => a.impressions));
   const lowItems = sum(input.items.accounts.filter((a) => a.valued === 0).map((a) => a.impressions));
   const elapsedDays = wb.days.slice(0, daysElapsed);
-  const targets: TargetProgress[] = settings.goals.targets.map((t) => {
+  const hasData = visits.length > 0 || spans.length > 0 || impressions > 0;
+  const measured: TargetProgress[] = settings.goals.targets.map((t) => {
     const label = targetLabel(t);
     switch (t.kind) {
       case 'category_minutes_per_day':
@@ -494,6 +505,8 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
       }
     }
   });
+  // Nothing recorded: "0 minutes of news" is not a goal met, it is nothing measured.
+  const targets = hasData ? measured : measured.map(unmeasured);
   const baseTopics = baseline.length
     ? (topic: string) => sum(baseline.map((b) => b.topic_totals[topic]?.ms ?? 0)) / baseline.length
     : () => null;
@@ -517,7 +530,7 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
     days: wb.days,
     days_elapsed: daysElapsed,
     computed_at: now,
-    has_data: visits.length > 0 || spans.length > 0 || impressions > 0,
+    has_data: hasData,
     headline: {
       engaged_ms: engaged,
       media_ms: mediaMs,
@@ -813,7 +826,7 @@ export function narrativeFacts(p: WeekPanels, settings: Settings) {
       .filter((d) => (!d.category || !off.has(d.category)) && !isUserExcluded(settings, d.domain) && textPolicyFor(settings, d.domain) !== 'none')
       .slice(0, 5)
       .map((d) => d.domain),
-    goals: p.goals.targets.map((t) => ({ goal: t.label, actual: t.actual, met: t.met })),
+    goals: shownTargets(p).map((t) => ({ goal: t.label, actual: t.actual, met: t.met })),
     topics_wanted_more: p.goals.topics.filter((t) => t.intention === 'more').map((t) => ({ topic: t.topic, minutes: min(t.ms), items: t.items, neglected: t.neglected })),
     topics_wanted_less: p.goals.topics.filter((t) => t.intention === 'less').map((t) => ({ topic: t.topic, minutes: min(t.ms), items: t.items })),
     valued_minutes: min(p.goals.valued_ms),

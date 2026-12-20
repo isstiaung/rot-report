@@ -1,7 +1,7 @@
 /** MCP tool implementations, free of the MCP SDK so they can be unit-tested. */
 import { dailyAggregates } from './daily';
 import type { Env } from './env';
-import { computeWeek } from './panels';
+import { computeWeek, shownTargets } from './panels';
 import { bookmarks, itemsSeen, search, visits } from './queries';
 import { loadSettings, type Settings } from './settings';
 import { addDays, isDay, parseInstant, weekStartOf } from './time';
@@ -69,7 +69,7 @@ export function mcpTools(env: Env) {
         week_start: ws,
         complete: p.complete,
         days_elapsed: p.days_elapsed,
-        targets: p.goals.targets,
+        targets: shownTargets(p),
         valued_minutes: Math.round(p.goals.valued_ms / 60000),
         low_value_minutes: Math.round(p.goals.low_ms / 60000),
         untagged_minutes: Math.round(p.goals.untagged_ms / 60000),

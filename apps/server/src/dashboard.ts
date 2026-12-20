@@ -6,7 +6,7 @@ import { EXPORT_TABLES } from './export';
 import { MARK_SVG } from './icons';
 import { getIdentity } from './identity';
 import { resolveWeek } from './mcp-tools';
-import { type Coverage, type WeekPanels, computeWeek } from './panels';
+import { type Coverage, type TargetProgress, type WeekPanels, computeWeek, shownTargets } from './panels';
 import { bookmarks, search } from './queries';
 import { CATEGORIES, NON_SOURCE_PLATFORMS, type Settings, loadSettings } from './settings';
 import { addDays, formatClock, formatMinutes, weekBounds, weekStartOf } from './time';
@@ -213,6 +213,8 @@ p{margin:0 0 var(--space-3)}p:has(> :is(button,.btn):first-child){margin-top:var
 @media (pointer:coarse){:is(.btn,button).small{min-height:2.5rem}label.check{min-height:2.25rem;position:relative}}
 /* A finger needs about 44 px: on touch screens the nav links, the theme segments and the checkbox and radio rows answer to at least that much, through an invisible ::after centred on them, so they look as they do with a mouse. */
 @media (pointer:coarse){:is(nav.main a,.seg label,label.check)::after{content:"";position:absolute;left:0;right:0;top:50%;height:max(calc(100% + 8px),44px);transform:translateY(-50%)}nav.main a::after{left:-2px;right:-2px}.seg label::after{left:-1px;right:-1px}}
+/* Buttons are 40 px tall: on touch screens they answer to 44 px the same way (a ::before, since the tag buttons' ::after holds their bold width). */
+@media (pointer:coarse){:is(.btn,button){position:relative}:is(.btn,button)::before{content:"";position:absolute;left:0;right:0;top:50%;height:max(100%,44px);transform:translateY(-50%)}}
 /* The press: a slight shrink while a pointer holds it, eased in over 160 ms and let go in 100 ms (the press is yours, the release just settles). Not on a Space press (keyboard, :focus-visible), which gets the colour only, and nothing moves with reduced motion. */
 @media (prefers-reduced-motion:no-preference){.btn,button{transition:transform .1s var(--ease-out)}:is(.btn,button):active:not(:disabled,:focus-visible){transform:scale(.97);transition-duration:.16s}}
 button[aria-pressed=true],.btn[aria-current=page]{background:var(--ink);border-color:var(--ink);color:var(--packet);font-weight:650}
@@ -232,7 +234,7 @@ button[data-label]{flex-direction:column;gap:0}button[data-label]::after{content
 .k1{background:var(--chosen)}.k2{background:var(--served)}.k3{background:var(--redirect)}.k4{background:var(--hidden)}.k5{background:var(--unknown)}
 svg.cols{width:100%;height:auto;max-height:9rem}svg .col{fill:var(--chosen)}svg .axis{fill:var(--muted);font-size:10px;font-family:var(--font-ui)}svg .val{fill:var(--muted);font-size:9px;font-family:var(--font-ui);font-variant-numeric:tabular-nums}
 .cov{color:var(--faint);font-size:var(--text-caption);line-height:1.125rem;margin:var(--space-2) 0 0}.cov.partial{color:var(--warn)}
-.empty{color:var(--faint)}ul.bookmarks{list-style:none;margin:var(--space-4) 0;padding:0;display:grid;gap:var(--space-3)}ul.bookmarks p{margin:var(--space-1) 0}
+.empty{color:var(--faint)}ul.bookmarks{list-style:none;margin:var(--space-4) 0;padding:0;display:grid;gap:var(--space-3)}ul.bookmarks p{margin:var(--space-1) 0}ul.bookmarks .short:has(+details[open]){display:none}
 .banner{background:var(--warn-bg);color:var(--warn);border:0;border-radius:var(--radius-card);padding:var(--space-3) var(--space-4);margin:0 0 var(--space-4)}.banner a{color:inherit}
 table{width:100%;border-collapse:collapse;font-size:var(--text-small);line-height:1.25rem}th,td{text-align:left;padding:var(--space-2);border-bottom:1px solid var(--rule);vertical-align:top}
 /* Rows that hold controls: every cell on the row's centre line, so the text lines up with the select and the buttons. */
@@ -329,7 +331,29 @@ table.cards td:empty{display:none}table.cards td.empty{font-weight:400}table.car
 @media (prefers-reduced-motion:reduce){.toast{transform:translateX(-50%)}}
 `;
 
-export const SCRIPT = `
+/** What a Health-page job button says when its job answers: a plain sentence for each job and outcome (part of SCRIPT). */
+export const JOB_MESSAGE = `
+function jobMessage(job,r){r=r||{};const n=(x,one,many)=>Number(x||0).toLocaleString('en-IN')+' '+(Number(x)===1?one:many);
+ if(job==='backup'){if(r.status==='not_configured')return "Backups aren't set up: this server has no R2 bucket connected, so nothing was saved.";
+  if(r.status==='ok'){const b=Number(r.bytes||0);return 'Backed up'+(b?' ('+(b<1048576?Math.max(1,Math.round(b/1024))+' KB':(b/1048576).toFixed(1)+' MB')+')':'')+'.'}}
+ if(job==='label-submit'){if(r.status==='submitted')return 'Sent '+n(r.requests,'item','items')+' to be labeled.';
+  if(r.status==='nothing_to_do')return 'Nothing is waiting for a label.';
+  if(r.status==='ai_off')return 'Nothing sent: AI labeling is off, or no API key is set.';
+  if(r.status==='budget_reached')return 'Nothing sent: the monthly AI budget is used up.';
+  if(r.status==='error')return 'Labels not sent: '+(r.error||'the request failed')}
+ if(job==='label-poll'){if(!r.checked)return 'No label batches are running.';
+  if(!r.ended)return n(r.checked,'batch is','batches are')+' still running.';
+  const bad=(r.errored||0)+(r.expired||0)+(r.refused||0);return n(r.ended,'batch','batches')+' finished: '+n(r.succeeded,'label','labels')+' written'+(bad?', '+n(bad,'item','items')+' not labeled':'')+'.'}
+ if(job==='daily'){const c=Array.isArray(r.canary)?r.canary.length:0;return 'Checked '+(r.day||'yesterday')+': '+(c?n(c,'adapter alert','adapter alerts')+'. Reload to see '+(c===1?'it':'them')+'.':'no adapter problems found.')}
+ if(job==='weekly'){if(r.status==='sent')return "Last week's summary was emailed.";
+  if(r.status==='email_off')return 'Not sent: the weekly email is turned off in Settings.';
+  if(r.status==='already_sent')return "Last week's summary was already sent.";
+  if(r.status==='waiting_for_labels')return 'Not sent yet: labels are still being computed.';
+  if(r.status==='error')return 'Not sent: '+(r.error||'the email failed')}
+ return r.status==='error'?'That failed'+(r.error?': '+r.error:'.'):'Done.'}
+`;
+
+export const SCRIPT = `${JOB_MESSAGE}
 const toast=(m)=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),3200)};
 /* A message shown while the tab is in the background waits for you: its timer starts again when the tab is back. */
 document.addEventListener('visibilitychange',()=>{const t=document.getElementById('toast');if(!t.classList.contains('show'))return;clearTimeout(t._h);if(!document.hidden)t._h=setTimeout(()=>t.classList.remove('show'),3200)});
@@ -361,7 +385,7 @@ document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-a
   else if(d.action==='revoke-token'){if(!confirm('Revoke this token? The device stops syncing until it is paired again.'))return;await api('/api/tokens/'+d.id,'DELETE',{});location.reload()}
   else if(d.action==='revoke-grant'){if(!confirm('Disconnect this app? It will need to sign in again.'))return;await api('/api/grants/'+encodeURIComponent(d.id),'DELETE',{});location.reload()}
   else if(d.action==='test-email'){const r=await api('/api/test-email','POST',{});toast(r.sent?'Test email sent':'Not sent: '+r.error)}
-  else if(d.action==='job'){b.disabled=true;const r=await api('/api/jobs/'+d.job,'POST',{});toast('Done: '+JSON.stringify(r).slice(0,140));b.disabled=false}
+  else if(d.action==='job'){b.disabled=true;const r=await api('/api/jobs/'+d.job,'POST',{});toast(jobMessage(d.job,r));b.disabled=false}
  }catch(err){toast(err.message);b.disabled=false}});
 document.addEventListener('change',(ev)=>{if(ev.target.id!=='ft')return;const t=ev.target.value;document.getElementById('fstop').hidden=t!=='domain';document.getElementById('facct').hidden=t!=='account'});
 document.addEventListener('change',async(ev)=>{const s=ev.target.closest('[data-action=category]');if(!s)return;try{await api('/api/labels','POST',{target_type:s.dataset.type,target:s.dataset.target,category:s.value||null});toast('Saved')}catch(err){toast(err.message)}});
@@ -478,17 +502,19 @@ export function leadSentence(p: WeekPanels, current: boolean): string {
 }
 
 /** The week as a Nutrition Facts panel: one big number, rows with your usual alongside. */
-function factsLabel(p: WeekPanels): string {
+export function factsLabel(p: WeekPanels): string {
   const b = p.baseline.headline;
   const f = weekFraction(p);
   const cs = p.chosen_served;
   const known = cs.engaged_ms.chosen + cs.engaged_ms.served;
   const share = (x: number) => (known ? ` <span class="of">(${pct(x / known)})</span>` : '');
   const row = (name: string, value: string, d: string, cls = '') =>
-    `<div class="r${cls}"><span><b>${e(name)}</b> ${value}</span><span class="d">${e(d)}</span></div>`;
+    `<div class="r${cls}"><span><b>${e(name)}</b> ${value}</span>${hasUsual ? `<span class="d">${e(d)}</span>` : ''}</div>`;
   const sub = (name: string, value: string, d: string) =>
-    `<div class="r sub"><span>${e(name)} ${value}</span><span class="d">${e(d)}</span></div>`;
-  const days = p.complete ? '7 of 7 days' : `${p.days_elapsed} of 7 days so far`;
+    `<div class="r sub"><span>${e(name)} ${value}</span>${hasUsual ? `<span class="d">${e(d)}</span>` : ''}</div>`;
+  const days = p.complete ? '7 of 7 days' : p.days_elapsed >= 7 ? 'Last day of the week' : `${p.days_elapsed} of 7 days so far`;
+  // Without a usual (the first recorded week) there is nothing to compare with: the "vs usual" column is left out.
+  const hasUsual = !!p.baseline.weeks && !!b;
   const usualNote = !p.baseline.weeks
     ? 'No usual yet: it builds over your first 4 weeks.'
     : `Your usual is your average over the ${p.baseline.building ? `${p.baseline.weeks} earlier week${p.baseline.weeks === 1 ? '' : 's'} on record` : 'previous 4 weeks'}${f < 1 ? `, scaled to day ${p.days_elapsed}` : ''}. Same means within 5%; small counts show the difference.`;
@@ -496,8 +522,8 @@ function factsLabel(p: WeekPanels): string {
 <h2 id="facts-h">Attention Facts</h2>
 <p class="serv">${e(days)}<br><b>Serving size</b> <b>1 week</b></p>
 <div class="cal"><span><small>Amount this serving</small>Time spent</span><span class="big">${e(min(p.headline.engaged_ms))}</span></div>
-<div class="dvh"><span>${b?.engaged_ms ? `Usual${f < 1 ? ` by day ${p.days_elapsed}` : ''}: ${e(min(b.engaged_ms * f))}, ${e(vsAmount(p.headline.engaged_ms, b.engaged_ms * f))}` : ''}</span><b>vs usual</b></div>
-${row('Chosen by you', e(min(cs.engaged_ms.chosen)) + share(cs.engaged_ms.chosen), vsShare(p.headline.chosen_share, b?.chosen_share))}
+${hasUsual ? `<div class="dvh"><span>${b?.engaged_ms ? `Usual${f < 1 ? ` by day ${p.days_elapsed}` : ''}: ${e(min(b.engaged_ms * f))}, ${e(vsAmount(p.headline.engaged_ms, b.engaged_ms * f))}` : ''}</span><b>vs usual</b></div>
+` : ''}${row('Chosen by you', e(min(cs.engaged_ms.chosen)) + share(cs.engaged_ms.chosen), vsShare(p.headline.chosen_share, b?.chosen_share))}
 ${row('Served by feeds', e(min(cs.engaged_ms.served)) + share(cs.engaged_ms.served), '')}
 ${sub('Feed posts seen', e(int(p.headline.impressions)), vsAmount(p.headline.impressions, b?.impressions ? b.impressions * f : null))}
 ${sub('Hidden by Quiet Feed', e(int(cs.impressions.blocked)), '')}
@@ -548,6 +574,13 @@ function sourceList(p: WeekPanels): string {
   return `<ol class="sources">${rows
     .map((r) => `<li><span class="sn brk">${host(r.domain)}</span><span class="st">${e(min(r.ms))}</span><span class="sb" aria-hidden="true"><span style="width:${((r.ms / max) * 100).toFixed(1)}%"></span></span></li>`)
     .join('')}</ol>`;
+}
+
+/** A target's value and where it stands: "13.7 min/day, 1 of 7 days" and on/off target, or "not enough data yet". */
+export function goalStatus(t: TargetProgress): string {
+  if (t.actual === null) return '<span class="nw">not enough data yet</span>';
+  const value = t.unit === 'share' ? pct(t.actual) : `${e(String(t.actual))} ${e(t.unit)}`;
+  return `<span class="nw">${value}</span>${t.days_met !== undefined ? `, <span class="nw">${t.days_met} of ${t.days} days</span>` : ''}${t.met === true ? '<span class="met">on target</span>' : t.met === false ? '<span class="off">off target</span>' : ''}`;
 }
 
 /** A folded section: its name, one figure that sums it up, and the detail inside. */
@@ -627,8 +660,9 @@ ${coverageNote(p.quality.coverage, 'news visits (rated)')}`);
 ${coverageNote(p.freshness.coverage, 'article visits (publish date)')}`);
 
   const g = p.goals;
+  const targets = shownTargets(p);
   const goals = `<section class="block"><h2>Your goals</h2>
-${g.targets.length ? `<ul class="goals">${g.targets.map((t) => `<li class="goal"><div>${host(t.label)}${t.note ? `<div class="cov">${e(t.note)}</div>` : ''}</div><div class="gs"><span class="nw">${t.actual === null ? 'not enough data' : t.unit === 'share' ? pct(t.actual) : `${e(String(t.actual))} ${e(t.unit)}`}</span>${t.days_met !== undefined ? `, <span class="nw">${t.days_met} of ${t.days} days</span>` : ''}${t.met === true ? '<span class="met">on target</span>' : t.met === false ? '<span class="off">off target</span>' : ''}</div></li>`).join('')}</ul>` : '<p class="empty">No goals yet. <a href="/app/goals">Set one</a></p>'}
+${targets.length ? `<ul class="goals">${targets.map((t) => `<li class="goal"><div>${host(t.label)}${t.note ? `<div class="cov">${e(t.note)}</div>` : ''}</div><div class="gs">${goalStatus(t)}</div></li>`).join('')}</ul>` : '<p class="empty">No goals yet. <a href="/app/goals">Set one</a></p>'}
 ${detail('Valued and low-value sources', `${min(g.valued_ms)} valued`, `${stacked([
     { label: 'Valued', value: g.valued_ms, cls: 'k1', text: min(g.valued_ms) },
     { label: 'Low value', value: g.low_ms, cls: 'k2', text: min(g.low_ms) },
@@ -703,7 +737,7 @@ ${accounts.map((a) => `<tr><td class="brk">${e(a.account)}</td><td class="num" d
 function goalsPage(settings: Settings, p: WeekPanels | null) {
   const targets = JSON.stringify(settings.goals.targets, null, 2);
   const progress = p
-    ? p.goals.targets.map((t) => `<div class="goal"><div>${e(t.label)}</div><div class="gs">${t.actual === null ? '–' : t.unit === 'share' ? pct(t.actual) : `${e(String(t.actual))} ${e(t.unit)}`}${t.days_met !== undefined ? ` · ${t.days_met}/${t.days} days` : ''}</div></div>`).join('')
+    ? shownTargets(p).map((t) => `<div class="goal"><div>${host(t.label)}</div><div class="gs">${goalStatus(t)}</div></div>`).join('')
     : '';
   const body = `<h1>Goals</h1><p class="lede">Everything here is yours to define. Actual values are shown next to every target from the first week.</p>
 <div class="grid"><section class="card"><h2>This week so far</h2>${progress || '<p class="empty">No targets yet.</p>'}</section>
@@ -897,7 +931,7 @@ async function bookmarksPage(env: Env, settings: Settings, url: URL) {
   const platform = url.searchParams.get('platform') ?? '';
   const pf = platform in PLATFORM_NAMES ? platform : '';
   const cursor = (url.searchParams.get('after') ?? '').slice(0, 100) || undefined;
-  const r = await bookmarks(env.DB, { platform: pf || undefined, limit: 50, cursor });
+  const r = await bookmarks(env.DB, { platform: pf || undefined, limit: 50, cursor, full_text: true });
   const tz = settings.home_tz;
   const qs = (o: Record<string, string>) => {
     const p = new URLSearchParams(Object.entries(o).filter(([, v]) => v));
@@ -911,7 +945,7 @@ async function bookmarksPage(env: Env, settings: Settings, url: URL) {
     .map((b) => {
       const who = `${e(PLATFORM_NAMES[b.platform] ?? b.platform)}${b.author ? ` · ${e(b.author)}` : ''}`;
       const link = b.url && /^https?:\/\//.test(b.url) ? `<a href="${e(b.url)}" rel="noreferrer noopener" target="_blank">Open post</a>` : '';
-      return `<li class="card brk"><p><strong>${who}</strong> <span class="hint">saved ${dateTime(Date.parse(b.saved_at), tz)}${b.category ? ` · ${e(b.category)}` : ''}</span></p>${b.text ? (b.text.length > 280 ? `<p>${e(b.text.slice(0, 260).trimEnd())}…</p><details><summary>Show all</summary><p>${e(b.text)}</p></details>` : `<p>${e(b.text)}</p>`) : ''}${link ? `<p>${link}</p>` : ''}</li>`;
+      return `<li class="card brk"><p><strong>${who}</strong> <span class="hint">saved ${dateTime(Date.parse(b.saved_at), tz)}${b.category ? ` · ${e(b.category)}` : ''}</span></p>${b.text ? (b.text.length > 280 ? `<p class="short">${e(b.text.slice(0, 260).trimEnd())}…</p><details><summary>Show all</summary><p>${e(b.text)}</p></details>` : `<p>${e(b.text)}</p>`) : ''}${link ? `<p>${link}</p>` : ''}</li>`;
     })
     .join('');
   const empty = cursor
@@ -939,7 +973,7 @@ export async function handleDashboard(request: Request, env: Env, path: string):
     case '/app':
     case '/app/':
       page = await weekPage(env, settings, url);
-      return layout(page.title, '/app', page.body, nonce);
+      return layout(page.title, '/app', page.body, nonce, await tzBanner(env, settings, path));
     case '/app/sources':
       page = await sourcesPage(env, settings, url);
       break;

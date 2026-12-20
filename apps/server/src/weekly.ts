@@ -2,7 +2,7 @@
 import { type AiClient, generateNarrative } from './ai';
 import { sendEmail } from './email';
 import type { Env } from './env';
-import { type WeekPanels, computeWeek, narrativeFacts } from './panels';
+import { type WeekPanels, computeWeek, narrativeFacts, shownTargets } from './panels';
 import type { Settings } from './settings';
 import { addDays, formatClock, formatMinutes, weekStartOf } from './time';
 import { escapeHtml } from './util';
@@ -72,9 +72,9 @@ export function renderWeeklyEmail(
   const range = `${fmtDay(p.days[0]!)} – ${fmtDay(p.days[6]!)}`;
   const link = `${base}/app?week=${p.week_start}`;
   const rows = headlineRows(p);
-  const goals = p.goals.targets.map((t) => {
+  const goals = shownTargets(p).map((t) => {
     const actual =
-      t.actual === null ? 'not enough data' : t.unit === 'share' ? pct(t.actual) : `${t.actual} ${t.unit}`;
+      t.actual === null ? 'not enough data yet' : t.unit === 'share' ? pct(t.actual) : `${t.actual} ${t.unit}`;
     return `${t.label}: ${actual}${t.days_met !== undefined ? ` (${t.days_met} of ${t.days} days)` : ''}`;
   });
   const coverage = p.intake.coverage.share;

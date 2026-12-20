@@ -72,6 +72,8 @@ export async function itemsSeen(db: D1Database, a: ItemsSeenArgs) {
 
 export interface BookmarksArgs {
   platform?: string;
+  /** The whole stored text (the dashboard's "Show all"); otherwise cut to RESPONSE_TEXT_CHARS like the other tools. */
+  full_text?: boolean;
   limit?: number;
   cursor?: string;
 }
@@ -103,7 +105,7 @@ export async function bookmarks(db: D1Database, a: BookmarksArgs) {
       ...r,
       saved_at: new Date(r.saved_at).toISOString(),
       first_seen_at: new Date(r.first_seen_at).toISOString(),
-      text: text && text.length > RESPONSE_TEXT_CHARS ? `${text.slice(0, RESPONSE_TEXT_CHARS)}…` : text,
+      text: text && !a.full_text && text.length > RESPONSE_TEXT_CHARS ? `${text.slice(0, RESPONSE_TEXT_CHARS)}…` : text,
       topics: parseTopics(topics),
     })),
     next_cursor: results.length > limit ? encodeCursor(page[page.length - 1]!.saved_at, page[page.length - 1]!.rid) : null,
