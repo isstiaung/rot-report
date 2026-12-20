@@ -34,10 +34,10 @@ function render() {
   $('#media').textContent = s.mediaMs ? `Background audio ${fmtDuration(s.mediaMs)}, not counted. ` : '';
   $('#topDomains').innerHTML =
     s.topDomains.map((d) => `<li><span title="${esc(d.domain)}">${esc(d.domain)}</span><span class="num">${fmtDuration(d.engagedMs)}</span></li>`).join('') ||
-    '<li><span class="muted">No sites yet</span></li>';
+    '<li class="none">No sites yet</li>';
   $('#topAccounts').innerHTML =
     s.topAccounts.map((a) => `<li><span title="${esc(a.account)}">${esc(a.account)}</span><span class="num">${fmtCount(a.items)} ${a.items === 1 ? 'item' : 'items'}</span></li>`).join('') ||
-    '<li><span class="muted">No feed accounts yet</span></li>';
+    '<li class="none">No feed accounts yet</li>';
 }
 
 // Each part of the popup is read first (load*) and written after (show*), so that on open every read finishes

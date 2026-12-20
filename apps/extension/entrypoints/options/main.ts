@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import { BUNDLED_DEFINITIONS, CORE_VERSION } from '../../lib/bundled';
 import { loadDefsState } from '../../lib/definitions';
 import { Db } from '../../lib/idb';
+import { refreshError } from '../../lib/refresh';
 import { $, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtWhen, initThemeSwitch, lastLayout, openUrl, saveLayout, snapshot, syncNow, type Pill } from '../../lib/page';
 import { loadSettings } from '../../lib/settings';
 import { getCapabilities, getConfig, getStatus } from '../../lib/store';
@@ -120,6 +121,12 @@ async function render() {
   document.body.dataset.ready = '1';
 }
 
+/** Why a refresh started at `since` didn't get through (settings or definitions), or '' if it did. */
+async function refreshFailure(since: number): Promise<string> {
+  const [config, st, defs] = await Promise.all([getConfig(), getStatus(), loadDefsState(db).catch(() => undefined)]);
+  return refreshError(since, !!config, st, defs);
+}
+
 type Layout = { pair: boolean; conn: boolean; server: string; device: string; paired: string; pill: Pill; text: Record<string, string> };
 
 function showCards({ pair, conn }: { pair: boolean; conn: boolean }) {
@@ -196,9 +203,12 @@ async function main() {
   $('#refresh').onclick = async () => {
     busy(true);
     $('#syncMsg').textContent = $('#syncMsg').title = 'Refreshing…';
-    await ask({ type: 'refresh' }).catch(() => {});
+    const since = Date.now();
+    const r = await ask({ type: 'refresh' }).catch((e): ActionResult => ({ ok: false, error: String(e) }));
     busy(false);
-    $('#syncMsg').textContent = $('#syncMsg').title = 'Refreshed.';
+    // The worker answers ok even when the server couldn't be reached: what went wrong is in the status it wrote.
+    const failed = r?.ok ? await refreshFailure(since) : (r?.error ?? 'no answer from the extension');
+    $('#syncMsg').textContent = $('#syncMsg').title = failed ? `Not refreshed: ${failed}` : 'Refreshed.';
     await render();
   };
   $('#forceContentOnly').addEventListener('change', async (e) => {

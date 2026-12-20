@@ -17,11 +17,13 @@ export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
+/** "137 h 40 min", "5 h", "12 min": the dashboard's style (formatMinutes in apps/server/src/time.ts), so the popup and
+ *  the weekly report write a duration the same way. Under a minute of something is "<1 min", not "0 min". */
 export function fmtDuration(ms: number): string {
   const m = Math.round(ms / 60_000);
-  if (m < 1) return ms > 0 ? '<1m' : '0m';
+  if (m < 1) return ms > 0 ? '<1 min' : '0 min';
   const h = Math.floor(m / 60);
-  return h ? (m % 60 ? `${h}h ${m % 60}m` : `${h}h`) : `${m}m`;
+  return h ? (m % 60 ? `${h} h ${m % 60} min` : `${h} h`) : `${m} min`;
 }
 
 /** Counts grouped the way the browser locale does it: 12,843 in en-US, 1,28,431 in en-IN. */

@@ -202,6 +202,13 @@ td.mono { white-space: nowrap; }
 /* Top-five lists keep the height of five rows (4 px padding twice, a 20 px line, 1 px rule; the last row has no rule), so
    the cards below don't move when the rows arrive or when Today/This week swaps a longer list for a shorter one. */
 .list.top5 { min-height: calc(5 * (20px + 2 * var(--space-1) + 1px) - 1px); }
+/* With nothing to list, the one line that says so sits in the middle of that space, not at the top of a blank box. */
+.list.top5 { display: flex; flex-direction: column; }
+.list.top5 li { flex: none; }
+.list.top5 li.none { flex: 1; align-items: center; justify-content: center; color: var(--muted); font-size: var(--text-small); }
+/* The two lists' names ("Sites", "Accounts"): small, like a table's column heads. */
+h3 { font-size: var(--text-caption); line-height: 16px; font-weight: 600; color: var(--muted); margin: var(--space-3) 0 0; }
+h2 + h3 { margin-top: 0; }
 /* Segmented controls: the popup's Today / This week, and the settings page's Auto / Light / Dark. */
 .seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--track); border-radius: var(--radius); }
 .seg button, .seg label { border: 0; border-radius: 6px; min-height: 32px; margin: 0; padding: 0 var(--space-3); display: flex; align-items: center; background: transparent; color: var(--muted); font-size: var(--text-small); font-weight: 550; line-height: 20px; }
@@ -211,12 +218,13 @@ td.mono { white-space: nowrap; }
 .seg label:has(input:focus-visible) { outline: 3px solid var(--chosen); outline-offset: 1px; }
 /* A finger is less precise than a mouse: on touch screens the segments are as tall as the dashboard's (36 px). */
 @media (pointer: coarse) { .seg button, .seg label { min-height: 36px; } }
-/* A finger needs about 44 px: on touch screens the segments and the checkbox rows answer to at least that much, through
-   an invisible ::after centred on them, so they look as they do with a mouse. */
+/* A finger needs about 44 px: on touch screens every button (40 px tall), the segments and the checkbox rows answer to
+   at least that much, through an invisible ::after centred on them, so they look as they do with a mouse. */
 @media (pointer: coarse) {
-  .seg button, label:has(> input[type='checkbox']) { position: relative; }
-  :is(.seg button, .seg label, label:has(> input[type='checkbox']))::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: max(calc(100% + 8px), 44px); transform: translateY(-50%); }
+  button, label:has(> input[type='checkbox']) { position: relative; }
+  :is(button, .seg label, label:has(> input[type='checkbox']))::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: max(calc(100% + 8px), 44px); transform: translateY(-50%); }
   :is(.seg button, .seg label)::after { left: -1px; right: -1px; }
+  button:not(.seg button)::after { height: max(100%, 44px); }
 }
 /* The theme segment that is on follows <html data-theme>, which public/layout.js set before the first paint. */
 :root[data-theme='auto'] .seg [data-v='auto'], :root[data-theme='light'] .seg [data-v='light'], :root[data-theme='dark'] .seg [data-v='dark'] { background: var(--panel); color: var(--ink); font-weight: 650; box-shadow: 0 1px 2px rgb(0 0 0 / 0.15); }
@@ -264,11 +272,12 @@ html[data-conn='false'] #connCard { display: none !important; }
 .facts .serv { margin: 0; padding: 2px 0 4px; border-top: 1px solid var(--label-ink); border-bottom: 10px solid var(--label-ink); }
 .facts .serv b { font-weight: 800; font-size: 15px; }
 .facts .serv b + b { float: right; }
-.facts .cal { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0 var(--space-2); padding: 4px 0 2px; border-bottom: 5px solid var(--label-ink); font-weight: 900; font-size: 20px; line-height: 1.05; }
+.facts .cal { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0 var(--space-1); padding: 4px 0 2px; border-bottom: 5px solid var(--label-ink); font-weight: 900; font-size: 20px; line-height: 1.05; }
 .facts .cal small { display: block; font-size: 10px; font-weight: 700; margin-bottom: 2px; }
-/* A long total ("142h 40m" at 200 % zoom) drops under "Time spent" instead of squeezing it onto three lines. */
+/* The longest total, a whole week ("168 h 59 min"), still sits beside "Time spent" in the 320 px popup: 26 px and a
+   4 px gap leave it 7 px to spare. Anything wider (200 % zoom) drops under "Time spent" instead of squeezing it. */
 .facts .cal > span:first-child { white-space: nowrap; }
-.facts .cal .big { font-size: 27px; font-stretch: 88%; letter-spacing: -0.01em; white-space: nowrap; margin-left: auto; }
+.facts .cal .big { font-size: 26px; font-stretch: 88%; letter-spacing: -0.01em; white-space: nowrap; margin-left: auto; }
 .facts .r { padding: 3px 0; border-bottom: 1px solid var(--label-ink); }
 .facts .r b { font-weight: 800; }
 .facts .r.sub { padding-left: var(--space-4); }
