@@ -304,13 +304,13 @@ describe('headline comparisons mid-week', async () => {
   it('scales running totals to the same day of the week; leaves rates alone', () => {
     const rows = Object.fromEntries(headlineRows(week(false, 2)).map((r) => [r.label, r.baseline]));
     expect(rows['Engaged time']).toBe('usual by day 2: 2 h');
-    expect(rows['Feed items seen']).toBe('usual by day 2: 200');
+    expect(rows['Feed posts seen']).toBe('usual by day 2: 200');
     expect(rows['Checks a day']).toBe('baseline 4');
-    expect(rows['Distinct sources']).toBe('full-week baseline 30');
+    expect(rows['Sources']).toBe('full-week baseline 30');
   });
   it('a complete week compares whole weeks', () => {
     const rows = Object.fromEntries(headlineRows(week(true, 7)).map((r) => [r.label, r.baseline]));
     expect(rows['Engaged time']).toBe('baseline 7 h');
-    expect(rows['Distinct sources']).toBe('baseline 30');
+    expect(rows['Sources']).toBe('baseline 30');
   });
 });

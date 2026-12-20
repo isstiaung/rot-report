@@ -47,12 +47,12 @@ export function headlineRows(p: WeekPanels): { label: string; value: string; bas
   const rate = (s: string) => `baseline ${s}`;
   return [
     { label: 'Engaged time', value: formatMinutes(p.headline.engaged_ms), baseline: b ? total(formatMinutes((b.engaged_ms ?? 0) * frac)) : null },
-    { label: 'Feed items seen', value: `${int(p.headline.impressions)} (${int(p.headline.unique_items)} unique)`, baseline: b ? total(int((b.impressions ?? 0) * frac)) : null },
+    { label: 'Feed posts seen', value: `${int(p.headline.impressions)} (${int(p.headline.unique_items)} unique)`, baseline: b ? total(int((b.impressions ?? 0) * frac)) : null },
     { label: 'Checks a day', value: round1(p.headline.checks_per_day), baseline: b ? rate(round1(b.checks_per_day ?? 0)) : null },
     { label: 'Article time read in full', value: pct(p.headline.read_share), baseline: b ? rate(pct(b.read_share)) : null },
     { label: 'Reading you chose', value: pct(p.headline.chosen_share), baseline: b ? rate(pct(b.chosen_share)) : null },
     { label: 'Long reads finished', value: int(p.headline.long_reads_finished), baseline: b ? total(round1((b.long_reads_finished ?? 0) * frac)) : null },
-    { label: 'Distinct sources', value: int(p.headline.distinct_sources), baseline: b ? (partial ? `full-week baseline ${Math.round(b.distinct_sources ?? 0)}` : rate(String(Math.round(b.distinct_sources ?? 0)))) : null },
+    { label: 'Sources', value: int(p.headline.distinct_sources), baseline: b ? (partial ? `full-week baseline ${Math.round(b.distinct_sources ?? 0)}` : rate(String(Math.round(b.distinct_sources ?? 0)))) : null },
     { label: 'Time on two or more devices at once', value: formatMinutes(p.headline.overlap_ms), baseline: b ? total(formatMinutes((b.overlap_ms ?? 0) * frac)) : null },
   ];
 }
@@ -73,9 +73,20 @@ export function renderWeeklyEmail(
   const link = `${base}/app?week=${p.week_start}`;
   const rows = headlineRows(p);
   const goals = shownTargets(p).map((t) => {
+    // Same words as the dashboard: "42 min a day, met on 2 of 7 days · off target".
+    const UNIT: Record<string, string> = { 'min/day': 'min a day', 'checks/day': 'checks a day' };
     const actual =
-      t.actual === null ? 'not enough data yet' : t.unit === 'share' ? pct(t.actual) : `${t.actual} ${t.unit}`;
-    return `${t.label}: ${actual}${t.days_met !== undefined ? ` (${t.days_met} of ${t.days} days)` : ''}`;
+      t.actual === null
+        ? 'not enough data yet'
+        : t.unit === 'share'
+          ? pct(t.actual)
+          : UNIT[t.unit]
+            ? `${t.unit === 'min/day' ? Math.round(t.actual) : Math.round(t.actual * 10) / 10} ${UNIT[t.unit]}`
+            : `${t.actual} ${t.unit}`;
+    const days = t.days_met !== undefined ? `met on ${t.days_met} of ${t.days} days` : '';
+    const shown = days && /early/.test(t.unit) ? days : `${actual}${days ? `, ${days}` : ''}`;
+    const verdict = t.met === true ? ' · on target' : t.met === false ? ' · off target' : '';
+    return `${t.label}: ${shown}${verdict}`;
   });
   const coverage = p.intake.coverage.share;
   const coverageLine = coverage !== null && coverage < 0.95 ? `Categories known for ${pct(coverage)} of engaged time.` : null;
@@ -97,26 +108,51 @@ export function renderWeeklyEmail(
     `See the whole week: ${link}`,
   ].join('\n');
 
-  const rowHtml = rows
+  // Styled like the dashboard's "Attention Facts" label: white paper, black ink, square corners, no colour (colour
+  // means a kind of content, and this email has none). Inline styles and tables only; web fonts rarely load in mail,
+  // so the fallbacks (Georgia, Arial) have to carry it on their own.
+  const sans = `font-family:'Archivo',Arial,Helvetica,sans-serif`;
+  const serif = `font-family:'Source Serif 4',Georgia,'Times New Roman',serif`;
+  const [total, ...rest] = rows;
+  const hasUsual = rows.some((r) => r.baseline);
+  // The column header carries "Usual" / "Usual by day N", so each cell shows just the figure. A row whose comparison
+  // can't be scaled ("full-week baseline 61") keeps its own words.
+  const usualHead = !p.complete && p.days_elapsed > 0 && p.days_elapsed < 7 ? `Usual by day ${p.days_elapsed}` : 'Usual';
+  const usual = (s: string) => s.replace(/^(baseline|usual by day \d+:) /, '');
+  const totalUsual = total?.baseline ? (usual(total.baseline) === total.baseline ? total.baseline : `${usualHead}: ${usual(total.baseline)}`) : null;
+  const days = p.complete ? '7 of 7 days' : p.days_elapsed >= 7 ? 'Last day of the week' : `${p.days_elapsed} of 7 days so far`;
+  const cell = `padding:4px 0;border-top:1px solid #000000;font-size:15px;line-height:1.35;vertical-align:baseline`;
+  const rowHtml = rest
     .map(
-      (r) => `<tr><td style="padding:6px 12px;color:#465247">${escapeHtml(r.label)}</td><td style="padding:6px 12px 6px 0;font-weight:600">${escapeHtml(r.value)}</td><td style="padding:6px 12px 6px 0;color:#5c685d;font-size:13px">${r.baseline ? escapeHtml(r.baseline) : ''}</td></tr>`
+      (r) => `<tr><td style="${cell};word-break:break-word"><b style="font-weight:800">${escapeHtml(r.label)}</b> ${escapeHtml(r.value)}</td>${hasUsual ? `<td align="right" style="${cell};padding-left:12px;text-align:right;font-weight:800${r.baseline && usual(r.baseline) === r.baseline ? '' : ';white-space:nowrap'}">${r.baseline ? escapeHtml(usual(r.baseline)) : ''}</td>` : ''}</tr>`
     )
     .join('');
+  const span = hasUsual ? ' colspan="2"' : '';
+  const label = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;width:100%;border:1.5px solid #000000;background:#ffffff;margin:0 0 16px"><tr><td style="padding:2px 8px 8px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;color:#000000;${sans};font-variant-numeric:tabular-nums">
+<tr><td${span} style="padding:0 0 2px;font-size:32px;line-height:1.05;font-weight:900;letter-spacing:-0.5px">Attention Facts</td></tr>
+<tr><td${span} style="padding:2px 0 5px;border-top:1px solid #000000;border-bottom:10px solid #000000;font-size:15px;line-height:1.35">${escapeHtml(days)}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%"><tr><td style="font-size:17px;font-weight:800">Serving size</td><td align="right" style="text-align:right;font-size:17px;font-weight:800;white-space:nowrap">1 week</td></tr></table></td></tr>
+${total ? `<tr><td${span} style="padding:4px 0 3px;border-bottom:5px solid #000000"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%"><tr><td style="vertical-align:bottom;font-size:20px;line-height:1.1;font-weight:900"><span style="display:block;font-size:12px;font-weight:700;margin-bottom:2px">Amount this serving</span>${escapeHtml(total.label)}</td><td align="right" style="vertical-align:bottom;text-align:right;font-size:26px;line-height:1.05;font-weight:900;padding-left:8px;white-space:nowrap">${escapeHtml(total.value)}</td></tr>${totalUsual ? `<tr><td colspan="2" align="right" style="text-align:right;font-size:13px;font-weight:700;padding-top:2px">${escapeHtml(totalUsual)}</td></tr>` : ''}</table></td></tr>` : ''}
+${hasUsual ? `<tr><td style="padding:3px 0;font-size:13px;line-height:1.3"></td><td align="right" style="padding:3px 0;text-align:right;font-size:13px;line-height:1.3;font-weight:800;white-space:nowrap">${escapeHtml(usualHead)}</td></tr>` : ''}
+${rowHtml}
+<tr><td${span} style="padding:4px 0 0;border-top:10px solid #000000;font-size:12px;line-height:1.4">${escapeHtml(baselineSentence(p))}${coverageLine ? ` ${escapeHtml(coverageLine)}` : ''}</td></tr>
+</table></td></tr></table>`;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>Your week</title></head>
-<body style="margin:0;background:#e1e7d6"><div style="font:15px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;color:#17201a;max-width:38rem;margin:0 auto;padding:24px 16px">
-<p style="margin:0 0 4px;color:#5c685d;font-size:13px;letter-spacing:.04em;text-transform:uppercase">Rot Report</p>
-<h1 style="margin:0 0 12px;font-size:22px">Your week, ${escapeHtml(range)}</h1>
-<p style="margin:0 0 16px;color:#465247;font-size:14px">${escapeHtml(baselineSentence(p))}</p>
-${narrative.narrative ? `<p style="margin:0 0 16px">${escapeHtml(narrative.narrative)}</p>` : ''}
-${narrative.note ? `<p style="margin:0 0 16px;color:#465247;font-size:14px">${escapeHtml(narrative.note)}</p>` : ''}
-${narrative.question ? `<div style="margin:0 0 20px;padding:12px 16px;background:#f8faf3;border-left:4px solid #23489c;border-radius:6px"><div style="font-size:13px;color:#5c685d">A question for the week</div><div style="font-size:17px">${escapeHtml(narrative.question)}</div></div>` : ''}
-<table role="presentation" style="border-collapse:collapse;width:100%;background:#f8faf3;border-radius:8px;padding:8px 12px;margin:0 0 16px">${rowHtml}</table>
-${firstCheck ? `<p style="margin:0 0 8px;font-size:14px">${escapeHtml(firstCheck)}</p>` : ''}
-${coverageLine ? `<p style="margin:0 0 8px;font-size:14px;color:#465247">${escapeHtml(coverageLine)}</p>` : ''}
-${goals.length ? `<h2 style="font-size:16px;margin:20px 0 6px">Goals</h2><ul style="margin:0 0 16px;padding-left:20px">${goals.map((g) => `<li>${escapeHtml(g)}</li>`).join('')}</ul>` : ''}
-<p style="margin:24px 0"><a href="${escapeHtml(link)}" style="display:inline-block;background:#23489c;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:6px">See the whole week</a></p>
-<p style="color:#5c685d;font-size:12px">Sent by your own Rot Report server. Nothing in this email tracks whether you opened it.</p>
-</div></body></html>`;
+<body style="margin:0;padding:0;background:#ffffff;color:#000000" bgcolor="#ffffff">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;background:#ffffff"><tr><td align="center" style="padding:24px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;color:#000000;${sans};font-size:15px;line-height:1.5;text-align:left"><tr><td>
+<p style="margin:0 0 6px;font-size:14px;line-height:1.3;font-weight:900">Rot Report</p>
+<h1 style="margin:0 0 16px;padding:0 0 8px;border-bottom:1.5px solid #000000;font-size:26px;line-height:1.15;font-weight:900;color:#000000">Your week, <span style="white-space:nowrap">${escapeHtml(range)}</span></h1>
+${narrative.narrative ? `<p style="margin:0 0 16px;${serif};font-size:20px;line-height:1.4;color:#000000">${escapeHtml(narrative.narrative)}</p>` : ''}
+${narrative.note ? `<p style="margin:0 0 16px;font-size:14px;color:#454545">${escapeHtml(narrative.note)}</p>` : ''}
+${label}
+${firstCheck ? `<p style="margin:0 0 16px;font-size:15px">${escapeHtml(firstCheck)}</p>` : ''}
+${narrative.question ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 20px"><tr><td style="padding:10px 0 0;border-top:1.5px solid #000000"><p style="margin:0 0 4px;font-size:14px;line-height:1.3;font-weight:700;color:#454545">A question for the week</p><p style="margin:0;font-size:18px;line-height:1.4;font-weight:700">${escapeHtml(narrative.question)}</p></td></tr></table>` : ''}
+${goals.length ? `<h2 style="margin:20px 0 0;padding:10px 0 4px;border-top:1.5px solid #000000;font-size:20px;line-height:1.2;font-weight:900;color:#000000">Goals</h2><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;margin:0 0 16px">${goals.map((g) => `<tr><td style="padding:6px 0;border-bottom:1px solid #d4d4d4;font-size:15px;line-height:1.4;word-break:break-word">${escapeHtml(g)}</td></tr>`).join('')}</table>` : ''}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0"><tr><td bgcolor="#000000" style="background:#000000"><a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 20px;font-size:15px;line-height:20px;font-weight:800;color:#ffffff;background:#000000;text-decoration:none;${sans}">See the whole week</a></td></tr></table>
+<p style="margin:0;padding:12px 0 0;border-top:1px solid #d4d4d4;color:#454545;font-size:12px;line-height:1.5">Sent by your own Rot Report server. Nothing in this email tracks whether you opened it.</p>
+</td></tr></table>
+</td></tr></table></body></html>`;
   return { subject: `Your week, ${range}`, text, html };
 }
 
