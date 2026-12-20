@@ -93,7 +93,9 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   /* Each page sets its own max-width inline; centre it on wide windows (this sheet loads after the inline style). */
   margin: 0 auto;
-  padding: var(--space-3);
+  /* Opened as a tab on a phone, the page can be drawn edge to edge (viewport-fit=cover): keep the content off the
+     notch in landscape and above the gesture bar. All four are 12 px wherever there is no inset. */
+  padding: var(--space-3) max(var(--space-3), env(safe-area-inset-right, 0px)) calc(var(--space-3) + env(safe-area-inset-bottom, 0px)) max(var(--space-3), env(safe-area-inset-left, 0px));
   font: 400 var(--text-body) / 20px var(--font-ui);
   background: var(--packet);
   color: var(--ink);
@@ -152,6 +154,9 @@ button:active:not(:disabled):not([aria-pressed='true']) { background: var(--trac
 button:active:not(:disabled) { transform: scale(0.97); }
 .seg button:active { transform: none; }
 button:disabled { opacity: 0.5; cursor: default; }
+/* Segments sit on a --track background, so the generic press colour (--track) would not show: a pressed segment lifts
+   toward the chosen one instead. The segment that is on keeps its look (its rules are more specific). */
+.seg button:active:not(:disabled):not([aria-pressed='true']), .seg label:active { color: var(--ink); background: color-mix(in srgb, var(--panel) 55%, transparent); }
 button.primary { background: var(--chosen); border-color: var(--chosen); color: var(--on-chosen); font-weight: 650; }
 button.primary:active:not(:disabled) { background: var(--chosen); opacity: 0.85; }
 button.danger { color: var(--danger); border-color: var(--danger); }
@@ -171,7 +176,7 @@ input[type='checkbox'] { accent-color: var(--chosen); }
 /* A checkbox and its label: the box on the centre of the first line ((20 px line − 16 px box) / 2). */
 label:has(> input[type='checkbox']) { display: flex; gap: var(--space-2); align-items: flex-start; line-height: 20px; }
 label > input[type='checkbox'] { flex: none; width: 16px; height: 16px; margin: 2px 0 0; }
-label { display: block; margin: var(--space-3) 0; font-size: var(--text-small); }
+label { display: block; margin: var(--space-3) 0; font-size: var(--text-small); touch-action: manipulation; }
 label > span { display: block; margin-bottom: var(--space-1); color: var(--muted); font-weight: 600; }
 /* Hosts and ids: tabular figures, and breaks only where they must, never mid-word when they fit. */
 code, .mono { font-family: inherit; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -197,6 +202,8 @@ td.mono { white-space: nowrap; }
 .seg label { position: relative; cursor: pointer; -webkit-user-select: none; user-select: none; }
 .seg label input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .seg label:has(input:focus-visible) { outline: 3px solid var(--chosen); outline-offset: 1px; }
+/* A finger is less precise than a mouse: on touch screens the segments are as tall as the dashboard's (36 px). */
+@media (pointer: coarse) { .seg button, .seg label { min-height: 36px; } }
 /* The theme segment that is on follows <html data-theme>, which public/layout.js set before the first paint. */
 :root[data-theme='auto'] .seg [data-v='auto'], :root[data-theme='light'] .seg [data-v='light'], :root[data-theme='dark'] .seg [data-v='dark'] { background: var(--panel); color: var(--ink); font-weight: 650; box-shadow: 0 1px 2px rgb(0 0 0 / 0.15); }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-small); }
@@ -234,7 +241,7 @@ html[data-conn='false'] #connCard { display: none !important; }
 .banner.info { border-color: var(--rule); color: var(--ink); background: var(--panel); }
 .banner.info strong { color: var(--chosen); }
 /* Notices that can appear after the page is drawn sit at the end of the page and stick to the bottom of the window. */
-.dock { position: sticky; bottom: 0; }
+.dock { position: sticky; bottom: env(safe-area-inset-bottom, 0px); }
 .dock .banner { margin: var(--space-3) 0 0; background: var(--panel); box-shadow: 0 -4px 12px rgb(0 0 0 / 0.08); }
 /* Reduced motion: the press keeps its colour change and drops the shrink. */
 @media (prefers-reduced-motion: reduce) {

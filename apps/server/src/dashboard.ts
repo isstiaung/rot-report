@@ -197,7 +197,7 @@ nav.main{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;min-
 nav.main ul{display:flex;gap:var(--space-1);list-style:none;margin:0;padding:0}
 nav.main a{display:block;padding:var(--space-2) var(--space-3);border-radius:var(--radius);color:var(--muted);text-decoration:none;white-space:nowrap;font-size:var(--text-small);font-weight:500;line-height:1.25rem}
 nav.main a[aria-current=page]{background:var(--track);color:var(--ink);font-weight:600}nav.main a:active{background:var(--track)}
-main{max-width:72rem;margin:0 auto;padding:var(--space-5) max(var(--space-4),env(safe-area-inset-right,0px)) var(--space-7) max(var(--space-4),env(safe-area-inset-left,0px))}
+main{max-width:72rem;margin:0 auto;padding:var(--space-5) max(var(--space-4),env(safe-area-inset-right,0px)) var(--space-7) max(var(--space-4),env(safe-area-inset-left,0px))}main:not(:has(~footer)){padding-bottom:calc(var(--space-7) + env(safe-area-inset-bottom,0px))}
 h1{font-size:var(--text-h1);line-height:2.25rem;font-weight:800;letter-spacing:-.02em;margin:0 0 var(--space-2)}
 h2{font-size:var(--text-h2);line-height:1.5rem;font-weight:700;letter-spacing:-.01em;margin:0 0 var(--space-3)}
 h3{font-size:var(--text-small);line-height:1.25rem;font-weight:650;margin:var(--space-5) 0 var(--space-2)}
@@ -263,7 +263,7 @@ legend{float:left;width:100%;padding:0;margin:0 0 var(--space-1);font-weight:700
 .toast{position:fixed;bottom:calc(var(--space-4) + env(safe-area-inset-bottom,0px));left:50%;background:var(--ink);color:var(--packet);font-size:var(--text-small);padding:var(--space-3) var(--space-4);border-radius:var(--radius);opacity:0;transform:translate(-50%,.5rem);transition:opacity .15s var(--ease-out),transform .15s var(--ease-out);pointer-events:none;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%);transition-duration:.2s}
 .code{font-size:1.75rem;font-weight:700;line-height:2.25rem;letter-spacing:.08em;font-variant-numeric:tabular-nums}
-details summary{cursor:pointer;color:var(--muted);font-size:var(--text-small);padding:var(--space-2) 0}
+details summary{cursor:pointer;color:var(--muted);font-size:var(--text-small);padding:var(--space-2) 0}details summary:active{opacity:.6}
 .pill{display:inline-block;padding:0 var(--space-2);border-radius:99px;background:var(--track);font-size:var(--text-caption);line-height:1.25rem;font-weight:500;color:var(--muted)}
 .pill.alert{background:var(--warn-bg);color:var(--warn)}
 .weeknav{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap;margin:0 0 var(--space-5)}.weeknav h1{font-size:var(--text-body);line-height:1.5rem;font-weight:600;letter-spacing:0;color:var(--muted);margin:0 var(--space-2);font-variant-numeric:tabular-nums}
@@ -306,6 +306,7 @@ footer.site{max-width:72rem;margin:0 auto;padding:var(--space-4) max(var(--space
 .seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .seg label:has(input:focus-visible){outline:3px solid var(--chosen);outline-offset:1px}
 :root[data-theme=auto] .seg [data-v=auto],:root[data-theme=light] .seg [data-v=light],:root[data-theme=dark] .seg [data-v=dark]{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgb(0 0 0 / .15)}
+.seg label:active{color:var(--ink);background:color-mix(in srgb,var(--panel) 55%,transparent)}
 @media (hover:hover) and (pointer:fine){.seg label:hover{color:var(--ink)}}
 @media (pointer:coarse){.seg label{padding:var(--space-2) var(--space-3)}}
 .appearance .pick{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-4);margin-top:var(--space-2)}.appearance .hint{margin:0}
@@ -878,7 +879,7 @@ ${deletions.length ? `<details><summary>Recent deletions</summary><div class="ta
 async function searchPage(env: Env, url: URL) {
   const q = (url.searchParams.get('q') ?? '').slice(0, 200);
   const r = q ? await search(env.DB, q, null, 50) : null;
-  const body = `<h1>Search</h1><form method="get" action="/app/search" role="search"><label for="q">Titles, excerpts and feed item text</label><input id="q" type="search" name="q" value="${e(q)}" autofocus></form>
+  const body = `<h1>Search</h1><form method="get" action="/app/search" role="search"><label for="q">Titles, excerpts and feed item text</label><input id="q" type="search" name="q" value="${e(q)}" enterkeyhint="search"${q ? '' : ' autofocus'}></form>
 ${r ? `<div class="grid" style="margin-top:1rem"><section class="card brk"><h2>Pages (${r.visits.length >= 50 ? 'first 50' : r.visits.length})</h2>${(r.visits as { url: string; title: string; domain: string; snippet: string; started_at: string }[]).map((v) => `<p><a href="${e(v.url)}" rel="noreferrer noopener" target="_blank">${e(v.title || v.url)}</a><br><span class="hint">${e(v.domain)} · ${e(v.started_at.slice(0, 10))}</span><br>${e(v.snippet)}</p>`).join('') || '<p class="empty">No pages.</p>'}</section>
 <section class="card brk"><h2>Feed items (${r.items.length >= 50 ? 'first 50' : r.items.length})</h2>${(r.items as { platform: string; author: string | null; snippet: string; first_seen_at: string; kind: string }[]).map((i) => `<p><strong>${e(i.platform)}:${e(i.author ?? '?')}</strong> <span class="hint">${e(i.kind)} · ${e(i.first_seen_at.slice(0, 10))}</span><br>${e(i.snippet)}</p>`).join('') || '<p class="empty">No feed items.</p>'}</section></div>` : ''}`;
   return { title: 'Search', body };
