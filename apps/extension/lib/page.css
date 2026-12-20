@@ -56,7 +56,7 @@
   --served: light-dark(#858585, #8f8f8f);
   --hidden: light-dark(#6e6e6e, #8a8a8a);
   --unknown: light-dark(#c4c4c4, #4d4d4d);
-  --redirect: light-dark(#6b4fa8, #b9a2f2);
+  --redirect: light-dark(#5c5c5c, #a8a8a8);
   --focus: light-dark(#0072b2, #5ab0f0);
   --good: light-dark(#1d7347, #6fd39d);
   --off: light-dark(#8a4510, #f4b076);
@@ -67,7 +67,7 @@
   --g-news: light-dark(#d55e00, #ff8f45);
   --g-tech: light-dark(#0072b2, #4da8e6);
   --g-learn: light-dark(#009e73, #33c49b);
-  --g-fun: light-dark(#e69f00, #f2b84b);
+  --g-fun: light-dark(#e69f00, #f0e442);
   --g-money: light-dark(#56b4e9, #8fd0f5);
   --g-other: light-dark(#7a7a7a, #9a9a9a);
   --g-unset: light-dark(#c4c4c4, #4d4d4d);
@@ -116,7 +116,7 @@ h1 { font-size: var(--text-h1); line-height: 24px; margin: 0; font-weight: 900; 
 h1.brand { display: flex; align-items: center; gap: var(--space-2); font-family: var(--font-title); font-stretch: 76%; font-size: 21px; line-height: 24px; }
 h1.brand img { display: block; }
 /* Section names in the label's title face, narrowed: the dashboard's h2 at the popup's size. */
-h2 { font-family: var(--font-title); font-stretch: 72%; font-size: 20px; line-height: 22px; margin: 0 0 var(--space-2); font-weight: 900; }
+h2 { font-family: var(--font-title); font-stretch: 76%; font-size: 20px; line-height: 22px; margin: 0 0 var(--space-2); font-weight: 900; }
 p { margin: 0 0 var(--space-2); }
 a { color: var(--chosen); }
 /* A section is a heavy rule above it, no box: the dashboard's sections, small. */
@@ -130,7 +130,7 @@ a { color: var(--chosen); }
 button {
   font: inherit;
   font-size: var(--text-small);
-  font-weight: 550;
+  font-weight: 700;
   line-height: 20px;
   /* One height for every control (fields too), the label centred in it by flex. */
   min-height: 40px;
@@ -157,7 +157,7 @@ a { touch-action: manipulation; }
    feedback for every input (the tap highlight is off, on body). */
 @media (hover: hover) and (pointer: fine) {
   button:not(.primary, .danger, :disabled, [aria-pressed='true']):hover { border-color: var(--ink); }
-  .seg button:not([aria-pressed='true']):hover, .seg label:hover { color: var(--ink); }
+  .seg button:not([aria-pressed='true']):hover, .seg label:hover { background: var(--track); }
 }
 button:active:not(:disabled):not([aria-pressed='true']) { background: var(--track); }
 /* The press itself: a slight shrink while a pointer holds it, eased in over 160 ms and let go in 100 ms (the press is
@@ -173,10 +173,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* A held toggle that is on (Valued, Low value) dims like the primary button: the press colour above would hide its label. */
 button[aria-pressed='true']:active:not(:disabled) { opacity: 0.85; }
 .seg button[aria-pressed='true']:active { opacity: 1; }
-/* Segments sit on a --track background, so the generic press colour (--track) would not show: a pressed segment lifts
-   toward the chosen one instead. The segment that is on keeps its look (its rules are more specific). */
-.seg button:active:not(:disabled):not([aria-pressed='true']), .seg label:active { color: var(--ink); background: color-mix(in srgb, var(--panel) 55%, transparent); }
-button.primary { background: var(--chosen); border-color: var(--chosen); color: var(--on-chosen); font-weight: 650; }
+/* A pressed segment takes the press colour, like any button. The segment that is on keeps its look (its rules are more specific). */
+.seg button:active:not(:disabled):not([aria-pressed='true']), .seg label:active { color: var(--ink); background: var(--track); }
+button.primary { background: var(--chosen); border-color: var(--chosen); color: var(--on-chosen); }
 button.primary:active:not(:disabled) { background: var(--chosen); opacity: 0.85; }
 button.danger { color: var(--danger); border-color: var(--danger); }
 button[aria-pressed='true'] { background: var(--ink); color: var(--packet); border-color: var(--ink); }
@@ -200,7 +199,7 @@ label > span { display: block; margin-bottom: var(--space-1); color: var(--muted
 /* Hosts and ids: tabular figures, and breaks only where they must, never mid-word when they fit. */
 code, .mono { font-family: inherit; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 td.mono { white-space: nowrap; }
-.pill { display: inline-block; padding: 1px var(--space-2); border-radius: 0; font-size: var(--text-caption); line-height: 16px; font-weight: 600; border: 1px solid var(--rule); color: var(--muted); white-space: nowrap; }
+.pill { display: inline-block; padding: 1px var(--space-2); border-radius: 0; font-size: var(--text-caption); line-height: 16px; font-weight: 700; border: 1.5px solid var(--rule); color: var(--ink); white-space: nowrap; }
 /* Wide enough for "synced", "waiting" and "retrying", so the usual answer replaces the "…" placeholder in place. */
 #health { min-width: 5.25em; text-align: center; }
 .pill.ok { color: var(--good); border-color: var(--good); }
@@ -224,8 +223,10 @@ h2 + h3 { margin-top: 0; }
 /* Segmented controls: the popup's Today / This week, and the settings page's Auto / Light / Dark. */
 /* Square, outlined in ink; the segment that is on is filled with ink, like the dashboard's. */
 .seg { display: inline-flex; gap: 0; padding: 0; background: none; border: 1.5px solid var(--ink); border-radius: 0; }
-.seg button, .seg label { border: 0; border-radius: 0; min-height: 32px; margin: 0; padding: 0 var(--space-3); display: flex; align-items: center; background: transparent; color: var(--muted); font-size: var(--text-small); font-weight: 550; line-height: 20px; }
-.seg button[aria-pressed='true'] { background: var(--ink); color: var(--packet); font-weight: 650; }
+.seg button, .seg label { border: 0; border-radius: 0; min-height: 32px; margin: 0; padding: 0 var(--space-3); display: flex; align-items: center; background: transparent; color: var(--ink); font-size: var(--text-small); font-weight: 600; line-height: 20px; }
+/* A rule between segments, as on the dashboard: without it two segments that are off read as one. */
+.seg button + button, .seg label + label { border-left: 1.5px solid var(--ink); }
+.seg button[aria-pressed='true'] { background: var(--ink); color: var(--packet); font-weight: 700; }
 .seg label { position: relative; cursor: pointer; -webkit-user-select: none; user-select: none; }
 .seg label input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .seg label:has(input:focus-visible) { outline: 3px solid var(--chosen); outline-offset: 1px; }
@@ -240,16 +241,23 @@ h2 + h3 { margin-top: 0; }
   button:not(.seg button)::after { height: max(100%, 44px); }
 }
 /* The theme segment that is on follows <html data-theme>, which public/layout.js set before the first paint. */
-:root[data-theme='auto'] .seg [data-v='auto'], :root[data-theme='light'] .seg [data-v='light'], :root[data-theme='dark'] .seg [data-v='dark'] { background: var(--ink); color: var(--packet); font-weight: 650; }
+:root[data-theme='auto'] .seg [data-v='auto'], :root[data-theme='light'] .seg [data-v='light'], :root[data-theme='dark'] .seg [data-v='dark'] { background: var(--ink); color: var(--packet); font-weight: 700; }
 /* A fold for what only matters when something looks wrong. */
 details.adv { margin-top: var(--space-3); border-top: 1px solid var(--ink); }
-details.adv > summary { display: list-item; padding: 10px 0; font-weight: 700; font-size: var(--text-small); cursor: pointer; touch-action: manipulation; }
+/* Says Show or Hide at the right, like Advanced on the dashboard: a bold line alone reads as a heading, not something to press. */
+details.adv > summary { display: flex; justify-content: space-between; align-items: baseline; list-style: none; padding: 10px 0; font-weight: 700; font-size: var(--text-small); cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+details.adv > summary::-webkit-details-marker { display: none; }
+details.adv > summary::after { content: 'Show'; text-decoration: underline; text-underline-offset: 3px; }
+details.adv[open] > summary::after { content: 'Hide'; }
+details.adv > summary:active { opacity: 0.6; }
 details.adv > summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 details.adv h3 { margin-top: var(--space-4); }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-small); }
 td, th { text-align: left; padding: var(--space-1) var(--space-2) var(--space-1) 0; border-bottom: 1px solid var(--hair); vertical-align: top; }
 th { color: var(--muted); font-weight: 600; font-size: var(--text-caption); }
-dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-small); }
+/* One name column for every list on the page, so the values line up from card to card. */
+dl { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-small); }
+dl + p { margin-top: var(--space-2); }
 dt { color: var(--muted); }
 dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 /* Narrow screens: label above value, so long values get the full width. */
@@ -285,7 +293,7 @@ html[data-conn='false'] #connCard { display: none !important; }
 .dock .banner { margin: var(--space-3) 0 0; background: var(--panel); box-shadow: 0 -6px 0 var(--packet); border-width: 1.5px; }
 /* The nutrition label: one panel per serving (today or this week), rules of 10, 5 and 1 px like the food label. Black on
    white paper in both themes: a printed label on the packet. */
-.facts { container-type: inline-size; color-scheme: light; background: var(--label-paper); color: var(--label-ink); border: 1px solid var(--label-ink); padding: 2px var(--space-2) var(--space-2); margin: var(--space-3) 0; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.facts { container-type: inline-size; color-scheme: light; background: var(--label-paper); color: var(--label-ink); border: 1.5px solid var(--label-ink); padding: 2px var(--space-2) var(--space-2); margin: var(--space-3) 0; font-variant-numeric: tabular-nums; line-height: 1.3; }
 .facts h2 { font-family: var(--font-title); font-size: 15.3cqi; font-weight: 900; font-stretch: 76%; line-height: 1; margin: 0 0 2px; color: inherit; white-space: nowrap; }
 .facts .serv { margin: 0; padding: 2px 0 4px; border-top: 1px solid var(--label-ink); border-bottom: 10px solid var(--label-ink); }
 .facts .serv b { font-weight: 800; font-size: 15px; }

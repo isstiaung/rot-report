@@ -42,9 +42,9 @@ describe('Health page job buttons say what happened', () => {
     expect(jobMessage('backup', { status: 'not_configured' })).toMatch(/^Backups aren't set up/);
     expect(jobMessage('backup', { status: 'not_configured' })).not.toMatch(/Done|Backed up/);
     expect(jobMessage('backup', { status: 'ok', bytes: 2_500_000 })).toBe('Backed up (2.4 MB).');
-    expect(jobMessage('label-submit', { status: 'submitted', requests: 1 })).toBe('Sent 1 item to be labeled.');
+    expect(jobMessage('label-submit', { status: 'submitted', requests: 1 })).toBe('Sent 1 item to be labelled.');
     expect(jobMessage('label-submit', { status: 'ai_off' })).toMatch(/^Nothing sent/);
-    expect(jobMessage('label-poll', { checked: 1, ended: 1, succeeded: 40, errored: 1, refused: 1 })).toBe('1 batch finished: 40 labels written, 2 items not labeled.');
+    expect(jobMessage('label-poll', { checked: 1, ended: 1, succeeded: 40, errored: 1, refused: 1 })).toBe('1 batch finished: 40 labels written, 2 items not labelled.');
     expect(jobMessage('daily', { day: '2026-12-19', canary: [] })).toBe('Checked 2026-12-19: no adapter problems found.');
     expect(jobMessage('weekly', { status: 'email_off' })).toMatch(/^Not sent/);
     expect(jobMessage('weekly', { status: 'error', error: 'no EMAIL binding' })).toBe('Not sent: no EMAIL binding');
