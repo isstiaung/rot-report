@@ -2,6 +2,8 @@
 // (externally_connectable, Quiet Feed's id only). The worker hands it to the collector in that tab, which records it
 // on the item; only a confirmed recording answers ok: true, and anything else makes Quiet Feed use the site's bookmark.
 // Undo (decided 2026-12-20): { type: "unsave", … } within seconds of a save takes it back the same way, answered alike.
+// The other way (decided 2026-12-22): a press on the site's own bookmark button, once stored, sends Quiet Feed
+// { type: "saved", tabId, item_id } so it can show "Saved to Rot Report" in that tab (Engine.tellQuietFeed).
 
 /** Quiet Feed's extension id, pinned by its manifest key. */
 export const QUIET_FEED_ID = 'fgiehgdneefdcgabpdmoapggegmmoimm';

@@ -7,7 +7,7 @@ import { RecordBuffer } from './buffer';
 import { BUNDLED_DEFINITIONS, CORE_VERSION, PUBLIC_KEYS } from './bundled';
 import { effectiveDefinitions, loadDefsState, updateDefinitions } from './definitions';
 import { apiUrl, authHeaders, errorFrom, errStr, normalizeServerUrl, NOT_A_SERVER, pairFailureMessage, plainNetworkError } from './http';
-import { parseExternalSave, parseExternalUnsave, type SaveReply } from './bookmarks';
+import { QUIET_FEED_ID, parseExternalSave, parseExternalUnsave, type SaveReply } from './bookmarks';
 import { Db } from './idb';
 import { localDay } from './merge';
 import { stepMedia, type MediaState } from './media';
@@ -159,6 +159,26 @@ export class Engine {
     return this.caps;
   }
 
+  /** Posts Quiet Feed asked to save (it shows its own message), and saves already told, each with when. */
+  private askedSaves = new Map<string, number>();
+  private toldSaves = new Map<string, number>();
+
+  /**
+   * A press on the site's own bookmark button, now stored: Quiet Feed shows "Saved to Rot Report" in that tab. Once per
+   * save, never for a save Quiet Feed asked for, nothing for an unsave. Quiet Feed missing or older: ignored.
+   */
+  private tellQuietFeed(tabId: number, records: CaptureRecord[], fresh: number): void {
+    for (const m of [this.askedSaves, this.toldSaves]) for (const [k, at] of m) if (at < Date.now() - 60_000) m.delete(k);
+    for (const r of records) {
+      if (r.type !== 'item' || (r.platform !== 'x' && r.platform !== 'instagram') || !((r.saved_at ?? 0) > fresh)) continue;
+      const post = `${r.platform}:${r.platform_item_id}`;
+      const save = `${post}:${r.saved_at}`;
+      if (this.askedSaves.has(post) || this.toldSaves.has(save)) continue;
+      this.toldSaves.set(save, Date.now());
+      void (async () => browser.runtime.sendMessage(QUIET_FEED_ID, { type: 'saved', tabId, item_id: r.platform_item_id }))().catch(() => {});
+    }
+  }
+
   // ---- records in ---------------------------------------------------------------
 
   async ingest(records: CaptureRecord[], sender?: { tab?: Tab }): Promise<ActionResult> {
@@ -183,6 +203,7 @@ export class Engine {
     const fresh = Date.now() - 10_000;
     if (kept.some((r) => r.type === 'item' && Math.max(r.saved_at ?? 0, r.unsaved_at ?? 0) > fresh)) this.syncAfterCurrent();
     else this.scheduleActivitySync();
+    if (sender?.tab?.id !== undefined) this.tellQuietFeed(sender.tab.id, kept, fresh);
     return { ok: true, ...res };
   }
 
@@ -536,6 +557,7 @@ export class Engine {
     if (!save) return { ok: false, reason: 'bad_message' };
     if (!(await getConfig())?.token) return { ok: false, reason: 'unpaired' };
     if ((await getStatus()).needsRepair) return { ok: false, reason: 'repair_needed' };
+    this.askedSaves.set(`${save.platform}:${save.item_id}`, Date.now());
     return this.toCollector(save.tabId, { type: 'recordSave', item_id: save.item_id, url: save.url, at: save.at });
   }
 
