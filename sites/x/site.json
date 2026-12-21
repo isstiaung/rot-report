@@ -2,8 +2,8 @@
   "$schema": "../../spec/site-definition.schema.json",
   "id": "x",
   "name": "X",
-  "version": "2026.12.19-2",
-  "min_core": "0.1.4",
+  "version": "2026.12.22-1",
+  "min_core": "0.1.10",
   "hosts": ["x.com", "twitter.com"],
   "keep_params": [
     { "path": "^/search$", "params": ["q", "f"] }
@@ -120,6 +120,7 @@
     "default_kind": "post",
     "actions": [
       { "selector": "[data-testid='like'], [data-engagement-action='like'] button", "action": "like" },
+      { "selector": "[data-testid='removeBookmark'], [data-engagement-action='bookmark'] button[aria-pressed='true']", "action": "unsave" },
       { "selector": "[data-testid='bookmark'], [data-engagement-action='bookmark'] button", "action": "save" },
       { "selector": "[data-testid='reply'], [data-engagement-action='reply'] button", "action": "reply" },
       { "selector": "a[href]", "action": "open" }

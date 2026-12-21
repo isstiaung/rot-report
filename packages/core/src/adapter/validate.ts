@@ -17,7 +17,7 @@ export interface ValidateOptions {
 
 const KIND_ENUM = ['post', 'reply', 'quote', 'repost', 'suggested_post', 'suggested_account', 'ad', 'reel', 'story', 'video', 'link', 'job', 'comment', 'other'];
 const PAGE_TYPE_ENUM = ['article', 'feed', 'reference', 'video', 'search', 'other'];
-const ACTION_ENUM = ['open', 'like', 'save', 'skip', 'reply'];
+const ACTION_ENUM = ['open', 'like', 'save', 'unsave', 'skip', 'reply'];
 const FROM_ENUM = ['item', 'next_sibling', 'previous_sibling', 'parent', 'document'];
 const LAYOUT_ENUM = ['mobile', 'desktop'];
 /** `items.id` prefix: a short lowercase namespace and a colon (`ad:`), so a fallback id can't equal a real one. */

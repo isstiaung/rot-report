@@ -4,7 +4,7 @@
  */
 import type { HooksMap, SurfaceMatch } from './adapter/hooks';
 import { Adapter, adapterFor, type PageEnv } from './adapter/runtime';
-import { SERVED_KINDS, type LayoutId, type SiteDefinition } from './adapter/types';
+import { SERVED_KINDS, type DefAction, type LayoutId, type SiteDefinition } from './adapter/types';
 import { validateDefinition } from './adapter/validate';
 import { EngagedClock } from './engaged-clock';
 import { ItemTracker, type TrackedItem } from './item-tracker';
@@ -198,7 +198,7 @@ export function createCollector(opts: CollectorOptions): Collector {
   let docFocused = typeof doc.hasFocus === 'function' ? doc.hasFocus() : true;
   let lastHref = '';
   let lastBeatAt = 0;
-  let lastClick: { at: number; itemId?: string; arrival?: Arrival; action: ItemAction | null; link: boolean } | null = null;
+  let lastClick: { at: number; itemId?: string; arrival?: Arrival; action: DefAction | null; link: boolean } | null = null;
   let firstLoad = true;
   let io: IntersectionObserver | null = null;
   let mo: MutationObserver | null = null;
@@ -666,6 +666,30 @@ export function createCollector(opts: CollectorOptions): Collector {
     if (emitNow && visit === v) emitItems(v, t, id);
   }
 
+  /** A save: Quiet Feed's (recordSave), or a press on the site's own bookmark button. */
+  function markSaved(v: Visit, id: string, at: number, t: number, url?: string): void {
+    const st = v.items.get(id);
+    if (!st) return;
+    // A save after an Undo must read as later than it (the server keeps a save only if it is newer than the last undo).
+    st.savedAt = st.unsavedAt !== undefined ? Math.max(at, st.unsavedAt + 1) : at;
+    st.unsavedAt = undefined;
+    if (url) st.savedUrl = url;
+    setAction(v, id, 'save', t, true);
+  }
+
+  /** Takes a save back. With the site's own button the save may be from an earlier visit: the server matches the post. */
+  function markUnsaved(v: Visit, id: string, at: number, t: number): void {
+    const st = v.items.get(id);
+    if (!st) return;
+    // Later than the save it takes back, whatever the clocks say, so the server lets it win.
+    st.unsavedAt = st.savedAt !== undefined ? Math.max(at, st.savedAt + 1) : at;
+    st.savedAt = undefined;
+    st.savedUrl = undefined;
+    // Back to the action before the save; an action taken since (a like after the save) stays.
+    setAction(v, id, st.action === 'save' ? st.preSaveAction ?? 'none' : st.action, t, true);
+    st.preSaveAction = undefined;
+  }
+
   function onIntersect(entries: IntersectionObserverEntry[]): void {
     const v = visit;
     if (!v) return;
@@ -774,7 +798,10 @@ export function createCollector(opts: CollectorOptions): Collector {
     const action = v.adapter?.actionFor(el, itemEl) ?? null;
     const st = v.items.get(id);
     lastClick = { at: t, itemId: id, arrival: st ? itemArrival(v, st.kind) : undefined, action, link };
-    if (action) setAction(v, id, action, t, true);
+    // The site's own bookmark button is a save like Quiet Feed's, and pressing it off takes the save back.
+    if (action === 'save') markSaved(v, id, t, t);
+    else if (action === 'unsave') markUnsaved(v, id, t, t);
+    else if (action) setAction(v, id, action, t, true);
   }
 
   function onRoute(): void {
@@ -966,11 +993,7 @@ export function createCollector(opts: CollectorOptions): Collector {
         /* no usable link: still a save */
       }
       const at = typeof save.at === 'number' && Number.isFinite(save.at) ? save.at : t;
-      // A save after an Undo must read as later than it (the server keeps a save only if it is newer than the last undo).
-      st.savedAt = st.unsavedAt !== undefined ? Math.max(at, st.unsavedAt + 1) : at;
-      st.unsavedAt = undefined;
-      if (url) st.savedUrl = url;
-      setAction(v, save.item_id, 'save', t, true);
+      markSaved(v, save.item_id, at, t, url);
       return true;
     },
 
@@ -981,14 +1004,7 @@ export function createCollector(opts: CollectorOptions): Collector {
       if (!st || (st.savedAt === undefined && st.action !== 'save')) return false;
       const t = now();
       const at = typeof unsave.at === 'number' && Number.isFinite(unsave.at) ? unsave.at : t;
-      // Later than the save it takes back, whatever the clocks say, so the server lets it win.
-      st.unsavedAt = st.savedAt !== undefined ? Math.max(at, st.savedAt + 1) : at;
-      st.savedAt = undefined;
-      st.savedUrl = undefined;
-      // Back to the action before the save; an action taken since (a like after the save) stays.
-      if (st.action === 'save') st.action = st.preSaveAction ?? 'none';
-      st.preSaveAction = undefined;
-      emitItems(v, t, unsave.item_id);
+      markUnsaved(v, unsave.item_id, at, t);
       return true;
     },
 

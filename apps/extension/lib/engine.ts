@@ -179,7 +179,10 @@ export class Engine {
     if (res.evicted) await patchStatus((st) => ({ bufferEvicted: (st.bufferEvicted ?? 0) + res.evicted }));
     const kept = ts.length ? valid.filter((r) => !ts.some((t) => tombstoneCovers(r, t, lookup))) : valid;
     await rollupAdd(this.db, kept).catch(() => {});
-    this.scheduleActivitySync();
+    // A bookmark pressed on the site itself (or pressed off) is looked for on the dashboard at once, like Quiet Feed's.
+    const fresh = Date.now() - 10_000;
+    if (kept.some((r) => r.type === 'item' && Math.max(r.saved_at ?? 0, r.unsaved_at ?? 0) > fresh)) this.syncAfterCurrent();
+    else this.scheduleActivitySync();
     return { ok: true, ...res };
   }
 

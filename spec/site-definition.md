@@ -98,4 +98,4 @@ JavaScript syntax, no flags except that they're compiled with `u`. Must not use 
 ## Validation
 `spec/site-definition.schema.json` (JSON Schema 2020-12). Core rejects any definition that fails it.
 
-**`min_core`:** a definition that uses syntax added in a core version must set `min_core` to that version (`closest_exists`, and `first_of`/`if`/`prefix` in `items.id`: **0.1.9**). Devices on an older core skip it before downloading it (`needs core …`) and keep the definition they have; an older core given it anyway rejects it as invalid (unknown property).
+**`min_core`:** a definition that uses syntax added in a core version must set `min_core` to that version (`closest_exists`, and `first_of`/`if`/`prefix` in `items.id`: **0.1.9**; the `unsave` action: **0.1.10**). Devices on an older core skip it before downloading it (`needs core …`) and keep the definition they have; an older core given it anyway rejects it as invalid (unknown property).

@@ -5,7 +5,8 @@ export type DefPageType = 'article' | 'feed' | 'reference' | 'video' | 'search' 
 export type Kind =
   | 'post' | 'reply' | 'quote' | 'repost' | 'suggested_post' | 'suggested_account' | 'ad'
   | 'reel' | 'story' | 'video' | 'link' | 'job' | 'comment' | 'other';
-export type DefAction = 'open' | 'like' | 'save' | 'skip' | 'reply';
+/** `unsave` (core 0.1.10): the site's own bookmark button on a post that is already saved. Never stored as an action. */
+export type DefAction = 'open' | 'like' | 'save' | 'unsave' | 'skip' | 'reply';
 
 export const KINDS: readonly Kind[] = [
   'post', 'reply', 'quote', 'repost', 'suggested_post', 'suggested_account', 'ad',

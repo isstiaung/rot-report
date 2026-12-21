@@ -38,6 +38,7 @@ export const TEST_DEF: SiteDefinition = {
     default_kind: 'post',
     actions: [
       { selector: '.like', action: 'like' },
+      { selector: '.save.on', action: 'unsave' },
       { selector: '.save', action: 'save' },
       { selector: 'a[href]', action: 'open' },
     ],

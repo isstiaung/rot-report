@@ -129,3 +129,38 @@ describe('recordUnsave', () => {
     h.c.stop();
   });
 });
+
+// 0.1.10: the site's own bookmark button, anywhere in the normal feed.
+describe('the site’s own bookmark button', () => {
+  it('a press is a full save, emitted at once; pressing it off takes the save back', () => {
+    const h = setup({ html: feedHtml(cell('a1') + cell('a2')) });
+    const btn = h.doc.querySelector('.save')!;
+    h.click(btn);
+    expect(h.lastItem('a1')).toMatchObject({ action: 'save', saved_at: h.t() });
+    btn.classList.add('on');
+    h.advance(1000);
+    h.click(btn);
+    const r = h.lastItem('a1')!;
+    expect(r).toMatchObject({ action: 'none', unsaved_at: h.t() });
+    expect(r.saved_at).toBeUndefined();
+    h.c.stop();
+  });
+
+  it('pressing it off counts for a post saved on an earlier visit', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    const btn = h.doc.querySelector('.save')!;
+    btn.classList.add('on');
+    h.click(btn);
+    expect(h.lastItem('a1')).toMatchObject({ action: 'none', unsaved_at: h.t() });
+    h.c.stop();
+  });
+
+  it('a save by Quiet Feed and a press on the same post stay one save, with the link kept', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    expect(h.c.recordSave({ item_id: 'a1', url: 'https://feed.example.com/a1', at: h.t() })).toBe(true);
+    h.click(h.doc.querySelector('.save')!);
+    expect(h.lastItem('a1')).toMatchObject({ action: 'save', url: 'https://feed.example.com/a1' });
+    expect(new Set(h.items().filter((i) => i.platform_item_id === 'a1').map((i) => i.id)).size).toBe(1);
+    h.c.stop();
+  });
+});

@@ -1,6 +1,6 @@
 {
   "name": "@info-diet/core",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "type": "module",
   "description": "Page-only capture logic for info-diet: engaged-time clock, read state, item tracking, URL and text policy. No storage, no network, no extension APIs.",

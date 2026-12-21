@@ -221,6 +221,7 @@
                   "open",
                   "like",
                   "save",
+                  "unsave",
                   "skip",
                   "reply"
                 ]

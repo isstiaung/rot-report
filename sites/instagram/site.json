@@ -2,8 +2,8 @@
   "$schema": "../../spec/site-definition.schema.json",
   "id": "instagram",
   "name": "Instagram",
-  "version": "2026.12.20-2",
-  "min_core": "0.1.9",
+  "version": "2026.12.22-1",
+  "min_core": "0.1.10",
   "hosts": ["instagram.com"],
   "keep_params": [
     { "path": "^/$", "params": ["variant"] },
@@ -91,6 +91,7 @@
     "default_kind": "post",
     "actions": [
       { "selector": "[role='button']:has(svg[aria-label='Like']), button:has(svg[aria-label='Like'])", "action": "like" },
+      { "selector": "[role='button']:has(svg[aria-label='Remove']), button:has(svg[aria-label='Remove'])", "action": "unsave" },
       { "selector": "[role='button']:has(svg[aria-label='Save']), button:has(svg[aria-label='Save'])", "action": "save" },
       { "selector": "[role='button']:has(svg[aria-label='Comment']), button:has(svg[aria-label='Comment'])", "action": "reply" },
       { "selector": "a[href]", "action": "open" }
