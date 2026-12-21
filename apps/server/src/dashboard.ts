@@ -2,18 +2,21 @@
 import { budgetState } from './ai';
 import { healthData } from './api';
 import type { Env } from './env';
+import { type ExperimentResult, experiments } from './experiments';
 import { EXPORT_TABLES } from './export';
 import { MARK_SVG } from './icons';
 import { getIdentity } from './identity';
 import { ruleFor } from './labels';
 import { resolveWeek } from './mcp-tools';
 import { type Coverage, type TargetProgress, type WeekPanels, computeWeek, shownTargets } from './panels';
-import { SAVE_STANDS, bookmarks, search } from './queries';
+import { SAVED_POST, type BookmarksArgs, bookmarks, postUrl, search } from './queries';
+import { type RabbitHole, rabbitHoles, usualTrigger } from './rabbit';
 import { CATEGORIES, DEFAULT_SETTINGS, NON_SOURCE_PLATFORMS, type Settings, type Target, loadSettings } from './settings';
-import { addDays, formatClock, formatMinutes, weekBounds, weekStartOf } from './time';
+import { addDays, localDay, formatClock, formatMinutes, weekBounds, weekStartOf } from './time';
 import { listMachineTokens } from './tokens';
 import { escapeHtml as e } from './util';
-import { baselineSentence, getStoredSummary, renderWeeklyEmail } from './weekly';
+import { baselineSentence, getStoredSummary, renderWeeklyEmail, weeklyExtras } from './weekly';
+import { type WorthPick, whoEarns, worthPicks } from './worth';
 
 // ------------------------------------------------------------------------------------------- formatting
 
@@ -37,7 +40,7 @@ const JOB_NAMES: Record<string, string> = { weekly: 'Weekly email', daily: 'Dail
 /** What each export file holds, in words. */
 const EXPORT_NAMES: Record<string, string> = {
   visits: 'Pages you visited', items: 'Feed posts seen', focus_spans: 'Focus and media time', labels: 'Categories, topics and tags',
-  deletions: 'What you deleted', weekly_summaries: 'Weekly summaries', aggregate_daily: 'Daily totals', ai_usage: 'Claude costs',
+  worth: 'Your “worth it” answers', bookmarks: 'Bookmark notes and collections', experiments: 'Experiments', deletions: 'What you deleted', weekly_summaries: 'Weekly summaries', aggregate_daily: 'Daily totals', ai_usage: 'Claude costs',
 };
 /** The colour groups: what kind of thing it was, like food groups. Seventeen categories fold into six, so the colours
  *  stay few enough to tell apart (colour-blind safe, the --g-* tokens). */
@@ -313,6 +316,18 @@ button[data-label]{flex-direction:column;gap:0}button.text[data-label]{align-ite
 svg.cols{width:100%;height:auto;max-height:9rem}svg .col{fill:var(--ink)}svg .axis{fill:var(--muted);font-size:10px;font-family:var(--font-ui)}svg .val{fill:var(--muted);font-size:9px;font-family:var(--font-ui);font-variant-numeric:tabular-nums}
 .cov{color:var(--faint);font-size:var(--text-caption);line-height:1.125rem;margin:var(--space-2) 0 0}.cov.partial{color:var(--warn)}
 .empty{color:var(--faint)}ul.bookmarks{list-style:none;margin:0;padding:0;max-width:44rem;border-top:1px solid var(--ink)}ul.bookmarks>li{padding:var(--space-3) 0;border-bottom:1px solid var(--hair);overflow-wrap:anywhere}ul.bookmarks p{margin:var(--space-1) 0}.bmeta{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--space-3);font-size:var(--text-caption);color:var(--muted)}.bmeta b{font-size:var(--text-body);color:var(--ink)}.bmeta .sw{margin-right:var(--space-1)}.blink{font-size:var(--text-small);font-weight:600}ul.bookmarks .short:has(+details[open]){display:none}
+ul.shelf{max-width:52rem}ul.shelf>li{display:grid;grid-template-columns:1.75rem minmax(0,1fr);gap:0 var(--space-2)}ul.shelf .pick{margin:0;padding-top:3px}ul.shelf .pick input{width:1.125rem;height:1.125rem;margin:0}ul.shelf>li.isread .bmain>:is(p,details:not(.bmnote)){color:var(--faint)}ul.shelf>li.gone{display:block;color:var(--faint)}
+.bmtools,#bulk{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}.bmtools{margin:var(--space-2) 0 0}.bmtools :is(.btn,button,input),#bulk :is(button,input){margin:0}input[type=text].coll{width:10rem;height:2rem;min-height:0;padding:0 var(--space-2);font-size:var(--text-small)}
+.bmnote summary{font-size:var(--text-small)}.bmnote textarea{width:100%;min-height:3.5rem}
+.bmbar1{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--space-3);margin:var(--space-4) 0}.bmfind input[type=search]{flex:0 1 14rem;min-width:0}.bmfind{display:flex;flex:1 1 34rem;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-2)}.bmfind :is(input,select,button){margin:0;width:auto;max-width:100%}
+#bulk:not([hidden]){position:sticky;bottom:0;max-width:52rem;background:var(--packet);border-top:5px solid var(--ink);padding:var(--space-3) 0 calc(var(--space-3) + env(safe-area-inset-bottom))}
+ul.worthlist{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink)}ul.worthlist>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-3);padding:var(--space-2) 0;border-bottom:1px solid var(--hair)}.wt{overflow-wrap:anywhere}.wt>:is(a,span){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}#worth{scroll-margin-top:5rem}.wt .bmeta{margin:0}.yn{display:inline-flex;gap:var(--space-1)}.yn button{margin:0;min-width:3rem}.ask{font-weight:600}table.earns{max-width:44rem}
+@media (max-width:40rem){.bmfind{width:100%}.bmfind input[type=search]{flex:1 1 100%}.bmfind select{flex:1 1 8rem}input[type=text].coll{height:2.75rem;font-size:1rem;flex:1 1 8rem}}
+@media (pointer:coarse){:is(.bmtools,#bulk,.yn) :is(button,.btn){min-height:2.75rem}ul.shelf .pick{min-height:2.75rem}}
+ul.holes,ul.exps{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink)}ul.holes>li,ul.exps>li{padding:var(--space-3) 0;border-bottom:1px solid var(--hair);overflow-wrap:anywhere}ul.holes p{margin:0}
+#experiments{margin-top:var(--space-6)}.expform{display:grid;grid-template-columns:minmax(0,2fr) 11rem minmax(0,1fr) auto;align-items:end;gap:var(--space-3);margin:0 0 var(--space-4)}.expform :is(label,input,button){margin:0}.expform input{width:100%;font-weight:400}.expform input[type=date]{height:2.5rem;padding:0 var(--space-3);border:1.5px solid var(--ink);border-radius:0;background:var(--packet);color:var(--ink);font:400 1rem/1.25 var(--font-ui)}.exph{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-3)}.exph button{margin:0 0 0 auto}table.exp{max-width:36rem;margin:var(--space-2) 0 0}ul.exps>li.gone{color:var(--faint)}
+#share-label{display:block;width:100%;max-width:27rem;height:auto;border:1.5px solid var(--ink);margin:0 0 var(--space-4)}
+@media (max-width:40rem){.expform{grid-template-columns:minmax(0,1fr)}.expform input[type=date]{height:2.75rem;-webkit-appearance:none;appearance:none}}
 .banner{background:var(--warn-bg);color:var(--warn);border:0;border-left:5px solid var(--warn);padding:var(--space-3) var(--space-4);margin:0 0 var(--space-5)}.banner a{color:inherit}
 
 /* Tables: a 5 px rule under the heads, hairline ink between rows, like the label's rows. */
@@ -620,6 +635,51 @@ document.addEventListener('submit',async(ev)=>{const f=ev.target;if(!f.dataset.f
    const r=await api('/api/forget','POST',body);toast('Forgotten: '+pl(r.visits,'visit','visits')+', '+pl(r.items,'item','items')+', '+pl(r.spans,'focus span','focus spans')+(r.excluded?". It won't be recorded from now on.":''));setTimeout(()=>location.reload(),1600)}
   else if(f.dataset.form==='list'){const r=await api('/api/lists/import','POST',{csv:f.csv.value,source:f.source.value});toast('Imported '+pl(r.imported,'domain','domains'))}
  }catch(err){toast(err.message)}finally{btn&&(btn.disabled=false)}});
+document.addEventListener('submit',async(ev)=>{const f=ev.target;if(!f.matches('[data-exp]'))return;ev.preventDefault();const b=f.querySelector('button');b.disabled=true;
+ try{await api('/api/experiments','POST',{name:f.elements.name.value,start_day:f.start_day.value,site:f.site.value});location.hash='experiments';location.reload()}catch(err){toast(err.message);b.disabled=false}});
+document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-exp-del]');if(!b||!armed(b,'Press again to remove'))return;try{await api('/api/experiments/'+b.dataset.expDel,'DELETE',{});const li=b.closest('li');li.className='gone';li.textContent='Removed'}catch(err){toast(err.message)}});
+/* The shareable label, drawn here so the picture never leaves the device until you send it. Always black on white. */
+{const cv=document.getElementById('share-label');if(cv){const d=JSON.parse(document.getElementById('share-json').textContent),x=cv.getContext('2d'),L=60,R=1020;
+ const COL={social:'#cc79a7',tech:'#0072b2',learn:'#009e73',news:'#d55e00',fun:'#e69f00',money:'#56b4e9',other:'#7a7a7a',unset:'#c4c4c4'};
+ const draw=()=>{const font=(w,s)=>{x.font=w+' '+s+'px Archivo, Arial, sans-serif'};
+  const text=(t,px,y,w,s,al,max)=>{font(w,s);x.textAlign=al||'left';x.fillStyle='#000';x.fillText(t,px,y,max)};
+  x.fillStyle='#fff';x.fillRect(0,0,1080,1350);x.strokeStyle='#000';x.lineWidth=6;x.strokeRect(27,27,1026,1296);
+  const rule=(y,h)=>{x.fillStyle='#000';x.fillRect(L,y,R-L,h)};
+  text('Attention Facts',L,150,900,118,'left',R-L);rule(180,3);text(d.range,L,232,500,38);text('Serving size',L,284,800,42);text('1 week',R,284,800,42,'right');rule(306,22);
+  text('Time spent',L,418,900,64);text(d.total,R,418,900,92,'right',560);rule(446,11);
+  let y=518;d.rows.forEach((r,i)=>{if(i)rule(y-52,3);text(r[0],L,y,800,42);text(r[1],R,y,800,42,'right');y+=70});
+  rule(y-46,22);y+=44;const tot=d.kinds.reduce((a,k)=>a+k.ms,0);
+  if(tot){text('What it was',L,y,900,46);y+=26;let px=L;for(const k of d.kinds){const w=(R-L)*k.ms/tot;x.fillStyle=COL[k.key]||COL.other;x.fillRect(px,y,Math.max(1,w-3),44);px+=w}y+=96;
+   for(const k of d.kinds.slice(0,7)){x.fillStyle=COL[k.key]||COL.other;x.fillRect(L,y-28,30,30);text(k.name,L+48,y,600,36,'left',620);text(k.text,R,y,800,36,'right');y+=50}}
+  text('Rot Report',L,1296,900,34)};
+ draw();
+ if(document.fonts)Promise.all([document.fonts.load('500 38px Archivo'),document.fonts.load('900 92px Archivo')]).then(draw,()=>{});
+ const file=()=>new Promise((ok,no)=>cv.toBlob(b=>b?ok(new File([b],'attention-facts.png',{type:'image/png'})):no(new Error('The picture could not be made')),'image/png'));
+ const send=document.querySelector('[data-share=send]');try{if(navigator.canShare&&navigator.canShare({files:[new File([''],'a.png',{type:'image/png'})]}))send.hidden=false}catch{}
+ document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-share]');if(!b)return;try{const f=await file();if(b.dataset.share==='send'){await navigator.share({files:[f]});return}const a=document.createElement('a'),u=URL.createObjectURL(f);a.href=u;a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),10000)}catch(err){if(err.name!=='AbortError')toast(err.message)}})}}
+/* Worth it: shown as answered on the press, put back if the server says no. Pressing an answer again clears it. */
+document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-worth]');if(!b)return;const li=b.closest('li'),ul=li.parentElement,all=[...li.querySelectorAll('[data-worth]')],was=all.map(x=>x.getAttribute('aria-pressed')),on=b.getAttribute('aria-pressed')!=='true';
+ const count=()=>{document.getElementById('worth-n').textContent=ul.querySelectorAll('[aria-pressed=true]').length};
+ for(const x of all)x.setAttribute('aria-pressed',String(on&&x===b));count();
+ try{await api('/api/worth','POST',{target_type:li.dataset.type,target:li.dataset.target,worth:on?b.dataset.worth==='true':null,week:ul.dataset.week})}catch(err){all.forEach((x,i)=>x.setAttribute('aria-pressed',was[i]));count();toast(err.message)}});
+/* Bookmarks: one post, or the ticked ones together. */
+const bmSave=(lis,change)=>api('/api/bookmarks','POST',{posts:lis.map(li=>({platform:li.dataset.pf,id:li.dataset.id})),...change});
+const picked=()=>[...document.querySelectorAll('ul.shelf>li')].filter(li=>li.querySelector('[data-pick]:checked'));
+function bmRead(li,read){li.classList.toggle('isread',read);li.querySelector('[data-bm=read]').textContent=read?'Mark as unread':'Mark as read'}
+function bmGone(li){li.className='gone';li.textContent='Removed'}
+function bulkBar(){const bar=document.getElementById('bulk');if(!bar)return;const n=picked().length;bar.hidden=!n;bar.querySelector('b').textContent=n?n+' selected':''}
+function bmOpened(ev){const a=ev.target.closest('a[data-bm=open]');if(a&&(ev.type==='click'||ev.button===1))bmSave([a.closest('li')],{opened:true}).catch(()=>{})}
+document.addEventListener('click',bmOpened);document.addEventListener('auxclick',bmOpened);
+document.addEventListener('click',async(ev)=>{const b=ev.target.closest('button[data-bm],button[data-bulk]');if(!b)return;const bulk=b.dataset.bulk,what=bulk||b.dataset.bm,lis=bulk?picked():[b.closest('li')];if(!lis.length)return;
+ if(what==='remove'&&!armed(b,'Press again to remove'))return;
+ b.disabled=true;
+ try{
+  if(what==='remove'){await bmSave(lis,{remove:true});lis.forEach(bmGone);toast(lis.length===1?'Removed from Rot Report':lis.length+' posts removed from Rot Report')}
+  else if(what==='collection'){const v=document.querySelector('#bulk .coll').value.trim();await bmSave(lis,{collection:v||null});for(const li of lis)li.querySelector('.coll').value=v;toast(v?'Moved to '+v:'Taken out of their collections')}
+  else{const read=bulk?bulk==='read':!lis[0].classList.contains('isread');await bmSave(lis,{read});for(const li of lis)bmRead(li,read);toast(read?'Marked as read':'Marked as unread')}
+  if(bulk){for(const li of lis){const c=li.querySelector('[data-pick]');if(c)c.checked=false}}bulkBar();
+ }catch(err){toast(err.message)}finally{b.disabled=false;if(what==='remove')b.textContent='Remove'}});
+document.addEventListener('change',async(ev)=>{const t=ev.target;if(t.matches('[data-pick]'))return bulkBar();const k=t.dataset.bm;if(k!=='collection'&&k!=='note')return;try{await bmSave([t.closest('li')],{[k]:t.value.trim()||null});said(t,'Saved')}catch(err){said(t,err.message,true)}});
 /* The More menu closes like a menu: a click or tap anywhere else, or Escape (which hands focus back to More). */
 document.addEventListener('click',(ev)=>{const m=document.querySelector('details.menu[open]');if(m&&!m.contains(ev.target))m.open=false});
 document.addEventListener('keydown',(ev)=>{if(ev.key!=='Escape')return;const m=document.querySelector('details.menu[open]');if(m){m.open=false;m.querySelector('summary').focus()}});
@@ -895,6 +955,56 @@ function detail(title: string, key: string, inner: string): string {
   return `<details class="more"><summary><span class="mt">${e(title)}</span><span class="mk">${e(key)}</span></summary><div class="mb">${inner}</div></details>`;
 }
 
+function rabbitBlock(holes: RabbitHole[], tz: string): string {
+  if (!holes.length) return '';
+  const t = usualTrigger(holes);
+  const when = (ms: number) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: tz });
+  const rows = holes
+    .slice(0, 5)
+    .map((h) => {
+      const others = h.path.filter((d) => d !== h.first.domain && d !== h.last.domain).length;
+      const end = h.last.domain === h.first.domain ? `went through ${plural(h.path.length - 1, 'other site', 'other sites')} and came back` : `ended on <b>${host(h.last.domain)}</b>${others ? `, by way of ${plural(others, 'other site', 'other sites')}` : ''}`;
+      return `<li><p>Started on <b>${host(h.first.domain)}</b>${h.first.title && h.first.title !== h.first.domain ? ` <span class="hint">${e(h.first.title.length > 80 ? `${h.first.title.slice(0, 75).trimEnd()}…` : h.first.title)}</span>` : ''}, ${end}.</p><p class="bmeta"><span>${e(when(h.start))}</span><span>${min(h.focused_ms)}</span><span>most of it on ${host(h.most.domain)} (${min(h.most.ms)})</span></p></li>`;
+    })
+    .join('');
+  return `<section class="block"><h2>Rabbit holes</h2><p class="lede">${plural(holes.length, 'sitting', 'sittings')} of half an hour or more that wandered across sites.${t ? ` ${t.n} of them started on ${host(t.domain)}.` : ''}</p><ul class="holes">${rows}</ul></section>`;
+}
+
+/** What the shareable picture shows: totals and kinds only. No site, account, title or post is ever in it. */
+function shareData(p: WeekPanels) {
+  const cs = p.chosen_served.engaged_ms;
+  const known = cs.chosen + cs.served;
+  return {
+    range: shortRange(p),
+    total: min(p.headline.engaged_ms),
+    rows: [
+      ['Chosen by me', known ? pct(cs.chosen / known) : '–'],
+      ['Served by feeds', known ? pct(cs.served / known) : '–'],
+      ['Checks a day', n1(p.headline.checks_per_day)],
+      ['Long reads finished', int(p.headline.long_reads_finished)],
+    ],
+    kinds: kindTotals(p.intake.by_day_kind ?? []).map(([k, g]) => ({ key: k, name: GROUP_NAME[k], ms: g.ms, text: min(g.ms) })),
+  };
+}
+
+async function sharePage(env: Env, settings: Settings, url: URL) {
+  let ws: string;
+  try {
+    ws = resolveWeek(settings, url.searchParams.get('week') ?? undefined, 'last');
+  } catch {
+    ws = addDays(weekStartOf(Date.now(), settings.home_tz), -7);
+  }
+  const p = await computeWeek(env.DB, settings, ws);
+  const d = shareData(p);
+  const alt = `Attention Facts, ${d.range}: time spent ${d.total}. ${d.rows.map(([a, b]) => `${a} ${b}`).join(', ')}. ${d.kinds.map((k) => `${k.name} ${k.text}`).join(', ')}.`;
+  const body = `<div class="title"><h1>Share your week</h1></div>
+${p.has_data ? `<p class="note">A picture with your totals and kinds of content. No sites, accounts or posts are in it, and it’s drawn on this device: nothing is uploaded.</p>
+<canvas id="share-label" width="1080" height="1350" role="img" aria-label="${e(alt)}"></canvas>
+<p><button type="button" class="primary" data-share="save">Save the picture</button> <button type="button" data-share="send" hidden>Share…</button> <a class="btn" href="/app?week=${ws}">Back to the week</a></p>
+<script type="application/json" id="share-json">${JSON.stringify(d).replace(/</g, '\\u003c')}</script>` : '<p class="empty">Nothing was recorded that week, so there is no label to share.</p>'}`;
+  return { title: 'Share your week', body };
+}
+
 async function weekPage(env: Env, settings: Settings, url: URL): Promise<{ title: string; body: string }> {
   let ws: string;
   try {
@@ -984,16 +1094,22 @@ ${coverageNote(p.labels, 'pages and feed posts (topic labels)')}`)}
     : stored?.narrative_note
       ? `<p class="cov">${e(stored.narrative_note)}</p>`
       : '';
+  // Asked about finished weeks; this week's page points at last week until it has been answered.
+  const picks = await worthPicks(env.DB, settings, current ? addDays(ws, -7) : ws);
+  const open = picks.filter((x) => x.worth === null).length;
+  const worth = current ? '' : worthBlock(picks, ws);
+  const ask = current && open ? `<p class="ask"><a href="/app?week=${addDays(ws, -7)}#worth">Was last week worth it?</a> ${plural(open, 'quick question', 'quick questions')}.</p>` : '';
   const heading = current ? 'This week' : ws === addDays(thisWeek, -7) ? 'Last week' : 'Week of';
   const nav = `<div class="title weektitle"><h1>${heading}</h1><nav class="when" aria-label="Weeks"><a href="/app?week=${addDays(ws, -7)}" aria-label="Previous week">‹</a><span>${e(shortRange(p))}</span>${ws < thisWeek ? `<a href="/app?week=${addDays(ws, 7)}" aria-label="Next week">›</a>` : ''}</nav>${ws < thisWeek ? '<a class="btn small back" href="/app">Back to this week</a>' : ''}</div>`;
   const notices = `${p.baseline.building && p.has_data ? `<p class="banner">${e(baselineSentence(p))}</p>` : ''}${budget.reached ? `<p class="banner">The monthly AI budget ($${budget.cap.toFixed(2)}) is used up: labelling is paused until next month. Categories and topics will be partial.</p>` : ''}`;
   const body = `${nav}${notices}
 <div class="report">
-<div class="lead-col"><p class="lead">${keepDurations(leadSentence(p, current))}</p>${!p.has_data && current ? '<p class="letter">Once a paired browser or phone sends something, this page fills in. <a href="/app/devices">Pair a device</a></p>' : letter}</div>
-<div class="facts-col">${factsLabel(p)}</div>
+<div class="lead-col"><p class="lead">${keepDurations(leadSentence(p, current))}</p>${!p.has_data && current ? '<p class="letter">Once a paired browser or phone sends something, this page fills in. <a href="/app/devices">Pair a device</a></p>' : letter}${ask}</div>
+<div class="facts-col">${factsLabel(p)}${p.has_data ? `<p class="cov"><a class="tap" href="/app/share?week=${ws}">Make a picture to share</a></p>` : ''}</div>
 <div class="rest-col">
-<section class="block"><h2>Day by day</h2>${dayBars(p)}</section>
+${worth}<section class="block"><h2>Day by day</h2>${dayBars(p)}</section>
 <section class="block"><h2>Where the time went</h2>${sourceList(p)}</section>
+${rabbitBlock(await rabbitHoles(env.DB, settings, ws), settings.home_tz)}
 ${goals}
 ${p.has_data ? `<section class="block"><h2>More detail</h2>${chosen}${checking}${depth}${focus}${range}${intake}${p.quality.mean === null ? '' : quality}${p.freshness.within_48h_share === null ? '' : fresh}</section>` : ''}
 </div></div>`;
@@ -1029,6 +1145,13 @@ async function sourcesPage(env: Env, settings: Settings, url: URL) {
     ws = weekStartOf(now, tz);
   }
   const span = url.searchParams.get('span') === '4w' ? 4 : 1;
+  const earnRows = (await whoEarns(env.DB, now - 28 * 86_400_000, now))
+    .map((x) => {
+      const pf = x.account ? x.source.slice(0, x.source.indexOf(':')) : '';
+      const nameOf = x.account ? x.source.slice(pf.length + 1) : x.source;
+      return `<tr><td class="brk">${x.account ? `${e(pf === 'x' || pf === 'instagram' ? `@${nameOf.replace(/^@/, '')}` : nameOf)} <span class="hint">${e(SOURCE_PLATFORM_NAMES[pf] ?? pf)}</span>` : host(nameOf)}</td><td class="num">${x.yes} of ${x.yes + x.no}</td><td class="num">${x.ms ? spent(x.ms) : '–'}</td></tr>`;
+    })
+    .join('');
   const thisWeek = weekStartOf(now, tz);
   const wb = weekBounds(ws, tz);
   const from = weekBounds(addDays(ws, -7 * (span - 1)), tz).start;
@@ -1130,6 +1253,8 @@ ${sites.length ? `<div class="tablewrap"><table class="src cards"><colgroup><col
 ${accounts.length ? `<div class="tablewrap"><table class="src cards"><colgroup><col><col class="time"><col class="gcol"><col class="vs"><col class="ch"><col class="cat"><col class="tag"></colgroup>
 <thead><tr><th>Account</th><th class="r">Time</th><th class="gcol">Chosen <span class="hint">/</span> served</th><th class="r">Posts seen</th><th class="r ch">You chose</th><th></th><th>Your tag</th></tr></thead>
 <tbody>${accRows}</tbody></table></div>` : '<p class="empty">No feed posts seen yet.</p>'}
+<h2 class="acc" id="earns">Who earns your time</h2>
+${earnRows ? `<p class="note">From your “worth it” answers: the least worth it first, with the last four weeks’ time.</p><div class="tablewrap"><table class="earns"><thead><tr><th>Source</th><th class="r">Worth it</th><th class="r">Time</th></tr></thead><tbody>${earnRows}</tbody></table></div>` : '<p class="empty">Fills in once you have answered “Was it worth it?” at least twice for the same site or account.</p>'}
 </section>${facts}</div>`;
   return { title: 'Sources', body };
 }
@@ -1173,7 +1298,22 @@ function goalRow(t: Partial<Target> & { id: string; kind: Target['kind'] }, stat
   return `<li class="goalrow field" data-goal="${e(t.id)}" data-kind="${t.kind}"><p class="sentence">${sentence}</p><div class="gs">${status}</div><button type="button" class="x" data-action="goal-del" aria-label="Remove this goal">×</button></li>`;
 }
 
-function goalsPage(settings: Settings, p: WeekPanels | null) {
+/** One experiment: what was tried, and a typical day before against a typical day during it. */
+function experimentCard(x: ExperimentResult): string {
+  const state = x.state === 'planned' ? `Starts ${e(shortDay(x.start_day))}` : x.state === 'done' ? 'Finished' : `Day ${Math.min(7, x.days + 1)} of 7`;
+  const rows: [string, (s: NonNullable<ExperimentResult['during']>) => string][] = [
+    ['Time spent', (s) => min(s.minutes)],
+    ['Served by feeds', (s) => min(s.served)],
+    ['Checks', (s) => n1(s.checks)],
+    ...(x.site ? [[x.site, (s) => min(s.site ?? 0)] as [string, (s: NonNullable<ExperimentResult['during']>) => string]] : []),
+  ];
+  const table = x.during
+    ? `<table class="exp"><thead><tr><th>A typical day</th><th class="num">Week before</th><th class="num">${x.state === 'done' ? 'That week' : 'So far'}</th></tr></thead><tbody>${rows.map(([name, f]) => `<tr><td class="brk">${e(name)}</td><td class="num">${x.before ? f(x.before) : '–'}</td><td class="num"><b>${f(x.during!)}</b></td></tr>`).join('')}</tbody></table>${x.before ? '' : '<p class="cov">Nothing was recorded for a full week before it, so there is nothing to compare with.</p>'}`
+    : `<p class="cov">${x.state === 'planned' ? 'The comparison starts after its first full day.' : 'The comparison appears tomorrow, after its first full day.'}</p>`;
+  return `<li class="field"><div class="exph"><b>${e(x.name)}</b><span class="hint">${state}</span><button type="button" class="text small danger" data-exp-del="${e(x.id)}">Remove</button></div>${table}</li>`;
+}
+
+function goalsPage(settings: Settings, p: WeekPanels | null, tried: ExperimentResult[]) {
   const progress = new Map((p ? shownTargets(p) : []).map((t) => [t.id, t]));
   const rows = settings.goals.targets.map((t) => goalRow(t, progress.has(t.id) ? goalStatus(progress.get(t.id)!) : '<span class="nw">from next week</span>')).join('');
   const templates = GOAL_KINDS.map((k) => `<template id="goal-${k.kind}">${goalRow({ id: '', kind: k.kind, ...k.def } as never, '<span class="nw">shown once there is data</span>')}</template>`).join('');
@@ -1187,6 +1327,9 @@ function goalsPage(settings: Settings, p: WeekPanels | null) {
 <section class="sset"><h2>More of</h2><p class="note">Topics you want more of. The week's letter and the Week page say how they did.</p>${topicChips('goals.more_of', settings.goals.more_of)}</section>
 <section class="sset"><h2>Less of</h2><p class="note">Topics you want less of.</p>${topicChips('goals.less_of', settings.goals.less_of)}<p class="note">Topics come from the list in <a href="/app/settings">Settings</a>, under Advanced.</p></section>
 </div>
+<section class="sset" id="experiments"><h2>Experiments</h2><p class="note">Try one change for a week, then see the week before next to it. Nothing is blocked; it only measures.</p>
+<form data-exp class="expform"><label>For a week, I’ll<input type="text" name="name" maxlength="140" required placeholder="keep my phone out of the bedroom" enterkeyhint="done"></label><label>Starting<input type="date" name="start_day" required value="${addDays(localDay(Date.now(), settings.home_tz), 1)}"></label><label>Also watch one site <span class="hint">optional</span><input type="text" name="site" placeholder="example.com" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done"></label><button type="submit">Start</button></form>
+${tried.length ? `<ul class="exps">${tried.map(experimentCard).join('')}</ul>` : ''}</section>
 <script type="application/json" id="settings-json">${JSON.stringify(settings).replace(/</g, '\\u003c')}</script>`;
   return { title: 'Goals', body };
 }
@@ -1408,15 +1551,6 @@ ${deletions.length ? `<details><summary>Recent deletions</summary><div class="ta
   return { title: 'Your data', body };
 }
 
-/** A feed post's address: the one saved with it, else built from its id for the sites whose ids are post ids. Ads and other ids without a page get none. */
-const postUrl = (platform: string, id: string | null | undefined, saved?: string | null): string | null => {
-  if (saved && /^https?:\/\//.test(saved)) return saved;
-  if (!id) return null;
-  if (platform === 'hn' && /^\d+$/.test(id)) return `https://news.ycombinator.com/item?id=${id}`;
-  if (platform === 'x' && /^\d+$/.test(id)) return `https://x.com/i/status/${id}`;
-  if (platform === 'instagram' && /^[A-Za-z0-9_-]{5,}$/.test(id)) return `https://www.instagram.com/p/${id}/`;
-  return null;
-};
 /** A search snippet: escaped, with the matched words (marked [like this] by the database) in bold. */
 const snip = (s: string) => e(s).replace(/\[([^\[\]]{1,80})\]/g, '<mark>$1</mark>');
 async function searchPage(env: Env, url: URL) {
@@ -1447,40 +1581,86 @@ ${r ? `<div class="results"><section><h2>Pages <span class="hint">${count(r.visi
   return { title: 'Search', body };
 }
 
+/** One saved post, with everything you can do to it. */
+function bookmarkRow(b: Awaited<ReturnType<typeof bookmarks>>['bookmarks'][number], tz: string): string {
+  const site = SOURCE_PLATFORM_NAMES[b.platform] ?? cap(b.platform);
+  const who = b.author ? (b.platform === 'x' || b.platform === 'instagram' ? `@${b.author.replace(/^@/, '')}` : b.author) : site;
+  const text = b.text ? (b.text.length > 280 ? `<p class="short">${e(b.text.slice(0, 260).trimEnd())}…</p><details><summary>Show all</summary><p>${e(b.text)}</p></details>` : `<p>${e(b.text)}</p>`) : '<p class="empty">No text kept for this post.</p>';
+  return `<li class="bm g-${groupOf(b.category)}${b.read ? ' isread' : ''}" data-pf="${e(b.platform)}" data-id="${e(b.platform_item_id)}"><label class="pick"><input type="checkbox" data-pick aria-label="Select the post by ${e(who)}"></label><div class="bmain">
+<p class="bmeta"><b>${e(who)}</b> <span>${e(site)}</span> <span>saved ${dateTime(Date.parse(b.saved_at), tz)}</span>${b.category ? ` <span><i class="sw g" aria-hidden="true"></i>${e(cap(b.category))}</span>` : ''}</p>${text}
+<div class="bmtools field">${b.url ? `<a class="btn small" data-bm="open" href="${e(b.url)}" rel="noreferrer noopener" target="_blank">Open on ${e(site)}</a>` : ''}<button type="button" class="small" data-bm="read">${b.read ? 'Mark as unread' : 'Mark as read'}</button><input type="text" class="coll" data-bm="collection" list="collections" maxlength="60" value="${e(b.collection ?? '')}" placeholder="Collection" aria-label="Collection for the post by ${e(who)}" enterkeyhint="done" autocorrect="off"><button type="button" class="text small danger" data-bm="remove">Remove</button></div>
+<details class="bmnote"${b.note ? ' open' : ''}><summary>Note</summary><div class="field"><textarea data-bm="note" rows="2" maxlength="2000" aria-label="Note on the post by ${e(who)}">${e(b.note ?? '')}</textarea></div></details></div></li>`;
+}
+
 async function bookmarksPage(env: Env, settings: Settings, url: URL) {
-  const { results: present } = await env.DB.prepare(`SELECT DISTINCT i.platform FROM item i WHERE i.saved_at IS NOT NULL AND ${SAVE_STANDS} ORDER BY i.platform`).all<{ platform: string }>();
-  const platforms = present.map((x) => x.platform);
-  const platform = url.searchParams.get('platform') ?? '';
-  const pf = platforms.includes(platform) ? platform : '';
-  const cursor = (url.searchParams.get('after') ?? '').slice(0, 100) || undefined;
-  const r = await bookmarks(env.DB, { platform: pf || undefined, limit: 50, cursor, full_text: true });
-  const tz = settings.home_tz;
-  const qs = (o: Record<string, string>) => {
-    const p = new URLSearchParams(Object.entries(o).filter(([, v]) => v));
-    const s = p.toString();
-    return s ? `?${s}` : '';
+  const JOIN = 'FROM item i LEFT JOIN bookmark b ON b.platform = i.platform AND b.platform_item_id = i.platform_item_id';
+  const [present, shelves] = await env.DB.batch([
+    env.DB.prepare(`SELECT i.platform, count(*) AS n, sum(b.read_at IS NULL) AS unread ${JOIN} WHERE ${SAVED_POST} GROUP BY i.platform ORDER BY i.platform`),
+    env.DB.prepare(`SELECT b.collection AS name, count(*) AS n ${JOIN} WHERE ${SAVED_POST} AND b.collection IS NOT NULL GROUP BY b.collection ORDER BY b.collection COLLATE NOCASE`),
+  ]);
+  const platforms = present!.results as { platform: string; n: number; unread: number }[];
+  const collections = shelves!.results as { name: string; n: number }[];
+  const get = (k: string) => (url.searchParams.get(k) ?? '').slice(0, 200);
+  const show = (['read', 'all'].includes(get('show')) ? get('show') : 'unread') as 'unread' | 'read' | 'all';
+  const f = {
+    show: show === 'unread' ? '' : show,
+    platform: platforms.some((p) => p.platform === get('platform')) ? get('platform') : '',
+    collection: collections.some((c) => c.name === get('collection')) ? get('collection') : '',
+    q: get('q').trim(),
+    sort: get('sort') === 'oldest' ? 'oldest' : '',
   };
-  const name = (pl: string) => SOURCE_PLATFORM_NAMES[pl] ?? cap(pl);
-  const filters = platforms.length > 1
-    ? `<span class="seg" role="group" aria-label="Show">${([['', 'All'], ...platforms.map((pl) => [pl, name(pl)])] as [string, string][]).map(([id, label]) => `<a class="segl" href="/app/bookmarks${e(qs({ platform: id }))}"${id === pf ? ' aria-current="page"' : ''}>${e(label)}</a>`).join('')}</span>`
+  const cursor = get('after') || undefined;
+  const args: BookmarksArgs = { platform: f.platform || undefined, collection: f.collection || undefined, q: f.q || undefined, oldest: f.sort === 'oldest', show: show === 'all' ? undefined : show, limit: 50, cursor, full_text: true };
+  const r = await bookmarks(env.DB, args);
+  const link = (o: Record<string, string>) => {
+    const s = new URLSearchParams(Object.entries({ ...f, ...o }).filter(([, v]) => v)).toString();
+    return e(`/app/bookmarks${s ? `?${s}` : ''}`);
+  };
+  const total = platforms.reduce((a, p) => a + p.n, 0);
+  const unread = platforms.reduce((a, p) => a + p.unread, 0);
+  const opt = (v: string, label: string, cur: string) => `<option value="${e(v)}"${v === cur ? ' selected' : ''}>${e(label)}</option>`;
+  const seg = ([['', 'To read', unread], ['read', 'Read', total - unread], ['all', 'All', total]] as [string, string, number][])
+    .map(([v, label, n]) => `<a class="segl" href="${link({ show: v })}"${v === f.show ? ' aria-current="page"' : ''}>${label} ${int(n)}</a>`)
+    .join('');
+  const filtered = !!(f.platform || f.collection || f.q);
+  const rows = r.bookmarks.map((b) => bookmarkRow(b, settings.home_tz)).join('');
+  const empty = cursor
+    ? 'No more bookmarks.'
+    : filtered
+      ? `Nothing saved matches. <a href="${link({ platform: '', collection: '', q: '' })}">Clear the filters</a>`
+      : total && show === 'unread'
+        ? 'Nothing left to read.'
+        : total
+          ? 'Nothing marked as read yet.'
+          : 'Nothing saved yet. Save a post on X or Instagram, with its own bookmark button or Quiet Feed’s Save, and it lands here.';
+  const tools = total
+    ? `<div class="bmbar1"><span class="seg" role="group" aria-label="Show">${seg}</span>
+<form method="get" action="/app/bookmarks" role="search" class="bmfind">${f.show ? `<input type="hidden" name="show" value="${f.show}">` : ''}<input type="search" name="q" value="${e(f.q)}" placeholder="Find in bookmarks" aria-label="Find in bookmarks" enterkeyhint="search" autocapitalize="none" autocorrect="off">${platforms.length > 1 ? `<select name="platform" aria-label="Site">${opt('', 'All sites', f.platform)}${platforms.map((p) => opt(p.platform, SOURCE_PLATFORM_NAMES[p.platform] ?? cap(p.platform), f.platform)).join('')}</select>` : ''}${collections.length ? `<select name="collection" aria-label="Collection">${opt('', 'All collections', f.collection)}${collections.map((c) => opt(c.name, `${c.name} (${c.n})`, f.collection)).join('')}</select>` : ''}<select name="sort" aria-label="Order">${opt('', 'Newest first', f.sort)}${opt('oldest', 'Oldest first', f.sort)}</select><button type="submit">Show</button></form></div>`
     : '';
-  const rows = r.bookmarks
-    .map((b) => {
-      const who = b.author ? (b.platform === 'x' || b.platform === 'instagram' ? `@${b.author.replace(/^@/, '')}` : b.author) : name(b.platform);
-      const href = postUrl(b.platform, b.platform_item_id, b.url);
-      const link = href ? `<a href="${e(href)}" rel="noreferrer noopener" target="_blank">Open on ${e(name(b.platform))}</a>` : '';
-      const text = b.text ? (b.text.length > 280 ? `<p class="short">${e(b.text.slice(0, 260).trimEnd())}…</p><details><summary>Show all</summary><p>${e(b.text)}</p></details>` : `<p>${e(b.text)}</p>`) : '<p class="empty">No text kept for this post.</p>';
-      return `<li class="g-${groupOf(b.category)}"><p class="bmeta"><b>${e(who)}</b> <span>${e(name(b.platform))}</span> <span>saved ${dateTime(Date.parse(b.saved_at), tz)}</span>${b.category ? ` <span><i class="sw g" aria-hidden="true"></i>${e(cap(b.category))}</span>` : ''}</p>${text}${link ? `<p class="blink">${link}</p>` : ''}</li>`;
+  const body = `<div class="title"><h1>Bookmarks</h1></div>${tools}
+<datalist id="collections">${collections.map((c) => `<option value="${e(c.name)}"></option>`).join('')}</datalist>
+${rows ? `<ul class="bookmarks shelf">${rows}</ul>
+<div id="bulk" role="group" aria-label="Selected posts" hidden><b aria-live="polite"></b><button type="button" class="small" data-bulk="read">Mark as read</button><button type="button" class="small" data-bulk="unread">Mark as unread</button><input type="text" class="coll" list="collections" maxlength="60" placeholder="Collection" aria-label="Collection for the selected posts" enterkeyhint="done" autocorrect="off"><button type="button" class="small" data-bulk="collection">Move</button><button type="button" class="text small danger" data-bulk="remove">Remove</button></div>` : `<p class="empty">${empty}</p>`}
+${r.next_cursor ? `<p><a class="btn" href="${link({ after: r.next_cursor })}">${f.sort ? 'Newer' : 'Older'}</a></p>` : ''}`;
+  return { title: 'Bookmarks', body };
+}
+
+const spent = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : min(ms));
+
+/** The week's "Was it worth it?" list. The answers save as you press; pressing an answer again takes it back. */
+function worthBlock(picks: WorthPick[], week: string): string {
+  if (!picks.length) return '';
+  const done = picks.filter((p) => p.worth !== null).length;
+  const rows = picks
+    .map((p) => {
+      const author = p.platform ? p.source.slice(p.platform.length + 1) : '';
+      const who = p.platform ? (author ? `${p.platform === 'x' || p.platform === 'instagram' ? '@' : ''}${author.replace(/^@/, '')} on ${SOURCE_PLATFORM_NAMES[p.platform] ?? cap(p.platform)}` : SOURCE_PLATFORM_NAMES[p.platform] ?? cap(p.platform)) : p.source;
+      const title = p.title || `A post by ${who}`;
+      const btn = (v: boolean, label: string) => `<button type="button" class="small" data-worth="${v}" aria-pressed="${p.worth === v}">${label}</button>`;
+      return `<li data-type="${p.target_type}" data-target="${e(p.target)}"><div class="wt">${p.href ? `<a href="${e(p.href)}" rel="noreferrer noopener" target="_blank">${e(title)}</a>` : `<span>${e(title)}</span>`}<p class="bmeta"><span>${e(who)}</span><span>${spent(p.ms)}</span></p></div><span class="yn" role="group" aria-label="Worth it? ${e(title.slice(0, 80))}">${btn(true, 'Yes')}${btn(false, 'No')}</span></li>`;
     })
     .join('');
-  const empty = cursor
-    ? '<p class="empty">No more bookmarks.</p>'
-    : '<p class="empty">Nothing saved yet. Posts you save with Quiet Feed’s Save on X or Instagram land here.</p>';
-  const body = `<div class="title"><h1>Bookmarks</h1></div>
-<div class="subbar"><span>Posts you saved with Quiet Feed, newest first. Text follows your text settings.</span>${filters}</div>
-${rows ? `<ul class="bookmarks">${rows}</ul>` : empty}
-${r.next_cursor ? `<p><a class="btn" href="/app/bookmarks${e(qs({ platform: pf, after: r.next_cursor }))}">Older</a></p>` : ''}`;
-  return { title: 'Bookmarks', body };
+  return `<section class="block" id="worth"><h2>Was it worth it?</h2><p class="lede"><span id="worth-n">${done}</span> of ${picks.length} answered. These took some of your longest time this week. Would you spend it again?</p><ul class="worthlist" data-week="${e(week)}">${rows}</ul></section>`;
 }
 
 // ------------------------------------------------------------------------------------------- entry
@@ -1504,7 +1684,7 @@ export async function handleDashboard(request: Request, env: Env, path: string):
       page = await sourcesPage(env, settings, url);
       break;
     case '/app/goals':
-      page = goalsPage(settings, await computeWeek(env.DB, settings));
+      page = goalsPage(settings, await computeWeek(env.DB, settings), await experiments(env.DB, settings));
       break;
     case '/app/devices':
       page = await devicesPage(env, settings, identity.email);
@@ -1521,6 +1701,9 @@ export async function handleDashboard(request: Request, env: Env, path: string):
     case '/app/search':
       page = await searchPage(env, url);
       break;
+    case '/app/share':
+      page = await sharePage(env, settings, url);
+      break;
     case '/app/bookmarks':
       page = await bookmarksPage(env, settings, url);
       break;
@@ -1528,7 +1711,7 @@ export async function handleDashboard(request: Request, env: Env, path: string):
       const ws = addDays(weekStartOf(Date.now(), settings.home_tz), -7);
       const p = await computeWeek(env.DB, settings, ws);
       const stored = await getStoredSummary(env.DB, ws);
-      const mail = renderWeeklyEmail(env.PUBLIC_ORIGIN, p, { narrative: stored?.narrative ?? null, question: stored?.question ?? null, note: stored?.narrative_note ?? 'The narrative is written on Monday morning.' });
+      const mail = renderWeeklyEmail(env.PUBLIC_ORIGIN, p, { narrative: stored?.narrative ?? null, question: stored?.question ?? null, note: stored?.narrative_note ?? 'The narrative is written on Monday morning.' }, await weeklyExtras(env.DB, settings, ws));
       return new Response(mail.html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'", 'Cache-Control': 'no-store' } });
     }
     default:

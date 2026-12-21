@@ -5,7 +5,9 @@ import type { Env } from './env';
 import { type WeekPanels, computeWeek, narrativeFacts, shownTargets } from './panels';
 import type { Settings } from './settings';
 import { addDays, formatClock, formatMinutes, weekStartOf } from './time';
+import { bookmarks } from './queries';
 import { escapeHtml } from './util';
+import { worthPicks } from './worth';
 
 export interface StoredSummary {
   week_start: string;
@@ -63,10 +65,28 @@ export function baselineSentence(p: WeekPanels): string {
   return 'Compared with your own average over the previous 4 weeks.';
 }
 
+export interface WeeklyExtras {
+  /** Unanswered "was it worth it?" questions about the week. */
+  worth: number;
+  /** The oldest saved posts you never opened. */
+  unopened: { who: string; text: string; url: string | null }[];
+}
+
+export async function weeklyExtras(db: D1Database, settings: Settings, weekStart: string): Promise<WeeklyExtras> {
+  const picks = await worthPicks(db, settings, weekStart);
+  const { bookmarks: saved } = await bookmarks(db, { show: 'unopened', oldest: true, limit: 3 });
+  const short = (s: string) => (s.length > 120 ? `${s.slice(0, 110).trimEnd()}…` : s);
+  return {
+    worth: picks.filter((p) => p.worth === null).length,
+    unopened: saved.map((b) => ({ who: b.author ? `@${b.author.replace(/^@/, '')}` : b.platform === 'x' ? 'X' : 'Instagram', text: short(b.text ?? ''), url: b.url })),
+  };
+}
+
 export function renderWeeklyEmail(
   origin: string,
   p: WeekPanels,
-  narrative: { narrative: string | null; question: string | null; note: string | null }
+  narrative: { narrative: string | null; question: string | null; note: string | null },
+  extras: WeeklyExtras = { worth: 0, unopened: [] }
 ): { subject: string; text: string; html: string } {
   const base = origin.replace(/\/$/, '');
   const range = `${fmtDay(p.days[0]!)} – ${fmtDay(p.days[6]!)}`;
@@ -105,6 +125,8 @@ export function renderWeeklyEmail(
     ...(narrative.note ? [narrative.note, ''] : []),
     ...(narrative.question ? ['A question for the week:', narrative.question, ''] : []),
     ...(goals.length ? ['Goals', ...goals.map((g) => `- ${g}`), ''] : []),
+    ...(extras.worth ? [`Was it worth it? ${extras.worth} quick question${extras.worth === 1 ? '' : 's'}: ${link}#worth`, ''] : []),
+    ...(extras.unopened.length ? ['Saved, never opened', ...extras.unopened.map((b) => `- ${b.who}${b.text ? `: ${b.text}` : ''}${b.url ? ` ${b.url}` : ''}`), `Read them or let them go: ${base}/app/bookmarks?sort=oldest`, ''] : []),
     `See the whole week: ${link}`,
   ].join('\n');
 
@@ -149,6 +171,8 @@ ${label}
 ${firstCheck ? `<p style="margin:0 0 16px;font-size:15px">${escapeHtml(firstCheck)}</p>` : ''}
 ${narrative.question ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 20px"><tr><td style="padding:10px 0 0;border-top:1.5px solid #000000"><p style="margin:0 0 4px;font-size:14px;line-height:1.3;font-weight:700;color:#454545">A question for the week</p><p style="margin:0;font-size:18px;line-height:1.4;font-weight:700">${escapeHtml(narrative.question)}</p></td></tr></table>` : ''}
 ${goals.length ? `<h2 style="margin:20px 0 0;padding:10px 0 4px;border-top:1.5px solid #000000;font-size:20px;line-height:1.2;font-weight:900;color:#000000">Goals</h2><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;margin:0 0 16px">${goals.map((g) => `<tr><td style="padding:6px 0;border-bottom:1px solid #d4d4d4;font-size:15px;line-height:1.4;word-break:break-word">${escapeHtml(g)}</td></tr>`).join('')}</table>` : ''}
+${extras.unopened.length ? `<h2 style="margin:20px 0 0;padding:10px 0 4px;border-top:1.5px solid #000000;font-size:20px;line-height:1.2;font-weight:900;color:#000000">Saved, never opened</h2><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;margin:0 0 8px">${extras.unopened.map((b) => `<tr><td style="padding:6px 0;border-bottom:1px solid #d4d4d4;font-size:15px;line-height:1.4;word-break:break-word"><b>${b.url ? `<a href="${escapeHtml(b.url)}" style="color:#000000">${escapeHtml(b.who)}</a>` : escapeHtml(b.who)}</b> ${escapeHtml(b.text)}</td></tr>`).join('')}</table><p style="margin:0 0 16px;font-size:14px"><a href="${escapeHtml(`${base}/app/bookmarks?sort=oldest`)}" style="color:#000000">Read them or let them go</a></p>` : ''}
+${extras.worth ? `<p style="margin:20px 0 0;font-size:17px;font-weight:700"><a href="${escapeHtml(`${link}#worth`)}" style="color:#000000">Was it worth it?</a> <span style="font-weight:400">${extras.worth} quick question${extras.worth === 1 ? '' : 's'} about your week.</span></p>` : ''}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0"><tr><td bgcolor="#000000" style="background:#000000"><a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 20px;font-size:15px;line-height:20px;font-weight:800;color:#ffffff;background:#000000;text-decoration:none;${sans}">See the whole week</a></td></tr></table>
 <p style="margin:0;padding:12px 0 0;border-top:1px solid #d4d4d4;color:#454545;font-size:12px;line-height:1.5">Sent by your own Rot Report server. Nothing in this email tracks whether you opened it.</p>
 </td></tr></table>
@@ -198,7 +222,7 @@ export async function runWeeklySummary(
   }
   if (!settings.schedule.email_enabled) return { status: 'email_off', week_start: weekStart };
   try {
-    await sendEmail(env, renderWeeklyEmail(env.PUBLIC_ORIGIN, panels, narrative));
+    await sendEmail(env, renderWeeklyEmail(env.PUBLIC_ORIGIN, panels, narrative, await weeklyExtras(db, settings, weekStart)));
     await db.prepare('UPDATE weekly_summary SET email_sent_at = ? WHERE week_start = ?').bind(now, weekStart).run();
     return { status: 'sent', week_start: weekStart };
   } catch (e) {

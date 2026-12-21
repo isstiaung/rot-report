@@ -54,7 +54,7 @@ function createServer() {
     'bookmarks',
     {
       description:
-        'Posts the user saved (bookmarked with Quiet Feed\'s Save), newest first: platform, author, text, link, when saved, labels. Paginated.',
+        'Posts the user saved (Quiet Feed\'s Save, or the bookmark button on X or Instagram), newest first: platform, author, text, link, when saved, labels, and whether they read or opened it, its collection and their note. Paginated.',
       inputSchema: { platform: z.string().optional().describe('Site id: x or instagram'), ...page },
       annotations: ro,
     },

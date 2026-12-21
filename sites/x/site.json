@@ -120,8 +120,8 @@
     "default_kind": "post",
     "actions": [
       { "selector": "[data-testid='like'], [data-engagement-action='like'] button", "action": "like" },
-      { "selector": "[data-testid='removeBookmark'], [data-engagement-action='bookmark'] button[aria-pressed='true']", "action": "unsave" },
-      { "selector": "[data-testid='bookmark'], [data-engagement-action='bookmark'] button", "action": "save" },
+      { "selector": "[data-testid='removeBookmark'], [data-engagement-action='bookmark'] button[aria-pressed='true'], button[aria-label='Bookmark'][aria-pressed='true'], button[aria-label='Remove bookmark'], button[aria-label='Bookmarked']", "action": "unsave" },
+      { "selector": "[data-testid='bookmark'], [data-engagement-action='bookmark'] button, button[aria-label='Bookmark']", "action": "save" },
       { "selector": "[data-testid='reply'], [data-engagement-action='reply'] button", "action": "reply" },
       { "selector": "a[href]", "action": "open" }
     ]

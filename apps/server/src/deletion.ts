@@ -99,6 +99,9 @@ export async function forget(db: D1Database, type: ForgetType, target: string, n
       db.prepare('DELETE FROM focus_span'),
       db.prepare('DELETE FROM visit'),
       db.prepare('DELETE FROM label'),
+      db.prepare('DELETE FROM worth'),
+      db.prepare('DELETE FROM bookmark'),
+      db.prepare('DELETE FROM experiment'),
       db.prepare('DELETE FROM ai_request'),
       db.prepare('DELETE FROM aggregate_daily'),
       db.prepare('DELETE FROM weekly_summary'),
@@ -117,7 +120,27 @@ export async function forget(db: D1Database, type: ForgetType, target: string, n
         [...c.item[1], ...c.item[1]]
       )
     );
+    // Your answers and bookmark notes about posts that disappear everywhere.
+    stmts.push(
+      q(
+        `DELETE FROM worth WHERE target_type = 'item' AND target IN (SELECT platform || ':' || platform_item_id FROM item WHERE ${c.item[0]})
+         AND target NOT IN (SELECT platform || ':' || platform_item_id FROM item WHERE NOT (${c.item[0]}))`,
+        [...c.item[1], ...c.item[1]]
+      ),
+      q(
+        `DELETE FROM bookmark WHERE platform || ':' || platform_item_id IN (SELECT platform || ':' || platform_item_id FROM item WHERE ${c.item[0]})
+         AND platform || ':' || platform_item_id NOT IN (SELECT platform || ':' || platform_item_id FROM item WHERE NOT (${c.item[0]}) AND saved_at IS NOT NULL)`,
+        [...c.item[1], ...c.item[1]]
+      )
+    );
     if (c.visit) {
+      stmts.push(
+        q(
+          `DELETE FROM worth WHERE target_type = 'url' AND target IN (SELECT url FROM visit WHERE ${c.visit[0]})
+           AND target NOT IN (SELECT url FROM visit WHERE NOT (${c.visit[0]}))`,
+          [...c.visit[1], ...c.visit[1]]
+        )
+      );
       // URL labels whose URL has no remaining visit.
       stmts.push(
         q(
@@ -137,6 +160,7 @@ export async function forget(db: D1Database, type: ForgetType, target: string, n
     stmts.push(q(`DELETE FROM item WHERE ${c.item[0]}`, c.item[1]));
     if (c.span) stmts.push(q(`DELETE FROM focus_span WHERE ${c.span[0]}`, c.span[1]));
     if (c.visit) stmts.push(q(`DELETE FROM visit WHERE ${c.visit[0]}`, c.visit[1]));
+    if (type === 'domain') stmts.push(q(`UPDATE experiment SET site = NULL WHERE site = ? OR site LIKE ?`, [target, `%.${target}`]));
     if (type === 'domain') stmts.push(q(`DELETE FROM label WHERE target_type = 'domain' AND (target = ? OR target LIKE ?)`, [target, `%.${target}`]));
     if (type === 'account') stmts.push(q(`DELETE FROM label WHERE target_type = 'account' AND target = ?`, [target]));
     for (const d of days) stmts.push(q('DELETE FROM aggregate_daily WHERE day = ?', [d]));

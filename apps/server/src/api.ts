@@ -3,6 +3,7 @@ import { budgetState, pollBatches, submitLabelBatch } from './ai';
 import { computeAggregatesForDay, runCanary } from './daily';
 import { forget, normalizeForget } from './deletion';
 import type { Env } from './env';
+import { createExperiment } from './experiments';
 import { exportCsv, exportJson } from './export';
 import { getIdentity } from './identity';
 import { applyRulesAndLists, importList, isCategory, normalizeTagTarget, setUserTag, writeLabels, type TargetType } from './labels';
@@ -10,10 +11,12 @@ import { resolveWeek } from './mcp-tools';
 import { computeWeek } from './panels';
 import { search } from './queries';
 import { loadSettings, saveSettings } from './settings';
+import { changeShelf, parseShelfChange } from './shelf';
 import { addDays, localDay, parseInstant } from './time';
 import { createMachineToken, createPairingCode, listMachineTokens, revokeMachineToken } from './tokens';
 import { errorJson, json, notFound } from './util';
 import { getStoredSummary, runWeeklySummary } from './weekly';
+import { setWorth } from './worth';
 import { replaceBackupsAfterForget, runBackup } from './backup';
 
 /** State-changing calls must be same-origin JSON: blocks CSRF through the Access cookie. */
@@ -143,6 +146,29 @@ export async function handleApi(request: Request, env: Env, path: string, ctx?: 
       fields.valued = b.valued;
     }
     await writeLabels(db, b.target_type as TargetType, [{ target: b.target, fields }], 'user');
+    return json({ ok: true });
+  }
+
+  // ---------------------------------------------------------------- worth it, bookmarks
+  if (path === '/api/worth' && m === 'POST') {
+    const b = await body(request);
+    if (!(await setWorth(db, { target_type: b.target_type, target: b.target, worth: b.worth, week: b.week }))) return errorJson('invalid_answer', 400);
+    return json({ ok: true });
+  }
+  if (path === '/api/bookmarks' && m === 'POST') {
+    const c = parseShelfChange(await body(request));
+    if (!c) return errorJson('invalid_bookmark_change', 400);
+    await changeShelf(db, c.posts, c.change);
+    return json({ ok: true });
+  }
+
+  if (path === '/api/experiments' && m === 'POST') {
+    if (!(await createExperiment(db, await body(request)))) return errorJson('invalid_experiment', 400, 'Say what you will try, and give a start day. The site is optional, like example.com.');
+    return json({ ok: true }, 201);
+  }
+  const exp = /^\/api\/experiments\/([0-9a-f-]{36})$/.exec(path);
+  if (exp && m === 'DELETE') {
+    await db.prepare('DELETE FROM experiment WHERE id = ?').bind(exp[1]).run();
     return json({ ok: true });
   }
 
