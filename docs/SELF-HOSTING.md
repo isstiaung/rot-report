@@ -10,7 +10,7 @@ Everything is yours: your Cloudflare account, your data, your Claude API key, an
 
 ## What you need
 
-- A Cloudflare account with a domain on it. These steps use `rotreport.example.com`.
+- A Cloudflare account on the Workers Paid plan, with a domain on it. These steps use `rotreport.example.com`. The free plan is not enough: see Costs.
 - Node 22 and `npx wrangler login`.
 - Optional: a Claude API key, for category labels and the weekly narrative. Without one, everything else still works.
 - Optional: a GitHub fork, so CI builds extension releases for you.
@@ -146,4 +146,4 @@ Search indexes rebuild during the restore. Claude connections (OAuth grants) are
 
 ## Costs
 
-The Worker, D1, KV, R2 and Email Sending fit in Cloudflare's free tiers for one person. Claude usage is billed to your API account and capped by the monthly budget in Settings: nightly labeling runs as a discounted batch job, and there's one weekly narrative.
+The server needs Cloudflare's Workers Paid plan (5 US dollars a month when this was written; check Cloudflare's pricing page). The free plan allows 10 ms of processor time per request, and the nightly labeling and the weekly numbers can need a few seconds. One person's use of the Worker, D1, KV, R2 and Email Sending fits inside what that plan includes. Claude usage is billed to your API account and capped by the monthly budget in Settings: nightly labeling runs as a discounted batch job, and there's one weekly narrative.
