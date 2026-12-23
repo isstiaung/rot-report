@@ -2,7 +2,7 @@
   "$schema": "../../spec/site-definition.schema.json",
   "id": "x",
   "name": "X",
-  "version": "2026.12.23-1",
+  "version": "2026.12.23-2",
   "min_core": "0.1.10",
   "hosts": ["x.com", "twitter.com"],
   "keep_params": [
@@ -50,6 +50,8 @@
   "private_surfaces": [
     { "path": "^/messages(?:/|$)" },
     { "path": "^/i/chat(?:/|$)" },
+    { "path": "^/i/flow(?:/|$)" },
+    { "path": "^/account/access(?:/|$)" },
     { "selector_exists": "[data-testid='DMDrawer'] [data-testid='DmScrollerContainer'], [data-testid='DMDrawer'] [data-testid='dmComposerTextInput'], [data-testid='DMDrawer'] [data-testid='conversation'], [data-testid='DMDrawer'] [data-testid='DmActivityContainer']" }
   ],
   "items": {

@@ -6,6 +6,7 @@ import type { HooksMap, SurfaceMatch } from './adapter/hooks';
 import { Adapter, adapterFor, hostMatches, type PageEnv } from './adapter/runtime';
 import { SERVED_KINDS, type DefAction, type LayoutId, type SiteDefinition } from './adapter/types';
 import { validateDefinition } from './adapter/validate';
+import { privacyFloorOk } from './definitions-verify';
 import { EngagedClock } from './engaged-clock';
 import { ItemTracker, type TrackedItem } from './item-tracker';
 import { analyzePage, mainContent, scrollPct } from './page';
@@ -197,6 +198,11 @@ export function createCollector(opts: CollectorOptions): Collector {
   let rejected: Array<{ id: string; errors: string[] }> = [];
   /** Hosts of the definitions this core can't use: nothing is recorded there. */
   let unusableHosts: string[] = [];
+  /**
+   * The definitions the collector started with, by site id (0.1.12). A later update may add private pages to a site,
+   * never drop one or drop the site: whatever can reach `updateDefinitions` can't open up a page that was private.
+   */
+  let floor: Map<string, SiteDefinition> | null = null;
 
   let started = false;
   let visit: Visit | null = null;
@@ -230,7 +236,13 @@ export function createCollector(opts: CollectorOptions): Collector {
     unusableHosts = [];
     for (const d of defs) {
       const r = validateDefinition(d);
-      const errors = !r.ok ? r.errors : semverLte(r.def.min_core, COLLECTOR_VERSION) ? null : [`needs core ${r.def.min_core}`];
+      const errors = !r.ok
+        ? r.errors
+        : !semverLte(r.def.min_core, COLLECTOR_VERSION)
+          ? [`needs core ${r.def.min_core}`]
+          : floor && !privacyFloorOk(r.def, floor.get(r.def.id))
+            ? ['drops a private page of the definition it replaces']
+            : null;
       if (r.ok && !errors) {
         adapters.push(new Adapter(r.def, hooks[r.def.id] ?? {}));
         continue;
@@ -239,6 +251,13 @@ export function createCollector(opts: CollectorOptions): Collector {
       // The site is not measured as a plain web page instead: that would record the pages its definition keeps private.
       const hosts = (d as { hosts?: unknown } | null)?.hosts;
       if (Array.isArray(hosts)) for (const h of hosts) if (typeof h === 'string' && h) unusableHosts.push(h.toLowerCase());
+    }
+    if (!floor) {
+      floor = new Map();
+      for (const a of adapters) floor.set(a.def.id, a.def);
+    } else {
+      // A site the collector started with and the update leaves out is not measured as a plain web page either.
+      for (const [id, def] of floor) if (!adapters.some((a) => a.def.id === id)) unusableHosts.push(...def.hosts.map((h) => h.toLowerCase()));
     }
   }
 
@@ -1010,7 +1029,8 @@ export function createCollector(opts: CollectorOptions): Collector {
       let url: string | undefined;
       try {
         const u = new URL(String(save.url));
-        if ((u.protocol === 'https:' || u.protocol === 'http:') && v.adapter.matchesHost(u.hostname)) url = normalizeUrl(u.href, []) || undefined;
+        // Only a plain https link on the site itself is kept (0.1.12): no port, no user, no other scheme.
+        if (u.protocol === 'https:' && !u.port && !u.username && !u.password && v.adapter.matchesHost(u.hostname)) url = normalizeUrl(u.href, []) || undefined;
       } catch {
         /* no usable link: still a save */
       }

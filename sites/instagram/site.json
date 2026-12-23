@@ -2,7 +2,7 @@
   "$schema": "../../spec/site-definition.schema.json",
   "id": "instagram",
   "name": "Instagram",
-  "version": "2026.12.22-1",
+  "version": "2026.12.23-1",
   "min_core": "0.1.10",
   "hosts": ["instagram.com"],
   "keep_params": [
@@ -33,6 +33,8 @@
   ],
   "private_surfaces": [
     { "path": "^/direct(?:/|$)" },
+    { "path": "^/accounts(?:/|$)" },
+    { "path": "^/challenge(?:/|$)" },
     { "selector_exists": "[role='dialog'] a[href^='/direct/t/'], [aria-label='Direct messaging'], [aria-label='Messages'] a[href^='/direct/t/']" },
     {
       "all": [

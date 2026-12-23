@@ -92,7 +92,7 @@ export const DEFAULT_EXCLUDED_HOSTS: readonly string[] = [
 
 /** Path segments that mark auth, account-recovery, one-time-link or payment pages on any host. */
 const SENSITIVE_PATH =
-  /\/(login|log-in|signin|sign-in|signup|sign-up|oauth|authorize|auth|sso|saml|password|reset|reset-password|password-reset|forgot-password|forgot|magic|magic-link|magiclink|invite|invitation|verify|verify-email|email-verification|confirm|confirmation|activate|unsubscribe|2fa|mfa|otp|checkout|payment|payments|billing)(\/|$|\?)/i;
+  /\/(login|log-in|signin|sign-in|signup|sign-up|oauth|authorize|auth|sso|saml|password|reset|reset-password|password-reset|forgot-password|reset_password|password_reset|forgot_password|forgot|magic|magic-link|magic_link|magiclink|invite|invitation|verify|verify-email|verify_email|email-verification|confirm|confirmation|activate|unsubscribe|2fa|mfa|otp|checkout|payment|payments|billing)(\/|$|\?)/i;
 
 /**
  * Hosts that look like banks or health portals: the keyword anywhere in a host label (hdfcbank.com, mybank.example.com,
