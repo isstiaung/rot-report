@@ -1,5 +1,6 @@
 /** "Forget" (PRD §11.6): cascade to items, spans, labels, aggregates, summaries and FTS, then write a tombstone. */
 import { PLATFORM_HOSTS } from './settings';
+import { DROP_ORPHAN_SHELF_ROWS } from './shelf';
 import { addDays, isDay, mondayOf } from './time';
 
 export type ForgetType = 'visit' | 'domain' | 'account' | 'day' | 'all';
@@ -120,17 +121,22 @@ export async function forget(db: D1Database, type: ForgetType, target: string, n
         [...c.item[1], ...c.item[1]]
       )
     );
-    // Your answers and bookmark notes about posts that disappear everywhere.
+    // Your answers about posts that disappear everywhere.
     stmts.push(
       q(
         `DELETE FROM worth WHERE target_type = 'item' AND target IN (SELECT platform || ':' || platform_item_id FROM item WHERE ${c.item[0]})
          AND target NOT IN (SELECT platform || ':' || platform_item_id FROM item WHERE NOT (${c.item[0]}))`,
         [...c.item[1], ...c.item[1]]
-      ),
+      )
+    );
+    // A save that was taken back stays taken back: when the row that holds the undo goes, the post's other rows keep it,
+    // so forgetting a visit or a day never brings an old save back.
+    const samePost = 'u.platform = item.platform AND u.platform_item_id = item.platform_item_id';
+    stmts.push(
       q(
-        `DELETE FROM bookmark WHERE platform || ':' || platform_item_id IN (SELECT platform || ':' || platform_item_id FROM item WHERE ${c.item[0]})
-         AND platform || ':' || platform_item_id NOT IN (SELECT platform || ':' || platform_item_id FROM item WHERE NOT (${c.item[0]}) AND saved_at IS NOT NULL)`,
-        [...c.item[1], ...c.item[1]]
+        `UPDATE item SET unsaved_at = max(coalesce(unsaved_at, -1), (SELECT max(u.unsaved_at) FROM item u WHERE ${samePost} AND (${c.item[0]})))
+         WHERE coalesce((${c.item[0]}), 0) = 0 AND EXISTS (SELECT 1 FROM item u WHERE ${samePost} AND u.unsaved_at IS NOT NULL AND (${c.item[0]}))`,
+        [...c.item[1], ...c.item[1], ...c.item[1]]
       )
     );
     if (c.visit) {
@@ -158,6 +164,8 @@ export async function forget(db: D1Database, type: ForgetType, target: string, n
       );
     }
     stmts.push(q(`DELETE FROM item WHERE ${c.item[0]}`, c.item[1]));
+    // Read state, notes and collections of posts with no save left.
+    stmts.push(db.prepare(DROP_ORPHAN_SHELF_ROWS));
     if (c.span) stmts.push(q(`DELETE FROM focus_span WHERE ${c.span[0]}`, c.span[1]));
     if (c.visit) stmts.push(q(`DELETE FROM visit WHERE ${c.visit[0]}`, c.visit[1]));
     if (type === 'domain') stmts.push(q(`UPDATE experiment SET site = NULL WHERE site = ? OR site LIKE ?`, [target, `%.${target}`]));

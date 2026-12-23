@@ -2,9 +2,10 @@
 // service worker. Exclusions are applied inside the collector; obviously excluded hosts are
 // skipped here first so they cost nothing.
 import { browser } from 'wxt/browser';
-import { createCollector, exclusionReason, type CaptureRecord } from '@info-diet/core';
+import { createCollector, exclusionReason } from '@info-diet/core';
 import { bundledHooks } from '../../../sites/index';
 import { openerFromClick } from '../lib/opener';
+import { createOutbox } from '../lib/outbox';
 import { PING } from '../lib/reinject';
 import type { Bootstrap, ToContent, ToSw } from '../lib/types';
 
@@ -62,42 +63,16 @@ async function run(ctx: { isInvalid: boolean; onInvalidated(cb: () => void): voi
   let collector: Collector | null = null;
   let boot: Bootstrap | null = null;
 
-  // ---- record shipping ------------------------------------------------------------
-  let queue: CaptureRecord[] = [];
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  // ---- record shipping (lib/outbox.ts) ----------------------------------------------
+  const outbox = createOutbox({
+    send: (records) => send({ type: 'records', records, page: { url: location.href, title: document.title, visible: document.visibilityState === 'visible' } }),
+    invalid: () => ctx.isInvalid,
+    hidden: () => document.visibilityState === 'hidden',
+  });
   /** Sends queued records to the worker; resolves once it has them. */
-  const flushQueue = (): Promise<void> => {
-    if (timer) clearTimeout(timer);
-    timer = undefined;
-    if (!queue.length || ctx.isInvalid) return Promise.resolve();
-    const records = queue;
-    queue = [];
-    const page = { url: location.href, title: document.title, visible: document.visibilityState === 'visible' };
-    return send({ type: 'records', records, page }).then(
-      () => undefined,
-      (e) => {
-        // The worker may be restarting; put them back once and try on the next flush.
-        if (!ctx.isInvalid) queue = records.concat(queue).slice(-2000);
-        throw e;
-      },
-    );
-  };
-  const flushQuietly = () => void flushQueue().catch(() => {});
-  let microtask = false;
-  const sink = (r: CaptureRecord) => {
-    queue.push(r);
-    if (document.visibilityState === 'hidden') {
-      // Hidden or unloading: there may be no "later". The collector emits a visit, its items and
-      // spans synchronously in one go, so send them together right after it returns.
-      if (!microtask) {
-        microtask = true;
-        queueMicrotask(() => {
-          microtask = false;
-          flushQuietly();
-        });
-      }
-    } else timer ??= setTimeout(flushQuietly, 1000);
-  };
+  const flushQueue = outbox.flush;
+  const flushQuietly = outbox.flushQuietly;
+  const sink = outbox.push;
 
   // ---- start / stop -------------------------------------------------------------------
   const start = (b: Bootstrap) => {

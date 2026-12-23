@@ -95,7 +95,12 @@ async function render() {
   const active = (local[K.activeDefinitions] as ActiveDefinition[] | undefined) ?? [];
   const label = { remote: 'server (verified)', 'last-good': 'last good from server', bundled: 'bundled with this build' } as const;
   $('#defs').innerHTML =
-    active.map((d) => `<tr><td>${esc(d.id)}</td><td class="mono">${esc(d.version)}</td><td>${label[d.source]}</td></tr>`).join('') ||
+    active
+      .map((d) => {
+        const off = d.needsCore ? `. Not in use: it needs collector ${esc(d.needsCore)}, so nothing is recorded on this site` : '';
+        return `<tr><td>${esc(d.id)}</td><td class="mono">${esc(d.version)}</td><td>${label[d.source]}${off}</td></tr>`;
+      })
+      .join('') ||
     '<tr><td colspan="3" class="muted">No site definitions in this build yet.</td></tr>';
   const rejected = Object.entries(defsState?.rejected ?? {});
   $('#defsMeta').textContent = [

@@ -60,6 +60,44 @@ describe('telling Quiet Feed about a save', () => {
     expect(external).not.toHaveBeenCalled();
   });
 
+  it('not for a save taken back in the same batch (pressed on and off before the page sent it); a save after that is told', async () => {
+    const e = engine();
+    const now = Date.now();
+    const s = saved({ saved_at: now - 400 });
+    const off = item({ platform: 'x', platform_item_id: '55', action: 'none', unsaved_at: now - 200 });
+    await e.ingest([s, off], tab);
+    expect(external).not.toHaveBeenCalled();
+    // On, off and on again in one batch: one message, for the save that stands.
+    await e.ingest([s, off, saved({ saved_at: now - 100 })], tab);
+    expect(external.mock.calls).toEqual([[QUIET_FEED_ID, { type: 'saved', tabId: 7, item_id: '55' }]]);
+    // Another post in the batch is not affected by the first one's Undo.
+    await e.ingest([s, off, saved({ platform_item_id: '56', saved_at: now - 300 })], tab);
+    expect(external.mock.calls.at(-1)).toEqual([QUIET_FEED_ID, { type: 'saved', tabId: 7, item_id: '56' }]);
+    expect(external).toHaveBeenCalledTimes(2);
+  });
+
+  it('after Quiet Feed took its own save back, a press on the site’s button is told again', async () => {
+    const e = engine();
+    const ask = { tabId: 7, platform: 'x', item_id: '55', url: 'https://x.com/a/status/55', at: Date.now() };
+    await e.externalMessage({ type: 'save', ...ask });
+    // An Undo the collector did not carry out leaves the save, and the mark, in place.
+    toTab.mockResolvedValueOnce({ ok: false, reason: 'unknown_item' });
+    expect(await e.externalMessage({ type: 'unsave', ...ask })).toEqual({ ok: false, reason: 'unknown_item' });
+    await e.ingest([saved()], tab);
+    expect(external).not.toHaveBeenCalled();
+    expect(await e.externalMessage({ type: 'unsave', ...ask })).toEqual({ ok: true });
+    await e.ingest([saved({ saved_at: Date.now() + 1 })], tab);
+    expect(external.mock.calls).toEqual([[QUIET_FEED_ID, { type: 'saved', tabId: 7, item_id: '55' }]]);
+  });
+
+  it('a save Quiet Feed asked for and the collector declined keeps its mark: the press Quiet Feed then makes itself is not told', async () => {
+    const e = engine();
+    toTab.mockResolvedValueOnce({ ok: false, reason: 'unknown_item' });
+    await e.externalMessage({ type: 'save', tabId: 7, platform: 'x', item_id: '55', url: 'https://x.com/a/status/55', at: Date.now() });
+    await e.ingest([saved()], tab);
+    expect(external).not.toHaveBeenCalled();
+  });
+
   it('Quiet Feed missing: the save still counts, and nothing throws', async () => {
     external.mockRejectedValue(new Error('Could not establish connection'));
     expect(await engine().ingest([saved()], tab)).toMatchObject({ ok: true });

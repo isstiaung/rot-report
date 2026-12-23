@@ -9,7 +9,7 @@ import { effectiveDefinitions, loadDefsState, updateDefinitions } from './defini
 import { apiUrl, authHeaders, errorFrom, errStr, normalizeServerUrl, NOT_A_SERVER, pairFailureMessage, plainNetworkError } from './http';
 import { QUIET_FEED_ID, parseExternalSave, parseExternalUnsave, type SaveReply } from './bookmarks';
 import { Db } from './idb';
-import { localDay } from './merge';
+import { localDay, mergeKey, mergeRecord } from './merge';
 import { stepMedia, type MediaState } from './media';
 import { mapTransition, pageKey } from './nav';
 import { rollupAdd, rollupForget, rollupPrune, visitDomains } from './rollup';
@@ -165,11 +165,15 @@ export class Engine {
 
   /**
    * A press on the site's own bookmark button, now stored: Quiet Feed shows "Saved to Rot Report" in that tab. Once per
-   * save, never for a save Quiet Feed asked for, nothing for an unsave. Quiet Feed missing or older: ignored.
+   * save, never for a save Quiet Feed asked for, nothing for an unsave, and nothing for a save taken back in the same
+   * batch (pressed on and off before the page sent it). Quiet Feed missing or older: ignored.
    */
   private tellQuietFeed(tabId: number, records: CaptureRecord[], fresh: number): void {
     for (const m of [this.askedSaves, this.toldSaves]) for (const [k, at] of m) if (at < Date.now() - 60_000) m.delete(k);
-    for (const r of records) {
+    // What the batch leaves each post as (the buffer's own merge): a save undone later in it no longer carries saved_at.
+    const final = new Map<string, CaptureRecord>();
+    for (const r of records) if (r.type === 'item') final.set(mergeKey(r), mergeRecord(final.get(mergeKey(r)), r));
+    for (const r of final.values()) {
       if (r.type !== 'item' || (r.platform !== 'x' && r.platform !== 'instagram') || !((r.saved_at ?? 0) > fresh)) continue;
       const post = `${r.platform}:${r.platform_item_id}`;
       const save = `${post}:${r.saved_at}`;
@@ -570,7 +574,11 @@ export class Engine {
     if (!unsave) return { ok: false, reason: 'bad_message' };
     if (!(await getConfig())?.token) return { ok: false, reason: 'unpaired' };
     if ((await getStatus()).needsRepair) return { ok: false, reason: 'repair_needed' };
-    return this.toCollector(unsave.tabId, { type: 'recordUnsave', item_id: unsave.item_id, at: unsave.at });
+    const reply = await this.toCollector(unsave.tabId, { type: 'recordUnsave', item_id: unsave.item_id, at: unsave.at });
+    // Taken back: the post is no longer one Quiet Feed saved, so a press on the site's own button gets its message again.
+    // (After the collector answered, so its records up to the Undo are already in and can't be told as a new save.)
+    if (reply.ok) this.askedSaves.delete(`${unsave.platform}:${unsave.item_id}`);
+    return reply;
   }
 
   /** A message from Quiet Feed: a save, or the Undo of one. */

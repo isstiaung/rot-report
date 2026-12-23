@@ -1,0 +1,51 @@
+{
+  "layout": "desktop",
+  "surface": "x:profile",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "1868000000000000401",
+      "kind": "post",
+      "author": "author1",
+      "text_prefix": "xxxxxx xxxxx xxx",
+      "media_type": "text"
+    },
+    {
+      "platform_item_id": "1868000000000000402",
+      "kind": "post",
+      "author": "author1",
+      "text_prefix": "xxxxxxx xxxxxx",
+      "media_type": "image"
+    },
+    {
+      "platform_item_id": "1868000000000000403",
+      "kind": "repost",
+      "author": "pal",
+      "text_prefix": "xxxxx xxxx xxxx",
+      "media_type": "text"
+    }
+  ],
+  "clicks": [
+    {
+      "selector": "[data-testid='removeBookmark'], [data-testid='removeBookmark'] svg",
+      "item": "1868000000000000401",
+      "action": "unsave"
+    },
+    {
+      "selector": "[data-testid='bookmark'], [data-testid='bookmark'] svg",
+      "item": "1868000000000000402",
+      "action": "save"
+    },
+    {
+      "selector": "[data-testid='bookmark']",
+      "item": "1868000000000000403",
+      "action": "save"
+    },
+    {
+      "selector": "[data-testid='like']",
+      "item": "1868000000000000401",
+      "action": "like"
+    }
+  ]
+}

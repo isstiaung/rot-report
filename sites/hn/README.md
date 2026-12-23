@@ -18,5 +18,6 @@ news.ycombinator.com. A public site, so the fixtures are real logged-out capture
 - **Private surfaces:** none, since HN has no messages. Core's default rules already exclude login, reset and similar pages.
 - **Known gaps:**
   - "favorite" and the comments link sit in the subtext row, outside the story's `tr.athing`. Clicks on them are not recorded as `save`/`open` on the story. Upvotes, reply links and title links are recorded.
+  - On a comment's own page "favorite" is inside the comment's row, so it is a save, and "un-favorite" (its address carries `un=t`) takes it back (`unsave`, 2026.12.23-1, needs core 0.1.10). Fixtures `desktop-comment` and `desktop-comment-favorited` are hand-built from memory of the logged-in page.
   - Logged-in markup (e.g. `a.hnuser`, vote state) was not captured. No selector depends on it.
 - **Fixtures:** `desktop-*` and `mobile-*` under `fixtures/`. Each `.expected.json` lists every row in order. The comment form's `hmac` value is blanked.

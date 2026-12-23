@@ -22,7 +22,14 @@ sites/<id>/fixtures/local/…                         # same, for captures of lo
   "items": [                       // in document order; every item the adapter must find
     { "platform_item_id": "1868…", "kind": "post", "author": "someuser", "text_prefix": "xxxx xx", "media_type": "image" }
   ],
-  "min_items": 5                   // optional: at least this many (when the list is long, list a few and set this)
+  "min_items": 5,                  // optional: at least this many (when the list is long, list a few and set this)
+  "clicks": [                      // optional: what a click on an element must mean (the definition's `actions`)
+    { "selector": "[data-testid='removeBookmark']", "item": "1868…", "action": "unsave" }   // action null = none
+  ]
 }
 ```
 Fields omitted from an expected item are not checked. `text_prefix` compares the start of the extracted text.
+
+`clicks`: every element matching `selector` (inside the item with that `platform_item_id`, when `item` is given) must resolve to `action`, and there must be at least one. The page is parsed from the file and not changed before the check. Keep it that way in other tests too: put each state in its own fixture instead of changing an attribute on a loaded page, because happy-dom can go on answering `:has()` selectors from before the change.
+
+**Saved-state fixtures** (`x/desktop-profile-bookmarked`, `x/desktop-home-2026-12-bookmarked`, `instagram/desktop-home-saved`, `hn/desktop-comment-favorited`) are hand-built: how each site marks an already-saved post is a best guess until a real example is seen. Replace them when there is one.

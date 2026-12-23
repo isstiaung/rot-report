@@ -573,9 +573,52 @@ describe('definitions and debug', () => {
     const bad = { ...TEST_DEF, id: 'Bad Id' };
     const h = setup({ html: feedHtml(cell('a1')), defs: [bad] });
     expect(h.c.debug().rejected_definitions[0]!.id).toBe('Bad Id');
-    expect(h.c.debug().adapter).toBeNull();
+    expect(h.c.debug()).toMatchObject({ adapter: null, excluded: true, reason: 'definition' });
     h.c.updateDefinitions([TEST_DEF]);
     expect(h.c.debug()).toMatchObject({ adapter: 'feedsite', surface: 'feedsite:for_you', layout: 'desktop', excluded: false });
+    h.c.stop();
+  });
+
+  // 0.1.11: without its definition the core can't tell a site's private pages from the rest, so it records none of it.
+  it('a definition this core cannot use: nothing is recorded on its hosts, other sites are measured as before', async () => {
+    const tooNew = { ...TEST_DEF, items: { ...TEST_DEF.items, actions: [{ selector: '.save', action: 'archive' }] } };
+    const dm = '<!doctype html><html><head><title>Chat with Bob</title></head><body><main><p>secret words</p></main></body></html>';
+    const h = setup({ url: 'https://feed.example.com/dm/123', html: dm, defs: [tooNew] });
+    h.advance(20_000);
+    h.input();
+    h.c.flush();
+    expect(h.records).toEqual([]);
+    expect(h.c.debug()).toMatchObject({ excluded: true, reason: 'definition', adapter: null, visit: null });
+    expect(h.c.debug().rejected_definitions[0]).toMatchObject({ id: 'feedsite' });
+    // Its other pages too, also after a route change, and on a subdomain.
+    await h.navigate('/');
+    h.c.flush();
+    expect(h.records).toEqual([]);
+    expect(h.c.recordSave({ item_id: 'a1', url: 'https://feed.example.com/a1', at: h.t() })).toBe(false);
+    h.c.stop();
+    const sub = setup({ url: 'https://m.feed.example.com/', html: feedHtml(cell('a1')), defs: [tooNew] });
+    sub.c.flush();
+    expect(sub.records).toEqual([]);
+    sub.c.stop();
+    // A site the unusable definition doesn't name is still an ordinary web page.
+    const other = setup({ url: 'https://news.example.org/story', html: articleHtml(), defs: [tooNew] });
+    other.c.flush();
+    expect(other.lastVisit()).toMatchObject({ domain: 'news.example.org' });
+    other.c.stop();
+  });
+
+  it('a valid definition that needs a newer core is treated the same, until a usable one arrives', () => {
+    const newer = { ...TEST_DEF, min_core: '99.0.0' };
+    const h = setup({ html: feedHtml(cell('a1')), defs: [newer] });
+    h.c.flush();
+    expect(h.records).toEqual([]);
+    expect(h.c.debug()).toMatchObject({ excluded: true, reason: 'definition' });
+    expect(h.c.debug().rejected_definitions).toEqual([{ id: 'feedsite', errors: ['needs core 99.0.0'] }]);
+    // An older definition that this core can use wins over the unusable one, in either order.
+    h.c.updateDefinitions([newer, TEST_DEF]);
+    h.c.flush();
+    expect(h.c.debug()).toMatchObject({ excluded: false, adapter: 'feedsite' });
+    expect(h.lastVisit()).toMatchObject({ surface: 'feedsite:for_you' });
     h.c.stop();
   });
 

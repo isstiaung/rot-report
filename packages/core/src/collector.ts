@@ -3,7 +3,7 @@
  * APIs. Emits capture records to the host's sink.
  */
 import type { HooksMap, SurfaceMatch } from './adapter/hooks';
-import { Adapter, adapterFor, type PageEnv } from './adapter/runtime';
+import { Adapter, adapterFor, hostMatches, type PageEnv } from './adapter/runtime';
 import { SERVED_KINDS, type DefAction, type LayoutId, type SiteDefinition } from './adapter/types';
 import { validateDefinition } from './adapter/validate';
 import { EngagedClock } from './engaged-clock';
@@ -29,7 +29,7 @@ import {
 import { deviceTimeZone } from './tz';
 import { ulid } from './ulid';
 import { domainOf, exclusionReason, genericKeepParams, normalizeUrl, type ExclusionReason } from './url';
-import { COLLECTOR_VERSION } from './version';
+import { COLLECTOR_VERSION, semverLte } from './version';
 
 export type Transition = 'typed' | 'link' | 'bookmark' | 'generated' | 'reload' | 'auto' | 'other';
 
@@ -48,7 +48,11 @@ export interface CollectorOptions {
   sink: Sink;
   /** spec/api.md DeviceSettings; may be partial, core fills defaults. */
   settings?: Partial<DeviceSettings>;
-  /** Site definitions; each is validated again and dropped if invalid (see `debug().rejectedDefinitions`). */
+  /**
+   * Site definitions; each is validated again. One this core can't use (invalid here, or its `min_core` is newer than
+   * this core) is dropped and reported in `debug().rejected_definitions`, and nothing is recorded on its hosts: without
+   * the definition the core doesn't know which of the site's pages are private.
+   */
   definitions?: readonly unknown[];
   hints?: CollectorHints;
   now?: () => number;
@@ -58,7 +62,8 @@ export interface CollectorOptions {
   window?: Window;
 }
 
-export type ExcludedReason = ExclusionReason | 'private';
+/** `definition`: a definition exists for this host but this core can't use it (core 0.1.11). */
+export type ExcludedReason = ExclusionReason | 'private' | 'definition';
 
 export interface CollectorDebug {
   visit: VisitRecord | null;
@@ -190,6 +195,8 @@ export function createCollector(opts: CollectorOptions): Collector {
   const hooks: HooksMap = opts.hooks ?? {};
   let adapters: Adapter[] = [];
   let rejected: Array<{ id: string; errors: string[] }> = [];
+  /** Hosts of the definitions this core can't use: nothing is recorded there. */
+  let unusableHosts: string[] = [];
 
   let started = false;
   let visit: Visit | null = null;
@@ -220,10 +227,18 @@ export function createCollector(opts: CollectorOptions): Collector {
   function setDefinitions(defs: readonly unknown[]): void {
     adapters = [];
     rejected = [];
+    unusableHosts = [];
     for (const d of defs) {
       const r = validateDefinition(d);
-      if (r.ok) adapters.push(new Adapter(r.def, hooks[r.def.id] ?? {}));
-      else rejected.push({ id: String((d as { id?: unknown })?.id ?? '?'), errors: r.errors });
+      const errors = !r.ok ? r.errors : semverLte(r.def.min_core, COLLECTOR_VERSION) ? null : [`needs core ${r.def.min_core}`];
+      if (r.ok && !errors) {
+        adapters.push(new Adapter(r.def, hooks[r.def.id] ?? {}));
+        continue;
+      }
+      rejected.push({ id: String((d as { id?: unknown })?.id ?? '?'), errors: errors ?? [] });
+      // The site is not measured as a plain web page instead: that would record the pages its definition keeps private.
+      const hosts = (d as { hosts?: unknown } | null)?.hosts;
+      if (Array.isArray(hosts)) for (const h of hosts) if (typeof h === 'string' && h) unusableHosts.push(h.toLowerCase());
     }
   }
 
@@ -301,6 +316,9 @@ export function createCollector(opts: CollectorOptions): Collector {
       /* exclusionReason already caught invalid URLs */
     }
     const adapter = adapterFor(adapters, host);
+    if (!adapter && unusableHosts.length && hostMatches(host, unusableHosts)) {
+      return { key: `excluded:definition:${href}`, excluded: 'definition', adapter: null, surface: null, url: '' };
+    }
     const e = env();
     if (adapter?.isPrivate(e)) return { key: `private:${adapter.id}:${e.path}`, excluded: 'private', adapter, surface: null, url: '' };
     const url = normalizeUrl(href, adapter ? adapter.keepParams(e.path) : genericKeepParams(host, e.path));
@@ -787,6 +805,8 @@ export function createCollector(opts: CollectorOptions): Collector {
     if (!target || target.nodeType !== 1) return;
     const el = target as Element;
     const link = !!el.closest('a[href]');
+    // Only a primary click presses a button. A middle or right click (auxclick) still counts for links it opens.
+    const primary = ev.type === 'click' && !((ev as MouseEvent).button > 0);
     activity(t);
     const v = visit;
     const hit = v ? itemElementFor(el) : null;
@@ -799,9 +819,11 @@ export function createCollector(opts: CollectorOptions): Collector {
     const st = v.items.get(id);
     lastClick = { at: t, itemId: id, arrival: st ? itemArrival(v, st.kind) : undefined, action, link };
     // The site's own bookmark button is a save like Quiet Feed's, and pressing it off takes the save back.
-    if (action === 'save') markSaved(v, id, t, t);
-    else if (action === 'unsave') markUnsaved(v, id, t, t);
-    else if (action) setAction(v, id, action, t, true);
+    if (action === 'save' || action === 'unsave') {
+      if (!primary) return;
+      if (action === 'save') markSaved(v, id, t, t);
+      else markUnsaved(v, id, t, t);
+    } else if (action) setAction(v, id, action, t, true);
   }
 
   function onRoute(): void {

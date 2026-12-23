@@ -3,7 +3,8 @@ import { type AiClient, generateNarrative } from './ai';
 import { sendEmail } from './email';
 import type { Env } from './env';
 import { type WeekPanels, computeWeek, narrativeFacts, shownTargets } from './panels';
-import type { Settings } from './settings';
+import { NON_SOURCE_PLATFORMS, type Settings, platformName } from './settings';
+import { markMentioned } from './shelf';
 import { addDays, formatClock, formatMinutes, weekStartOf } from './time';
 import { bookmarks } from './queries';
 import { escapeHtml } from './util';
@@ -68,17 +69,21 @@ export function baselineSentence(p: WeekPanels): string {
 export interface WeeklyExtras {
   /** Unanswered "was it worth it?" questions about the week. */
   worth: number;
-  /** The oldest saved posts you never opened. */
-  unopened: { who: string; text: string; url: string | null }[];
+  /** The oldest saved posts you never opened and the email has not named before. */
+  unopened: { who: string; text: string; url: string | null; platform: string; id: string }[];
 }
+
+/** Who a saved post is by, as the email names it: the account, or the site where the poster isn't the source (Hacker News). */
+const savedBy = (platform: string, author: string | null) =>
+  !author || NON_SOURCE_PLATFORMS.includes(platform) ? platformName(platform) : platform === 'x' || platform === 'instagram' ? `@${author.replace(/^@/, '')}` : author;
 
 export async function weeklyExtras(db: D1Database, settings: Settings, weekStart: string): Promise<WeeklyExtras> {
   const picks = await worthPicks(db, settings, weekStart);
-  const { bookmarks: saved } = await bookmarks(db, { show: 'unopened', oldest: true, limit: 3 });
+  const { bookmarks: saved } = await bookmarks(db, { show: 'unopened', unmentioned: true, oldest: true, limit: 3 });
   const short = (s: string) => (s.length > 120 ? `${s.slice(0, 110).trimEnd()}…` : s);
   return {
     worth: picks.filter((p) => p.worth === null).length,
-    unopened: saved.map((b) => ({ who: b.author ? `@${b.author.replace(/^@/, '')}` : b.platform === 'x' ? 'X' : 'Instagram', text: short(b.text ?? ''), url: b.url })),
+    unopened: saved.map((b) => ({ who: savedBy(b.platform, b.author), text: short(b.text ?? ''), url: b.url, platform: b.platform, id: b.platform_item_id })),
   };
 }
 
@@ -222,8 +227,11 @@ export async function runWeeklySummary(
   }
   if (!settings.schedule.email_enabled) return { status: 'email_off', week_start: weekStart };
   try {
-    await sendEmail(env, renderWeeklyEmail(env.PUBLIC_ORIGIN, panels, narrative, await weeklyExtras(db, settings, weekStart)));
+    const extras = await weeklyExtras(db, settings, weekStart);
+    await sendEmail(env, renderWeeklyEmail(env.PUBLIC_ORIGIN, panels, narrative, extras));
     await db.prepare('UPDATE weekly_summary SET email_sent_at = ? WHERE week_start = ?').bind(now, weekStart).run();
+    // Named once: next week's email moves on to the next ones.
+    await markMentioned(db, extras.unopened, now);
     return { status: 'sent', week_start: weekStart };
   } catch (e) {
     return { status: 'error', week_start: weekStart, error: e instanceof Error ? e.message : String(e) };

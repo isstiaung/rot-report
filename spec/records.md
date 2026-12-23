@@ -32,7 +32,9 @@ Let *U* be the latest `unsaved_at` known for the item (stored or incoming). A `s
 - a save after the undo counts again; the same undo sent again changes nothing.
 `unsaved_at` itself is kept at its max. Readers of saves (Bookmarks, MCP `bookmarks`, exports) only see `saved_at`, so a withdrawn save disappears from all of them. An undo takes back the **post**, not just the visit it was pressed on: Bookmarks and MCP `bookmarks` list a post only if its latest `saved_at` is later than the latest `unsaved_at` of that post on any visit (decided 12-20). Exports stay row by row. The extension's buffer applies the same rule before upload.
 
-A press on the site's own bookmark button is a save too (core 0.1.10, `actions` in the site definition): `saved_at` is set and `url` is left out, so the server builds the link from the post's id. Pressing it off (`unsave`) sends `unsaved_at`, also for a post saved on an earlier visit. Removing a post on the Bookmarks page sets `unsaved_at` on the server in the same way.
+A press on the site's own bookmark button is a save too (core 0.1.10, `actions` in the site definition): `saved_at` is set and `url` is left out, so the server builds the link from the post's id. Pressing it off (`unsave`) sends `unsaved_at`, also for a post saved on an earlier visit. Only a primary click on the button counts, for both (core 0.1.11). Removing a post on the Bookmarks page sets `unsaved_at` on the server in the same way.
+
+What you did with a saved post on the server (read, note, collection, whether the weekly email has named it: the `bookmark` table) lasts as long as its save. When an undo arrives that leaves the post with no save standing, or you forget the rows that held the save, that row goes too, so saving the post again starts fresh. Forgetting a visit, day or site never brings a withdrawn save back: before the rows go, the post's remaining rows take over the latest `unsaved_at` of the ones being forgotten (decided 12-23).
 
 ## Server merge rules (upsert)
 Records can arrive more than once, out of order, from several sends.

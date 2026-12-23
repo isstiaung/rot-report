@@ -19,6 +19,8 @@ export interface ActiveDefinition {
   id: string;
   version: string;
   source: DefinitionSource;
+  /** Set when this build's core is too old for the definition and there is no other for the site: the core version it needs. Nothing is recorded on the site. */
+  needsCore?: string;
 }
 
 export type NavTransition = 'typed' | 'link' | 'bookmark' | 'generated' | 'reload' | 'auto' | 'other';

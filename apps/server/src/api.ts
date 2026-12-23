@@ -152,18 +152,20 @@ export async function handleApi(request: Request, env: Env, path: string, ctx?: 
   // ---------------------------------------------------------------- worth it, bookmarks
   if (path === '/api/worth' && m === 'POST') {
     const b = await body(request);
-    if (!(await setWorth(db, { target_type: b.target_type, target: b.target, worth: b.worth, week: b.week }))) return errorJson('invalid_answer', 400);
+    if (!(await setWorth(db, { target_type: b.target_type, target: b.target, worth: b.worth, week: b.week })))
+      return errorJson('invalid_answer', 400, 'That answer could not be saved: the page or post is no longer in your records. Reload the page.');
     return json({ ok: true });
   }
   if (path === '/api/bookmarks' && m === 'POST') {
     const c = parseShelfChange(await body(request));
-    if (!c) return errorJson('invalid_bookmark_change', 400);
+    if (!c) return errorJson('invalid_bookmark_change', 400, 'That change could not be saved. Reload the page and try again.');
     await changeShelf(db, c.posts, c.change);
     return json({ ok: true });
   }
 
   if (path === '/api/experiments' && m === 'POST') {
-    if (!(await createExperiment(db, await body(request)))) return errorJson('invalid_experiment', 400, 'Say what you will try, and give a start day. The site is optional, like example.com.');
+    const r = await createExperiment(db, await loadSettings(db), await body(request));
+    if (!r.ok) return json({ error: 'invalid_experiment', description: r.message, field: r.field }, 400);
     return json({ ok: true }, 201);
   }
   const exp = /^\/api\/experiments\/([0-9a-f-]{36})$/.exec(path);

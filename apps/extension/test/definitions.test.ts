@@ -110,6 +110,33 @@ describe('definitions: verification chain and fallback', () => {
     expect(effectiveDefinitions(bundled, state, '0.1.0').active[0]).toMatchObject({ source: 'remote', version: '2026.12.18-1' });
   });
 
+  it('a bundled definition this build’s core is too old for is not run: an older usable one is, or nothing is recorded on the site', () => {
+    const tooNew = hn('2026.12.20-1', { min_core: '0.2.0' });
+    // An older verified one from the server that this core can run is used instead.
+    const state = { lastGood: { hn: { def: hn('2026.12.18-1'), fetchedAt: 1 } }, rejected: {} };
+    const eff = effectiveDefinitions([tooNew], state, '0.1.0');
+    expect(eff.active).toEqual([{ id: 'hn', version: '2026.12.18-1', source: 'remote' }]);
+    expect(eff.definitions.map((d) => d.version)).toEqual(['2026.12.18-1']);
+    // With nothing usable, the collector is still handed the definition, marked as needing a newer core: it refuses it
+    // and records nothing on the site (core 0.1.11), instead of measuring Hacker News as a plain web page.
+    const none = effectiveDefinitions([tooNew], undefined, '0.1.0');
+    expect(none.active).toEqual([{ id: 'hn', version: '2026.12.20-1', source: 'bundled', needsCore: '0.2.0' }]);
+    expect(none.definitions).toEqual([tooNew]);
+    // The same for a cached server definition with no bundled one behind it.
+    const orphan = effectiveDefinitions([], { lastGood: { hn: { def: tooNew, fetchedAt: 1 } }, rejected: {} }, '0.1.0');
+    expect(orphan.active).toEqual([{ id: 'hn', version: '2026.12.20-1', source: 'last-good', needsCore: '0.2.0' }]);
+    expect(orphan.definitions).toEqual([tooNew]);
+    // A core new enough runs it as before.
+    expect(effectiveDefinitions([tooNew], undefined, '0.2.0').active).toEqual([{ id: 'hn', version: '2026.12.20-1', source: 'bundled' }]);
+  });
+
+  it('this build’s own bundled definitions all run on its core', async () => {
+    const { BUNDLED_DEFINITIONS, CORE_VERSION } = await import('../lib/bundled');
+    const eff = effectiveDefinitions(BUNDLED_DEFINITIONS, undefined, CORE_VERSION);
+    expect(eff.active.map((a) => a.id)).toEqual(['hn', 'instagram', 'x']);
+    expect(eff.active.filter((a) => a.needsCore)).toEqual([]);
+  });
+
   it('versions compare by date, then n as a number (core compareDefinitionVersions)', () => {
     expect(newer('2026.12.18-1', '2026.12.17-9')).toBe(true);
     expect(newer('2026.12.17-1', '2026.12.17-1')).toBe(false);

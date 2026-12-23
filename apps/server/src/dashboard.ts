@@ -2,16 +2,16 @@
 import { budgetState } from './ai';
 import { healthData } from './api';
 import type { Env } from './env';
-import { type ExperimentResult, experiments } from './experiments';
+import { type ExperimentResult, experiments, startRange } from './experiments';
 import { EXPORT_TABLES } from './export';
 import { MARK_SVG } from './icons';
 import { getIdentity } from './identity';
 import { ruleFor } from './labels';
 import { resolveWeek } from './mcp-tools';
 import { type Coverage, type TargetProgress, type WeekPanels, computeWeek, shownTargets } from './panels';
-import { SAVED_POST, type BookmarksArgs, bookmarks, postUrl, search } from './queries';
+import { SAVED_POST, type BookmarksArgs, bookmarkCounts, bookmarks, postUrl, search } from './queries';
 import { type RabbitHole, rabbitHoles, usualTrigger } from './rabbit';
-import { CATEGORIES, DEFAULT_SETTINGS, NON_SOURCE_PLATFORMS, type Settings, type Target, loadSettings } from './settings';
+import { CATEGORIES, DEFAULT_SETTINGS, NON_SOURCE_PLATFORMS, PLATFORM_NAMES, type Settings, type Target, loadSettings } from './settings';
 import { addDays, localDay, formatClock, formatMinutes, weekBounds, weekStartOf } from './time';
 import { listMachineTokens } from './tokens';
 import { escapeHtml as e } from './util';
@@ -57,7 +57,7 @@ type GroupKey = (typeof GROUPS)[number]['key'] | 'unset';
 const GROUP_OF: Record<string, GroupKey> = Object.fromEntries(GROUPS.flatMap((g) => g.cats.map((c) => [c, g.key])));
 const groupOf = (category: string | null | undefined): GroupKey => (category && GROUP_OF[category]) || 'unset';
 const GROUP_NAME: Record<GroupKey, string> = { ...Object.fromEntries(GROUPS.map((g) => [g.key, g.name])), unset: 'Not categorised yet' } as Record<GroupKey, string>;
-const SOURCE_PLATFORM_NAMES: Record<string, string> = { x: 'X', instagram: 'Instagram', hn: 'Hacker News', youtube: 'YouTube', reddit: 'Reddit' };
+const SOURCE_PLATFORM_NAMES = PLATFORM_NAMES;
 
 /** Escaped text with each duration kept on one line ("146 h 22 min", not "146 h 22 / min"). A span, not no-break spaces: serif no-break spaces set wide. */
 const keepDurations = (s: string) => e(s).replace(/\d+ h(?: \d+ min)?|\d+ min/g, '<span class="nw">$&</span>');
@@ -86,14 +86,15 @@ const rangeLabel = (p: WeekPanels) => {
 };
 
 /** "14–20 Dec 2026", or "29 Dec 2026 – 4 Jan 2027" across months. */
-const shortRange = (p: WeekPanels) => {
+const shortRange = (p: WeekPanels) => dayRange(p.days[0]!, p.days[6]!);
+const dayRange = (from: string, to: string) => {
   const parts = (day: string) => {
     const [y, m, d] = day.split('-').map(Number);
     const dt = new Date(Date.UTC(y!, m! - 1, d!));
     return { d: d!, m: dt.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }), y: y! };
   };
-  const a = parts(p.days[0]!);
-  const b = parts(p.days[6]!);
+  const a = parts(from);
+  const b = parts(to);
   if (a.y !== b.y) return `${a.d} ${a.m} ${a.y} – ${b.d} ${b.m} ${b.y}`;
   if (a.m !== b.m) return `${a.d} ${a.m} – ${b.d} ${b.m} ${b.y}`;
   return `${a.d}–${b.d} ${b.m} ${b.y}`;
@@ -316,16 +317,16 @@ button[data-label]{flex-direction:column;gap:0}button.text[data-label]{align-ite
 svg.cols{width:100%;height:auto;max-height:9rem}svg .col{fill:var(--ink)}svg .axis{fill:var(--muted);font-size:10px;font-family:var(--font-ui)}svg .val{fill:var(--muted);font-size:9px;font-family:var(--font-ui);font-variant-numeric:tabular-nums}
 .cov{color:var(--faint);font-size:var(--text-caption);line-height:1.125rem;margin:var(--space-2) 0 0}.cov.partial{color:var(--warn)}
 .empty{color:var(--faint)}ul.bookmarks{list-style:none;margin:0;padding:0;max-width:44rem;border-top:1px solid var(--ink)}ul.bookmarks>li{padding:var(--space-3) 0;border-bottom:1px solid var(--hair);overflow-wrap:anywhere}ul.bookmarks p{margin:var(--space-1) 0}.bmeta{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--space-3);font-size:var(--text-caption);color:var(--muted)}.bmeta b{font-size:var(--text-body);color:var(--ink)}.bmeta .sw{margin-right:var(--space-1)}.blink{font-size:var(--text-small);font-weight:600}ul.bookmarks .short:has(+details[open]){display:none}
-ul.shelf{max-width:52rem}ul.shelf>li{display:grid;grid-template-columns:1.75rem minmax(0,1fr);gap:0 var(--space-2)}ul.shelf .pick{margin:0;padding-top:3px}ul.shelf .pick input{width:1.125rem;height:1.125rem;margin:0}ul.shelf>li.isread .bmain>:is(p,details:not(.bmnote)){color:var(--faint)}ul.shelf>li.gone{display:block;color:var(--faint)}
+ul.shelf{max-width:52rem}.shelfwrap{display:flex;flex-direction:column;max-width:52rem}.pickall{margin:0 0 var(--space-2)}.pickall label{display:grid;grid-template-columns:1.75rem auto;justify-content:start;align-items:center;gap:0 var(--space-2);margin:0;font-size:var(--text-small);font-weight:600;cursor:pointer}.pickall input{width:1.125rem;height:1.125rem}ul.shelf>li{display:grid;grid-template-columns:1.75rem minmax(0,1fr);gap:0 var(--space-2)}ul.shelf .pick{margin:0;padding-top:3px}ul.shelf .pick input{width:1.125rem;height:1.125rem;margin:0}ul.shelf>li.isread .bmain>:is(p,details:not(.bmnote)){color:var(--faint)}ul.shelf>li.gone{display:block;color:var(--faint)}
 .bmtools,#bulk{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}.bmtools{margin:var(--space-2) 0 0}.bmtools :is(.btn,button,input),#bulk :is(button,input){margin:0}input[type=text].coll{width:10rem;height:2rem;min-height:0;padding:0 var(--space-2);font-size:var(--text-small)}
 .bmnote summary{font-size:var(--text-small)}.bmnote textarea{width:100%;min-height:3.5rem}
-.bmbar1{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--space-3);margin:var(--space-4) 0}.bmfind input[type=search]{flex:0 1 14rem;min-width:0}.bmfind{display:flex;flex:1 1 34rem;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-2)}.bmfind :is(input,select,button){margin:0;width:auto;max-width:100%}
-#bulk:not([hidden]){position:sticky;bottom:0;max-width:52rem;background:var(--packet);border-top:5px solid var(--ink);padding:var(--space-3) 0 calc(var(--space-3) + env(safe-area-inset-bottom))}
+.bmbar1{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--space-3);margin:var(--space-4) 0}.bmfind input[type=search]{flex:0 1 14rem;min-width:0}.bmfind{display:flex;flex:1 1 34rem;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-2)}.bmfind :is(input,select,button){margin:0;width:auto;max-width:100%}.bmfind select[name=collection]{max-width:16rem;text-overflow:ellipsis}
+#bulk{order:3}#bulk:not([hidden]){position:sticky;bottom:0;z-index:2;max-width:52rem;background:var(--packet);border-top:5px solid var(--ink);padding:var(--space-3) 0 calc(var(--space-3) + env(safe-area-inset-bottom))}
 ul.worthlist{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink)}ul.worthlist>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-3);padding:var(--space-2) 0;border-bottom:1px solid var(--hair)}.wt{overflow-wrap:anywhere}.wt>:is(a,span){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}#worth{scroll-margin-top:5rem}.wt .bmeta{margin:0}.yn{display:inline-flex;gap:var(--space-1)}.yn button{margin:0;min-width:3rem}.ask{font-weight:600}table.earns{max-width:44rem}
-@media (max-width:40rem){.bmfind{width:100%}.bmfind input[type=search]{flex:1 1 100%}.bmfind select{flex:1 1 8rem}input[type=text].coll{height:2.75rem;font-size:1rem;flex:1 1 8rem}}
+@media (max-width:40rem){.bmfind{width:100%}.bmfind input[type=search]{flex:1 1 100%}.bmfind select{flex:1 1 8rem;min-width:0}.bmfind select[name=collection]{max-width:100%}input[type=text].coll{height:2.75rem;font-size:1rem;flex:1 1 8rem}}
 @media (pointer:coarse){:is(.bmtools,#bulk,.yn) :is(button,.btn){min-height:2.75rem}ul.shelf .pick{min-height:2.75rem}}
 ul.holes,ul.exps{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink)}ul.holes>li,ul.exps>li{padding:var(--space-3) 0;border-bottom:1px solid var(--hair);overflow-wrap:anywhere}ul.holes p{margin:0}
-#experiments{margin-top:var(--space-6)}.expform{display:grid;grid-template-columns:minmax(0,2fr) 11rem minmax(0,1fr) auto;align-items:end;gap:var(--space-3);margin:0 0 var(--space-4)}.expform :is(label,input,button){margin:0}.expform input{width:100%;font-weight:400}.expform input[type=date]{height:2.5rem;padding:0 var(--space-3);border:1.5px solid var(--ink);border-radius:0;background:var(--packet);color:var(--ink);font:400 1rem/1.25 var(--font-ui)}.exph{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-3)}.exph button{margin:0 0 0 auto}table.exp{max-width:36rem;margin:var(--space-2) 0 0}ul.exps>li.gone{color:var(--faint)}
+#experiments{margin-top:var(--space-6)}.expform{display:grid;grid-template-columns:minmax(0,2fr) 11rem minmax(0,1fr) auto;align-items:end;gap:var(--space-3);margin:0 0 var(--space-4)}.expform :is(label,input,button){margin:0}.expform input{width:100%;font-weight:400}.expform input[type=date]{height:2.5rem;padding:0 var(--space-3);border:1.5px solid var(--ink);border-radius:0;background:var(--packet);color:var(--ink);font:400 1rem/1.25 var(--font-ui)}.exph{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-3)}.exph button{margin:0 0 0 auto}.expform .said{grid-column:1/-1;margin:0}table.exp{table-layout:fixed;width:100%;max-width:36rem;margin:var(--space-2) 0 0}.exp th:first-child{width:50%}ul.exps>li.gone{color:var(--faint)}
 #share-label{display:block;width:100%;max-width:27rem;height:auto;border:1.5px solid var(--ink);margin:0 0 var(--space-4)}
 @media (max-width:40rem){.expform{grid-template-columns:minmax(0,1fr)}.expform input[type=date]{height:2.75rem;-webkit-appearance:none;appearance:none}}
 .banner{background:var(--warn-bg);color:var(--warn);border:0;border-left:5px solid var(--warn);padding:var(--space-3) var(--space-4);margin:0 0 var(--space-5)}.banner a{color:inherit}
@@ -372,7 +373,7 @@ textarea{min-height:6rem;font-size:var(--text-small);line-height:1.25rem;font-va
 fieldset{border:0;border-top:5px solid var(--ink);border-radius:0;padding:var(--space-3) 0 var(--space-5);margin:0 0 var(--space-6);background:none;min-width:0}
 legend{float:left;width:100%;padding:0;margin:0 0 var(--space-2);font-family:var(--font-title);font-weight:900;font-stretch:76%;font-size:var(--text-h2);line-height:1.1}legend+*{clear:both}
 :is(fieldset,.card) fieldset{border-top-width:1px;padding:var(--space-2) 0 var(--space-3);margin-bottom:var(--space-3)}:is(fieldset,.card) fieldset legend{font-family:var(--font-ui);font-stretch:100%;font-size:var(--text-small);line-height:1.25rem;font-weight:800}
-.toast{position:fixed;bottom:calc(var(--space-4) + env(safe-area-inset-bottom,0px));left:50%;background:var(--ink);color:var(--packet);font-size:var(--text-small);font-weight:600;padding:var(--space-3) var(--space-4);opacity:0;transform:translate(-50%,.5rem);transition:opacity .15s var(--ease-out),transform .15s var(--ease-out);pointer-events:none;max-width:90vw}
+.toast{position:fixed;bottom:calc(var(--space-4) + env(safe-area-inset-bottom,0px) + var(--bulk-h,0px));overflow-wrap:anywhere;left:50%;background:var(--ink);color:var(--packet);font-size:var(--text-small);font-weight:600;padding:var(--space-3) var(--space-4);opacity:0;transform:translate(-50%,.5rem);transition:opacity .15s var(--ease-out),transform .15s var(--ease-out);pointer-events:none;width:max-content;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%);transition-duration:.2s}
 /* Beside a control: Saved (it fades), or what went wrong (it stays). */
 .said{font-size:var(--text-caption);font-weight:700;margin-left:var(--space-2);white-space:nowrap;transition:opacity .25s var(--ease-out)}.said.gone{opacity:0}.said.err{color:var(--danger);white-space:normal}
@@ -583,10 +584,11 @@ const toast=(m)=>{const t=document.getElementById('toast');t.textContent=m;t.cla
 /* A message shown while the tab is in the background waits for you: its timer starts again when the tab is back. */
 document.addEventListener('visibilitychange',()=>{const t=document.getElementById('toast');if(!t.classList.contains('show'))return;clearTimeout(t._h);if(!document.hidden)t._h=setTimeout(()=>t.classList.remove('show'),3200)});
 /* A second press within 4 s confirms: in the meantime the button says what will happen. */
-function armed(b,what){if(b.dataset.armed==='1'){delete b.dataset.armed;return true}const was=b.textContent;b.dataset.armed='1';b.textContent=what;clearTimeout(b._a);b._a=setTimeout(()=>{delete b.dataset.armed;b.textContent=was},4000);return false}
+function armed(b,what){if(b.dataset.armed==='1'){disarm(b);return true}b._was=b.textContent;b.dataset.armed='1';b.textContent=what;clearTimeout(b._a);b._a=setTimeout(()=>disarm(b),4000);return false}
+function disarm(b){if(!b||b.dataset.armed!=='1')return;delete b.dataset.armed;clearTimeout(b._a);b.textContent=b._was}
 const EXPIRED="Your sign-in has expired. Reload the page to sign in again.";
 const pl=(n,one,many)=>Number(n).toLocaleString('en-IN')+' '+(n===1?one:many);
-async function api(path,method='GET',body){let r;try{r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)})}catch{throw new Error(navigator.onLine===false?"You're offline.":EXPIRED)}if(r.redirected||r.type==='opaqueredirect')throw new Error(EXPIRED);let j=null;try{j=await r.json()}catch{if(r.ok)throw new Error(EXPIRED)}if(!r.ok)throw new Error((j&&(j.description||j.error))||('HTTP '+r.status));return j}
+async function api(path,method='GET',body){let r;try{r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)})}catch{throw new Error(navigator.onLine===false?"You're offline.":EXPIRED)}if(r.redirected||r.type==='opaqueredirect')throw new Error(EXPIRED);let j=null;try{j=await r.json()}catch{if(r.ok)throw new Error(EXPIRED)}if(!r.ok)throw Object.assign(new Error((j&&(j.description||(/\\s/.test(j.error||'')&&j.error)))||(r.status===403?EXPIRED:'That did not work (error '+r.status+'). Reload the page and try again.')),{field:j&&j.field});return j}
 function setPath(o,p,v){const k=p.split('.');let c=o;for(let i=0;i<k.length-1;i++){c=c[k[i]]??=( {} );}c[k[k.length-1]]=v}
 function readForm(form,base){const out=structuredClone(base);for(const el of form.querySelectorAll('[data-path]')){const t=el.dataset.type;let v;
  if(t==='bool')v=el.checked;else if(t==='num')v=Number(el.value);else if(t==='lines')v=el.value.split('\\n').map(s=>s.trim()).filter(Boolean);
@@ -635,51 +637,72 @@ document.addEventListener('submit',async(ev)=>{const f=ev.target;if(!f.dataset.f
    const r=await api('/api/forget','POST',body);toast('Forgotten: '+pl(r.visits,'visit','visits')+', '+pl(r.items,'item','items')+', '+pl(r.spans,'focus span','focus spans')+(r.excluded?". It won't be recorded from now on.":''));setTimeout(()=>location.reload(),1600)}
   else if(f.dataset.form==='list'){const r=await api('/api/lists/import','POST',{csv:f.csv.value,source:f.source.value});toast('Imported '+pl(r.imported,'domain','domains'))}
  }catch(err){toast(err.message)}finally{btn&&(btn.disabled=false)}});
-document.addEventListener('submit',async(ev)=>{const f=ev.target;if(!f.matches('[data-exp]'))return;ev.preventDefault();const b=f.querySelector('button');b.disabled=true;
- try{await api('/api/experiments','POST',{name:f.elements.name.value,start_day:f.start_day.value,site:f.site.value});location.hash='experiments';location.reload()}catch(err){toast(err.message);b.disabled=false}});
-document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-exp-del]');if(!b||!armed(b,'Press again to remove'))return;try{await api('/api/experiments/'+b.dataset.expDel,'DELETE',{});const li=b.closest('li');li.className='gone';li.textContent='Removed'}catch(err){toast(err.message)}});
+/* The row that takes focus when this one goes: the next one that has such a control, else the one before. */
+function near(li,sel){for(const step of ['nextElementSibling','previousElementSibling'])for(let n=li[step];n;n=n[step]){const t=n.querySelector(sel);if(t)return t}return null}
+document.addEventListener('submit',async(ev)=>{const f=ev.target;if(!f.matches('[data-exp]'))return;ev.preventDefault();const b=f.querySelector('button');b.disabled=true;for(const x of f.querySelectorAll('.said'))x.remove();for(const x of f.querySelectorAll('[aria-invalid]')){x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby')}
+ try{await api('/api/experiments','POST',{name:f.elements.name.value,start_day:f.start_day.value,site:f.site.value});location.hash='experiments';location.reload()}
+ catch(err){/* Under the form, in words that name the field; the field itself takes focus. */
+  b.disabled=false;const el=err.field&&f.elements[err.field],t=document.createElement('p');t.className='said err';t.id='exp-err';t.setAttribute('role','alert');t.textContent=err.message;f.append(t);if(el){el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby','exp-err');el.focus()}}});
+document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-exp-del]');if(!b||!armed(b,'Press again to remove'))return;const kb=ev.detail===0;
+ try{await api('/api/experiments/'+b.dataset.expDel,'DELETE',{});const li=b.closest('li');li.className='gone';li.textContent='Removed';if(kb)(near(li,'[data-exp-del]')||document.querySelector('[data-exp] button')).focus()}catch(err){toast(err.message)}});
 /* The shareable label, drawn here so the picture never leaves the device until you send it. Always black on white. */
-{const cv=document.getElementById('share-label');if(cv){const d=JSON.parse(document.getElementById('share-json').textContent),x=cv.getContext('2d'),L=60,R=1020;
+{const cv=document.getElementById('share-label');if(cv){const d=JSON.parse(document.getElementById('share-json').textContent),x=cv.getContext('2d'),L=60,R=1020,H=cv.height;
  const COL={social:'#cc79a7',tech:'#0072b2',learn:'#009e73',news:'#d55e00',fun:'#e69f00',money:'#56b4e9',other:'#7a7a7a',unset:'#c4c4c4'};
  const draw=()=>{const font=(w,s)=>{x.font=w+' '+s+'px Archivo, Arial, sans-serif'};
   const text=(t,px,y,w,s,al,max)=>{font(w,s);x.textAlign=al||'left';x.fillStyle='#000';x.fillText(t,px,y,max)};
-  x.fillStyle='#fff';x.fillRect(0,0,1080,1350);x.strokeStyle='#000';x.lineWidth=6;x.strokeRect(27,27,1026,1296);
+  x.fillStyle='#fff';x.fillRect(0,0,1080,H);x.strokeStyle='#000';x.lineWidth=6;x.strokeRect(27,27,1026,H-54);
   const rule=(y,h)=>{x.fillStyle='#000';x.fillRect(L,y,R-L,h)};
   text('Attention Facts',L,150,900,118,'left',R-L);rule(180,3);text(d.range,L,232,500,38);text('Serving size',L,284,800,42);text('1 week',R,284,800,42,'right');rule(306,22);
   text('Time spent',L,418,900,64);text(d.total,R,418,900,92,'right',560);rule(446,11);
   let y=518;d.rows.forEach((r,i)=>{if(i)rule(y-52,3);text(r[0],L,y,800,42);text(r[1],R,y,800,42,'right');y+=70});
   rule(y-46,22);y+=44;const tot=d.kinds.reduce((a,k)=>a+k.ms,0);
   if(tot){text('What it was',L,y,900,46);y+=26;let px=L;for(const k of d.kinds){const w=(R-L)*k.ms/tot;x.fillStyle=COL[k.key]||COL.other;x.fillRect(px,y,Math.max(1,w-3),44);px+=w}y+=96;
-   for(const k of d.kinds.slice(0,7)){x.fillStyle=COL[k.key]||COL.other;x.fillRect(L,y-28,30,30);text(k.name,L+48,y,600,36,'left',620);text(k.text,R,y,800,36,'right');y+=50}}
-  text('Rot Report',L,1296,900,34)};
+   for(const k of d.kinds){x.fillStyle=COL[k.key]||COL.other;x.fillRect(L,y-28,30,30);text(k.name,L+48,y,600,36,'left',620);text(k.text,R,y,800,36,'right');y+=50}}
+  text('Rot Report',L,H-54,900,34)};
  draw();
  if(document.fonts)Promise.all([document.fonts.load('500 38px Archivo'),document.fonts.load('900 92px Archivo')]).then(draw,()=>{});
  const file=()=>new Promise((ok,no)=>cv.toBlob(b=>b?ok(new File([b],'attention-facts.png',{type:'image/png'})):no(new Error('The picture could not be made')),'image/png'));
  const send=document.querySelector('[data-share=send]');try{if(navigator.canShare&&navigator.canShare({files:[new File([''],'a.png',{type:'image/png'})]}))send.hidden=false}catch{}
  document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-share]');if(!b)return;try{const f=await file();if(b.dataset.share==='send'){await navigator.share({files:[f]});return}const a=document.createElement('a'),u=URL.createObjectURL(f);a.href=u;a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),10000)}catch(err){if(err.name!=='AbortError')toast(err.message)}})}}
-/* Worth it: shown as answered on the press, put back if the server says no. Pressing an answer again clears it. */
-document.addEventListener('click',async(ev)=>{const b=ev.target.closest('[data-worth]');if(!b)return;const li=b.closest('li'),ul=li.parentElement,all=[...li.querySelectorAll('[data-worth]')],was=all.map(x=>x.getAttribute('aria-pressed')),on=b.getAttribute('aria-pressed')!=='true';
- const count=()=>{document.getElementById('worth-n').textContent=ul.querySelectorAll('[aria-pressed=true]').length};
- for(const x of all)x.setAttribute('aria-pressed',String(on&&x===b));count();
- try{await api('/api/worth','POST',{target_type:li.dataset.type,target:li.dataset.target,worth:on?b.dataset.worth==='true':null,week:ul.dataset.week})}catch(err){all.forEach((x,i)=>x.setAttribute('aria-pressed',was[i]));count();toast(err.message)}});
+/* Worth it: shown as answered on the press. Pressing an answer again clears it. Presses are sent one at a time, in order;
+   if the last one fails, the row goes back to the last answer the server took. */
+document.addEventListener('click',(ev)=>{const b=ev.target.closest('[data-worth]');if(!b)return;const li=b.closest('li'),ul=li.parentElement,all=[...li.querySelectorAll('[data-worth]')];
+ const show=(v)=>{for(const x of all)x.setAttribute('aria-pressed',String(v!==null&&x.dataset.worth===String(v)));document.getElementById('worth-n').textContent=ul.querySelectorAll('[aria-pressed=true]').length};
+ if(!('_ok' in li)){const p=all.find(x=>x.getAttribute('aria-pressed')==='true');li._ok=p?p.dataset.worth==='true':null}
+ const v=b.getAttribute('aria-pressed')==='true'?null:b.dataset.worth==='true',my=li._q=(li._q||0)+1;show(v);
+ li._p=(li._p||Promise.resolve()).then(()=>api('/api/worth','POST',{target_type:li.dataset.type,target:li.dataset.target,worth:v,week:ul.dataset.week})).then(()=>{li._ok=v},(err)=>{if(li._q===my){show(li._ok);toast(err.message)}})});
 /* Bookmarks: one post, or the ticked ones together. */
 const bmSave=(lis,change)=>api('/api/bookmarks','POST',{posts:lis.map(li=>({platform:li.dataset.pf,id:li.dataset.id})),...change});
-const picked=()=>[...document.querySelectorAll('ul.shelf>li')].filter(li=>li.querySelector('[data-pick]:checked'));
-function bmRead(li,read){li.classList.toggle('isread',read);li.querySelector('[data-bm=read]').textContent=read?'Mark as unread':'Mark as read'}
-function bmGone(li){li.className='gone';li.textContent='Removed'}
-function bulkBar(){const bar=document.getElementById('bulk');if(!bar)return;const n=picked().length;bar.hidden=!n;bar.querySelector('b').textContent=n?n+' selected':''}
+const bmRows=()=>[...document.querySelectorAll('ul.shelf>li.bm')];
+const picked=()=>bmRows().filter(li=>li.querySelector('[data-pick]:checked'));
+const oneLine=(v)=>v.trim().replace(/\\s+/g,' ');
+/* The tab counts follow what you do. A row counts, as to read or as read, while it is here and in the collection being shown. */
+function bmCount(li){const f=li.parentElement.dataset.coll,now=!li.classList.contains('bm')||(f&&oneLine(li.querySelector('.coll').value)!==f)?'':li.classList.contains('isread')?'r':'u',was=li.dataset.c;if(now===was)return;li.dataset.c=now;
+ const bump=(k,d)=>{for(const el of document.querySelectorAll('[data-n='+k+']')){el.dataset.v=Number(el.dataset.v)+d;el.textContent=Number(el.dataset.v).toLocaleString('en-IN')}};
+ if(was){bump(was,-1);bump('a',-1)}if(now){bump(now,1);bump('a',1)}}
+function bmRead(li,read){li.classList.toggle('isread',read);li.querySelector('[data-bm=read]').textContent=read?'Mark as unread':'Mark as read';bmCount(li)}
+function bmGone(li){li.className='gone';li.textContent='Removed';bmCount(li)}
+function bulkMove(){const bar=document.getElementById('bulk');if(bar)bar.querySelector('[data-bulk=collection]').disabled=!bar.querySelector('.coll').value.trim()}
+/* The bar shows while something is ticked. A change to what is ticked takes back a half-made Remove. */
+function bulkBar(){const bar=document.getElementById('bulk');if(!bar)return;const rows=bmRows().length,n=picked().length,all=document.querySelector('[data-pick-all]');bar.hidden=!n;bar.querySelector('b').textContent=n?n+' selected':'';
+ all.checked=!!n&&n===rows;all.indeterminate=!!n&&n<rows;all.disabled=!rows;disarm(bar.querySelector('[data-bulk=remove]'));bulkMove();
+ document.documentElement.style.setProperty('--bulk-h',bar.hidden?'0px':bar.offsetHeight+'px')}
+window.addEventListener('pageshow',bulkBar);
 function bmOpened(ev){const a=ev.target.closest('a[data-bm=open]');if(a&&(ev.type==='click'||ev.button===1))bmSave([a.closest('li')],{opened:true}).catch(()=>{})}
 document.addEventListener('click',bmOpened);document.addEventListener('auxclick',bmOpened);
-document.addEventListener('click',async(ev)=>{const b=ev.target.closest('button[data-bm],button[data-bulk]');if(!b)return;const bulk=b.dataset.bulk,what=bulk||b.dataset.bm,lis=bulk?picked():[b.closest('li')];if(!lis.length)return;
- if(what==='remove'&&!armed(b,'Press again to remove'))return;
- b.disabled=true;
+document.addEventListener('click',async(ev)=>{const b=ev.target.closest('button[data-bm],button[data-bulk]');if(!b||b.disabled)return;const bulk=b.dataset.bulk,what=bulk||b.dataset.bm,lis=bulk?picked():[b.closest('li')];if(!lis.length)return;
+ if(what==='remove'&&!armed(b,bulk?'Press again to remove '+pl(lis.length,'post','posts'):'Press again to remove'))return;
+ /* The press turns the button off while it saves, which drops focus: it is put back, or moved on if the button is going away. */
+ const kb=ev.detail===0,had=document.activeElement===b;let to=b;b.disabled=true;
  try{
-  if(what==='remove'){await bmSave(lis,{remove:true});lis.forEach(bmGone);toast(lis.length===1?'Removed from Rot Report':lis.length+' posts removed from Rot Report')}
-  else if(what==='collection'){const v=document.querySelector('#bulk .coll').value.trim();await bmSave(lis,{collection:v||null});for(const li of lis)li.querySelector('.coll').value=v;toast(v?'Moved to '+v:'Taken out of their collections')}
+  if(what==='remove'){await bmSave(lis,{remove:true});lis.forEach(bmGone);if(!bulk)to=near(lis[0],'a[data-bm=open],button[data-bm=read]')||document.querySelector('.seg a.segl');toast(lis.length===1?'Removed from Rot Report':lis.length+' posts removed from Rot Report')}
+  else if(what==='collection'||what==='uncollect'){const v=what==='collection'?oneLine(document.querySelector('#bulk .coll').value):'';if(what==='collection'&&!v)return;await bmSave(lis,{collection:v||null});for(const li of lis){li.querySelector('.coll').value=v;bmCount(li)}toast(v?'Moved to '+v:lis.length===1?'Taken out of its collection':'Taken out of their collections')}
   else{const read=bulk?bulk==='read':!lis[0].classList.contains('isread');await bmSave(lis,{read});for(const li of lis)bmRead(li,read);toast(read?'Marked as read':'Marked as unread')}
-  if(bulk){for(const li of lis){const c=li.querySelector('[data-pick]');if(c)c.checked=false}}bulkBar();
- }catch(err){toast(err.message)}finally{b.disabled=false;if(what==='remove')b.textContent='Remove'}});
-document.addEventListener('change',async(ev)=>{const t=ev.target;if(t.matches('[data-pick]'))return bulkBar();const k=t.dataset.bm;if(k!=='collection'&&k!=='note')return;try{await bmSave([t.closest('li')],{[k]:t.value.trim()||null});said(t,'Saved')}catch(err){said(t,err.message,true)}});
+  if(bulk){for(const li of lis){const c=li.querySelector('[data-pick]');if(c)c.checked=false}to=document.querySelector('.seg a.segl')}bulkBar();
+ }catch(err){toast(err.message)}finally{b.disabled=false;if(bulk)bulkMove();if(had&&to&&to.isConnected&&(to===b||kb))to.focus()}});
+document.addEventListener('input',(ev)=>{if(ev.target.matches('#bulk .coll'))bulkMove()});
+document.addEventListener('change',async(ev)=>{const t=ev.target;if(t.matches('[data-pick-all]')){for(const li of bmRows())li.querySelector('[data-pick]').checked=t.checked;return bulkBar()}if(t.matches('[data-pick]'))return bulkBar();
+ const k=t.dataset.bm;if(k!=='collection'&&k!=='note')return;const li=t.closest('li');try{await bmSave([li],{[k]:t.value.trim()||null});bmCount(li);said(t,'Saved')}catch(err){said(t,err.message,true)}});
 /* The More menu closes like a menu: a click or tap anywhere else, or Escape (which hands focus back to More). */
 document.addEventListener('click',(ev)=>{const m=document.querySelector('details.menu[open]');if(m&&!m.contains(ev.target))m.open=false});
 document.addEventListener('keydown',(ev)=>{if(ev.key!=='Escape')return;const m=document.querySelector('details.menu[open]');if(m){m.open=false;m.querySelector('summary').focus()}});
@@ -963,11 +986,11 @@ function rabbitBlock(holes: RabbitHole[], tz: string): string {
     .slice(0, 5)
     .map((h) => {
       const others = h.path.filter((d) => d !== h.first.domain && d !== h.last.domain).length;
-      const end = h.last.domain === h.first.domain ? `went through ${plural(h.path.length - 1, 'other site', 'other sites')} and came back` : `ended on <b>${host(h.last.domain)}</b>${others ? `, by way of ${plural(others, 'other site', 'other sites')}` : ''}`;
-      return `<li><p>Started on <b>${host(h.first.domain)}</b>${h.first.title && h.first.title !== h.first.domain ? ` <span class="hint">${e(h.first.title.length > 80 ? `${h.first.title.slice(0, 75).trimEnd()}…` : h.first.title)}</span>` : ''}, ${end}.</p><p class="bmeta"><span>${e(when(h.start))}</span><span>${min(h.focused_ms)}</span><span>most of it on ${host(h.most.domain)} (${min(h.most.ms)})</span></p></li>`;
+      const end = h.last.domain === h.first.domain ? `went through ${plural(h.path.length - 1, 'other site', 'other sites')} and came back` : `ended on <b>${e(h.last.domain)}</b>${others ? `, by way of ${plural(others, 'other site', 'other sites')}` : ''}`;
+      return `<li><p>Started on <b>${e(h.first.domain)}</b>${h.first.title && h.first.title !== h.first.domain ? ` <span class="hint">${e(h.first.title.length > 80 ? `${h.first.title.slice(0, 75).trimEnd()}…` : h.first.title)}</span>` : ''}, ${end}.</p><p class="bmeta"><span>${e(when(h.start))}</span><span>${min(h.focused_ms)}</span><span>most of it on ${e(h.most.domain)} (${min(h.most.ms)})</span></p></li>`;
     })
     .join('');
-  return `<section class="block"><h2>Rabbit holes</h2><p class="lede">${plural(holes.length, 'sitting', 'sittings')} of half an hour or more that wandered across sites.${t ? ` ${t.n} of them started on ${host(t.domain)}.` : ''}</p><ul class="holes">${rows}</ul></section>`;
+  return `<section class="block"><h2>Rabbit holes</h2><p class="lede">${plural(holes.length, 'sitting', 'sittings')} of half an hour or more that wandered across sites.${t ? ` ${t.n} of them started on ${e(t.domain)}.` : ''}${holes.length > 5 ? ' The five longest are below.' : ''}</p><ul class="holes">${rows}</ul></section>`;
 }
 
 /** What the shareable picture shows: totals and kinds only. No site, account, title or post is ever in it. */
@@ -996,10 +1019,12 @@ async function sharePage(env: Env, settings: Settings, url: URL) {
   }
   const p = await computeWeek(env.DB, settings, ws);
   const d = shareData(p);
+  // Tall enough for every kind in the key: the first row's baseline, 50 a row, then room for the name at the foot.
+  const height = Math.max(1350, 964 + Math.max(0, d.kinds.length - 1) * 50 + 124);
   const alt = `Attention Facts, ${d.range}: time spent ${d.total}. ${d.rows.map(([a, b]) => `${a} ${b}`).join(', ')}. ${d.kinds.map((k) => `${k.name} ${k.text}`).join(', ')}.`;
   const body = `<div class="title"><h1>Share your week</h1></div>
-${p.has_data ? `<p class="note">A picture with your totals and kinds of content. No sites, accounts or posts are in it, and it’s drawn on this device: nothing is uploaded.</p>
-<canvas id="share-label" width="1080" height="1350" role="img" aria-label="${e(alt)}"></canvas>
+${!p.complete ? `<p class="empty">That week isn’t over yet. The label is made from a whole week: come back on Monday, or <a href="/app/share">make last week’s</a>.</p>` : p.has_data ? `<p class="note">A picture with your totals and kinds of content. No sites, accounts or posts are in it, and it’s drawn on this device: nothing is uploaded.</p>
+<canvas id="share-label" width="1080" height="${height}" role="img" aria-label="${e(alt)}"></canvas>
 <p><button type="button" class="primary" data-share="save">Save the picture</button> <button type="button" data-share="send" hidden>Share…</button> <a class="btn" href="/app?week=${ws}">Back to the week</a></p>
 <script type="application/json" id="share-json">${JSON.stringify(d).replace(/</g, '\\u003c')}</script>` : '<p class="empty">Nothing was recorded that week, so there is no label to share.</p>'}`;
   return { title: 'Share your week', body };
@@ -1105,7 +1130,7 @@ ${coverageNote(p.labels, 'pages and feed posts (topic labels)')}`)}
   const body = `${nav}${notices}
 <div class="report">
 <div class="lead-col"><p class="lead">${keepDurations(leadSentence(p, current))}</p>${!p.has_data && current ? '<p class="letter">Once a paired browser or phone sends something, this page fills in. <a href="/app/devices">Pair a device</a></p>' : letter}${ask}</div>
-<div class="facts-col">${factsLabel(p)}${p.has_data ? `<p class="cov"><a class="tap" href="/app/share?week=${ws}">Make a picture to share</a></p>` : ''}</div>
+<div class="facts-col">${factsLabel(p)}${p.has_data && p.complete ? `<p class="cov"><a class="tap" href="/app/share?week=${ws}">Make a picture to share</a></p>` : ''}</div>
 <div class="rest-col">
 ${worth}<section class="block"><h2>Day by day</h2>${dayBars(p)}</section>
 <section class="block"><h2>Where the time went</h2>${sourceList(p)}</section>
@@ -1228,8 +1253,7 @@ async function sourcesPage(env: Env, settings: Settings, url: URL) {
   const rise = withUsual.filter((x) => x.d >= 120_000).sort((a, b) => b.d - a.d)[0];
   const drop = withUsual.filter((x) => x.d <= -120_000).sort((a, b) => a.d - b.d)[0];
   const unset = sites.filter((s) => s.group === 'unset').length;
-  const range = (a: string, b: string) => shortRange({ days: [a, '', '', '', '', '', b] } as unknown as WeekPanels);
-  const when = e(range(addDays(ws, -7 * (span - 1)), addDays(ws, 6)));
+  const when = e(dayRange(addDays(ws, -7 * (span - 1)), addDays(ws, 6)));
   const facts = `<aside class="facts" aria-label="Source facts"><h2>Source Facts</h2>
 <p class="serv"><b>${span === 4 ? '4 weeks to' : 'Week of'}</b><b>${when}</b></p>
 <div class="cal"><span>Sites</span><span class="big">${int(sites.length)}</span></div>
@@ -1300,7 +1324,8 @@ function goalRow(t: Partial<Target> & { id: string; kind: Target['kind'] }, stat
 
 /** One experiment: what was tried, and a typical day before against a typical day during it. */
 function experimentCard(x: ExperimentResult): string {
-  const state = x.state === 'planned' ? `Starts ${e(shortDay(x.start_day))}` : x.state === 'done' ? 'Finished' : `Day ${Math.min(7, x.days + 1)} of 7`;
+  const state = x.state === 'planned' ? 'Not started yet' : x.state === 'done' ? 'Finished' : `Day ${Math.min(7, x.days + 1)} of 7`;
+  const when = dayRange(x.start_day, addDays(x.start_day, 6));
   const rows: [string, (s: NonNullable<ExperimentResult['during']>) => string][] = [
     ['Time spent', (s) => min(s.minutes)],
     ['Served by feeds', (s) => min(s.served)],
@@ -1310,12 +1335,13 @@ function experimentCard(x: ExperimentResult): string {
   const table = x.during
     ? `<table class="exp"><thead><tr><th>A typical day</th><th class="num">Week before</th><th class="num">${x.state === 'done' ? 'That week' : 'So far'}</th></tr></thead><tbody>${rows.map(([name, f]) => `<tr><td class="brk">${e(name)}</td><td class="num">${x.before ? f(x.before) : '–'}</td><td class="num"><b>${f(x.during!)}</b></td></tr>`).join('')}</tbody></table>${x.before ? '' : '<p class="cov">Nothing was recorded for a full week before it, so there is nothing to compare with.</p>'}`
     : `<p class="cov">${x.state === 'planned' ? 'The comparison starts after its first full day.' : 'The comparison appears tomorrow, after its first full day.'}</p>`;
-  return `<li class="field"><div class="exph"><b>${e(x.name)}</b><span class="hint">${state}</span><button type="button" class="text small danger" data-exp-del="${e(x.id)}">Remove</button></div>${table}</li>`;
+  return `<li class="field"><div class="exph"><b>${e(x.name)}</b><span class="hint">${e(when)} · ${state}</span><button type="button" class="text small danger" data-exp-del="${e(x.id)}">Remove</button></div>${table}</li>`;
 }
 
 function goalsPage(settings: Settings, p: WeekPanels | null, tried: ExperimentResult[]) {
   const progress = new Map((p ? shownTargets(p) : []).map((t) => [t.id, t]));
   const rows = settings.goals.targets.map((t) => goalRow(t, progress.has(t.id) ? goalStatus(progress.get(t.id)!) : '<span class="nw">from next week</span>')).join('');
+  const starts = startRange(settings);
   const templates = GOAL_KINDS.map((k) => `<template id="goal-${k.kind}">${goalRow({ id: '', kind: k.kind, ...k.def } as never, '<span class="nw">shown once there is data</span>')}</template>`).join('');
   const topicChips = (group: string, chosen: string[]) => `<div class="field"><div class="chipset" role="group" aria-label="${group === 'goals.more_of' ? 'More of' : 'Less of'}">${settings.topics.map((t) => `<label class="chip"><input type="checkbox" data-group="${group}" value="${e(t)}"${chosen.includes(t) ? ' checked' : ''}><span>${e(t)}</span></label>`).join('')}</div><input type="hidden" data-path="${group}" data-type="checks"></div>`;
   const body = `<h1>Goals</h1><div class="settings goals-page" data-autosave>
@@ -1328,7 +1354,7 @@ function goalsPage(settings: Settings, p: WeekPanels | null, tried: ExperimentRe
 <section class="sset"><h2>Less of</h2><p class="note">Topics you want less of.</p>${topicChips('goals.less_of', settings.goals.less_of)}<p class="note">Topics come from the list in <a href="/app/settings">Settings</a>, under Advanced.</p></section>
 </div>
 <section class="sset" id="experiments"><h2>Experiments</h2><p class="note">Try one change for a week, then see the week before next to it. Nothing is blocked; it only measures.</p>
-<form data-exp class="expform"><label>For a week, I’ll<input type="text" name="name" maxlength="140" required placeholder="keep my phone out of the bedroom" enterkeyhint="done"></label><label>Starting<input type="date" name="start_day" required value="${addDays(localDay(Date.now(), settings.home_tz), 1)}"></label><label>Also watch one site <span class="hint">optional</span><input type="text" name="site" placeholder="example.com" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done"></label><button type="submit">Start</button></form>
+<form data-exp class="expform"><label>For a week, I’ll<input type="text" name="name" maxlength="140" required placeholder="keep my phone out of the bedroom" enterkeyhint="done"></label><label>Starting<input type="date" name="start_day" required min="${starts.min}" max="${starts.max}" value="${addDays(localDay(Date.now(), settings.home_tz), 1)}"></label><label>Also watch one site <span class="hint">optional</span><input type="text" name="site" maxlength="300" placeholder="example.com" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done"></label><button type="submit">Start</button></form>
 ${tried.length ? `<ul class="exps">${tried.map(experimentCard).join('')}</ul>` : ''}</section>
 <script type="application/json" id="settings-json">${JSON.stringify(settings).replace(/</g, '\\u003c')}</script>`;
   return { title: 'Goals', body };
@@ -1586,7 +1612,7 @@ function bookmarkRow(b: Awaited<ReturnType<typeof bookmarks>>['bookmarks'][numbe
   const site = SOURCE_PLATFORM_NAMES[b.platform] ?? cap(b.platform);
   const who = b.author ? (b.platform === 'x' || b.platform === 'instagram' ? `@${b.author.replace(/^@/, '')}` : b.author) : site;
   const text = b.text ? (b.text.length > 280 ? `<p class="short">${e(b.text.slice(0, 260).trimEnd())}…</p><details><summary>Show all</summary><p>${e(b.text)}</p></details>` : `<p>${e(b.text)}</p>`) : '<p class="empty">No text kept for this post.</p>';
-  return `<li class="bm g-${groupOf(b.category)}${b.read ? ' isread' : ''}" data-pf="${e(b.platform)}" data-id="${e(b.platform_item_id)}"><label class="pick"><input type="checkbox" data-pick aria-label="Select the post by ${e(who)}"></label><div class="bmain">
+  return `<li class="bm g-${groupOf(b.category)}${b.read ? ' isread' : ''}" data-c="${b.read ? 'r' : 'u'}" data-pf="${e(b.platform)}" data-id="${e(b.platform_item_id)}"><label class="pick"><input type="checkbox" data-pick aria-label="Select the post by ${e(who)}"></label><div class="bmain">
 <p class="bmeta"><b>${e(who)}</b> <span>${e(site)}</span> <span>saved ${dateTime(Date.parse(b.saved_at), tz)}</span>${b.category ? ` <span><i class="sw g" aria-hidden="true"></i>${e(cap(b.category))}</span>` : ''}</p>${text}
 <div class="bmtools field">${b.url ? `<a class="btn small" data-bm="open" href="${e(b.url)}" rel="noreferrer noopener" target="_blank">Open on ${e(site)}</a>` : ''}<button type="button" class="small" data-bm="read">${b.read ? 'Mark as unread' : 'Mark as read'}</button><input type="text" class="coll" data-bm="collection" list="collections" maxlength="60" value="${e(b.collection ?? '')}" placeholder="Collection" aria-label="Collection for the post by ${e(who)}" enterkeyhint="done" autocorrect="off"><button type="button" class="text small danger" data-bm="remove">Remove</button></div>
 <details class="bmnote"${b.note ? ' open' : ''}><summary>Note</summary><div class="field"><textarea data-bm="note" rows="2" maxlength="2000" aria-label="Note on the post by ${e(who)}">${e(b.note ?? '')}</textarea></div></details></div></li>`;
@@ -1595,10 +1621,10 @@ function bookmarkRow(b: Awaited<ReturnType<typeof bookmarks>>['bookmarks'][numbe
 async function bookmarksPage(env: Env, settings: Settings, url: URL) {
   const JOIN = 'FROM item i LEFT JOIN bookmark b ON b.platform = i.platform AND b.platform_item_id = i.platform_item_id';
   const [present, shelves] = await env.DB.batch([
-    env.DB.prepare(`SELECT i.platform, count(*) AS n, sum(b.read_at IS NULL) AS unread ${JOIN} WHERE ${SAVED_POST} GROUP BY i.platform ORDER BY i.platform`),
+    env.DB.prepare(`SELECT i.platform, count(*) AS n ${JOIN} WHERE ${SAVED_POST} GROUP BY i.platform ORDER BY i.platform`),
     env.DB.prepare(`SELECT b.collection AS name, count(*) AS n ${JOIN} WHERE ${SAVED_POST} AND b.collection IS NOT NULL GROUP BY b.collection ORDER BY b.collection COLLATE NOCASE`),
   ]);
-  const platforms = present!.results as { platform: string; n: number; unread: number }[];
+  const platforms = present!.results as { platform: string; n: number }[];
   const collections = shelves!.results as { name: string; n: number }[];
   const get = (k: string) => (url.searchParams.get(k) ?? '').slice(0, 200);
   const show = (['read', 'all'].includes(get('show')) ? get('show') : 'unread') as 'unread' | 'read' | 'all';
@@ -1612,15 +1638,16 @@ async function bookmarksPage(env: Env, settings: Settings, url: URL) {
   const cursor = get('after') || undefined;
   const args: BookmarksArgs = { platform: f.platform || undefined, collection: f.collection || undefined, q: f.q || undefined, oldest: f.sort === 'oldest', show: show === 'all' ? undefined : show, limit: 50, cursor, full_text: true };
   const r = await bookmarks(env.DB, args);
+  // The tabs count what the site, collection and words leave.
+  const counts = await bookmarkCounts(env.DB, args);
   const link = (o: Record<string, string>) => {
     const s = new URLSearchParams(Object.entries({ ...f, ...o }).filter(([, v]) => v)).toString();
     return e(`/app/bookmarks${s ? `?${s}` : ''}`);
   };
   const total = platforms.reduce((a, p) => a + p.n, 0);
-  const unread = platforms.reduce((a, p) => a + p.unread, 0);
   const opt = (v: string, label: string, cur: string) => `<option value="${e(v)}"${v === cur ? ' selected' : ''}>${e(label)}</option>`;
-  const seg = ([['', 'To read', unread], ['read', 'Read', total - unread], ['all', 'All', total]] as [string, string, number][])
-    .map(([v, label, n]) => `<a class="segl" href="${link({ show: v })}"${v === f.show ? ' aria-current="page"' : ''}>${label} ${int(n)}</a>`)
+  const seg = ([['', 'To read', 'u', counts.unread], ['read', 'Read', 'r', counts.read], ['all', 'All', 'a', counts.unread + counts.read]] as [string, string, string, number][])
+    .map(([v, label, k, n]) => `<a class="segl" href="${link({ show: v })}"${v === f.show ? ' aria-current="page"' : ''}>${label} <span data-n="${k}" data-v="${n}">${int(n)}</span></a>`)
     .join('');
   const filtered = !!(f.platform || f.collection || f.q);
   const rows = r.bookmarks.map((b) => bookmarkRow(b, settings.home_tz)).join('');
@@ -1632,16 +1659,17 @@ async function bookmarksPage(env: Env, settings: Settings, url: URL) {
         ? 'Nothing left to read.'
         : total
           ? 'Nothing marked as read yet.'
-          : 'Nothing saved yet. Save a post on X or Instagram, with its own bookmark button or Quiet Feed’s Save, and it lands here.';
+          : 'Nothing saved yet. Save a post on X or Instagram, with its own bookmark button or Quiet Feed’s Save, or favourite a story on Hacker News, and it lands here.';
   const tools = total
     ? `<div class="bmbar1"><span class="seg" role="group" aria-label="Show">${seg}</span>
 <form method="get" action="/app/bookmarks" role="search" class="bmfind">${f.show ? `<input type="hidden" name="show" value="${f.show}">` : ''}<input type="search" name="q" value="${e(f.q)}" placeholder="Find in bookmarks" aria-label="Find in bookmarks" enterkeyhint="search" autocapitalize="none" autocorrect="off">${platforms.length > 1 ? `<select name="platform" aria-label="Site">${opt('', 'All sites', f.platform)}${platforms.map((p) => opt(p.platform, SOURCE_PLATFORM_NAMES[p.platform] ?? cap(p.platform), f.platform)).join('')}</select>` : ''}${collections.length ? `<select name="collection" aria-label="Collection">${opt('', 'All collections', f.collection)}${collections.map((c) => opt(c.name, `${c.name} (${c.n})`, f.collection)).join('')}</select>` : ''}<select name="sort" aria-label="Order">${opt('', 'Newest first', f.sort)}${opt('oldest', 'Oldest first', f.sort)}</select><button type="submit">Show</button></form></div>`
     : '';
   const body = `<div class="title"><h1>Bookmarks</h1></div>${tools}
 <datalist id="collections">${collections.map((c) => `<option value="${e(c.name)}"></option>`).join('')}</datalist>
-${rows ? `<ul class="bookmarks shelf">${rows}</ul>
-<div id="bulk" role="group" aria-label="Selected posts" hidden><b aria-live="polite"></b><button type="button" class="small" data-bulk="read">Mark as read</button><button type="button" class="small" data-bulk="unread">Mark as unread</button><input type="text" class="coll" list="collections" maxlength="60" placeholder="Collection" aria-label="Collection for the selected posts" enterkeyhint="done" autocorrect="off"><button type="button" class="small" data-bulk="collection">Move</button><button type="button" class="text small danger" data-bulk="remove">Remove</button></div>` : `<p class="empty">${empty}</p>`}
-${r.next_cursor ? `<p><a class="btn" href="${link({ after: r.next_cursor })}">${f.sort ? 'Newer' : 'Older'}</a></p>` : ''}`;
+${rows ? `<div class="shelfwrap"><p class="pickall"><label><input type="checkbox" data-pick-all> Select all on this page</label></p>
+<div id="bulk" role="group" aria-label="Selected posts" hidden><b aria-live="polite"></b><button type="button" class="small" data-bulk="read">Mark as read</button><button type="button" class="small" data-bulk="unread">Mark as unread</button><input type="text" class="coll" list="collections" maxlength="60" placeholder="Collection" aria-label="Collection for the selected posts" enterkeyhint="done" autocorrect="off"><button type="button" class="small" data-bulk="collection" disabled>Move</button><button type="button" class="small" data-bulk="uncollect">Take out of collection</button><button type="button" class="text small danger" data-bulk="remove">Remove</button></div>
+<ul class="bookmarks shelf" data-coll="${e(f.collection)}">${rows}</ul></div>` : `<p class="empty">${empty}</p>`}
+${r.next_cursor || cursor ? `<p>${r.next_cursor ? `<a class="btn" href="${link({ after: r.next_cursor })}">${f.sort ? 'Newer' : 'Older'}</a> ` : ''}${cursor ? `<a class="btn" href="${link({})}">Back to the first page</a>` : ''}</p>` : ''}`;
   return { title: 'Bookmarks', body };
 }
 
@@ -1660,7 +1688,7 @@ function worthBlock(picks: WorthPick[], week: string): string {
       return `<li data-type="${p.target_type}" data-target="${e(p.target)}"><div class="wt">${p.href ? `<a href="${e(p.href)}" rel="noreferrer noopener" target="_blank">${e(title)}</a>` : `<span>${e(title)}</span>`}<p class="bmeta"><span>${e(who)}</span><span>${spent(p.ms)}</span></p></div><span class="yn" role="group" aria-label="Worth it? ${e(title.slice(0, 80))}">${btn(true, 'Yes')}${btn(false, 'No')}</span></li>`;
     })
     .join('');
-  return `<section class="block" id="worth"><h2>Was it worth it?</h2><p class="lede"><span id="worth-n">${done}</span> of ${picks.length} answered. These took some of your longest time this week. Would you spend it again?</p><ul class="worthlist" data-week="${e(week)}">${rows}</ul></section>`;
+  return `<section class="block" id="worth"><h2>Was it worth it?</h2><p class="lede"><span id="worth-n">${done}</span> of ${picks.length} answered. These took some of your longest time that week. Would you spend it again?</p><ul class="worthlist" data-week="${e(week)}">${rows}</ul></section>`;
 }
 
 // ------------------------------------------------------------------------------------------- entry

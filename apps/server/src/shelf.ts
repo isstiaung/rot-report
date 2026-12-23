@@ -1,4 +1,6 @@
 /** Managing saved posts: read, opened, collection, note, remove. The save itself lives on `item` (spec/records.md). */
+import { hasStandingSave } from './queries';
+
 export interface ShelfChange {
   read?: boolean;
   opened?: true;
@@ -55,15 +57,34 @@ export async function changeShelf(db: D1Database, posts: { platform: string; id:
     if (c.collection !== undefined) set('collection', c.collection);
     if (c.note !== undefined) set('note', c.note);
     stmts.push(
-      // Only for a post that is there: never a row about something not recorded, or since forgotten.
+      // Only for a post whose save still stands: never a row about something not recorded, forgotten, or taken back.
       db
         .prepare(
           `INSERT OR IGNORE INTO bookmark (platform, platform_item_id, updated_at)
-           SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM item WHERE platform = ?1 AND platform_item_id = ?2 AND saved_at IS NOT NULL)`
+           SELECT ?1, ?2, ?3 WHERE ${hasStandingSave('?1', '?2')}`
         )
         .bind(p.platform, p.id, now),
       db.prepare(`UPDATE bookmark SET ${sets.join(', ')}, updated_at = ? WHERE platform = ? AND platform_item_id = ?`).bind(...binds, now, p.platform, p.id)
     );
   }
   await db.batch(stmts);
+}
+
+/** What you did with a post goes when its save does: rows for posts with no save still standing. */
+export const DROP_ORPHAN_SHELF_ROWS = `DELETE FROM bookmark WHERE NOT ${hasStandingSave('bookmark.platform', 'bookmark.platform_item_id')}`;
+
+/** The weekly email named these saved posts: it won't name them again. */
+export async function markMentioned(db: D1Database, posts: { platform: string; id: string }[], now = Date.now()): Promise<void> {
+  if (!posts.length) return;
+  await db.batch(
+    posts.map((p) =>
+      db
+        .prepare(
+          `INSERT INTO bookmark (platform, platform_item_id, mentioned_at, updated_at)
+           SELECT ?1, ?2, ?3, ?3 WHERE ${hasStandingSave('?1', '?2')}
+           ON CONFLICT(platform, platform_item_id) DO UPDATE SET mentioned_at = excluded.mentioned_at`
+        )
+        .bind(p.platform, p.id, now)
+    )
+  );
 }

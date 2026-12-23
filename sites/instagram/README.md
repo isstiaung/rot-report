@@ -32,7 +32,7 @@ instagram.com, desktop and mobile web layouts. Mobile is below 768 px, Instagram
   - `/direct/*`;
   - the DM sheet: any dialog or panel that lists DM threads (`/direct/t/…` links, `aria-label="Direct messaging"`);
   - Close Friends stories: `/stories/…` with a "Close Friends" badge.
-- **Actions:** the Like, Save and Comment buttons (found by their svg `aria-label`); any link → open.
+- **Actions:** the Like, Save and Comment buttons (found by their svg `aria-label`); the Save button of an already-saved post (its icon is labelled "Remove") → unsave; any link → open. The saved state has not been seen on the live site: fixture `desktop-home-saved` is a guess.
 - **Overlays:** a `role=dialog` that contains an article, a video or a responsive image (the post and story viewers).
 - **Known gaps:**
   - Items in the `/reels/` viewer are not extracted. As far as we know the viewer has no per-reel link. The reel code is in the URL, which changes for every reel, so each reel is currently its own visit. This needs a real capture, and probably a hook.

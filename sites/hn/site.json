@@ -2,8 +2,8 @@
   "$schema": "../../spec/site-definition.schema.json",
   "id": "hn",
   "name": "Hacker News",
-  "version": "2026.12.17-2",
-  "min_core": "0.1.1",
+  "version": "2026.12.23-1",
+  "min_core": "0.1.10",
   "hosts": ["news.ycombinator.com"],
   "keep_params": [
     { "path": "^/(?:item|user|submitted|threads|favorites)$", "params": ["id", "p"] },
@@ -55,6 +55,7 @@
     "actions": [
       { "selector": "a[id^='up_']", "action": "like" },
       { "selector": "a[href^='reply?']", "action": "reply" },
+      { "selector": "a[href^='fave?'][href*='un=t']", "action": "unsave" },
       { "selector": "a[href^='fave?']", "action": "save" },
       { "selector": ".titleline > a, .commtext a[href]", "action": "open" }
     ]

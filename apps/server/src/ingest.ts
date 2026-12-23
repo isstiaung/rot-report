@@ -12,6 +12,7 @@ import {
 } from './settings';
 export { domainMatches } from './settings';
 import { isValidTz, localDay } from './time';
+import { hasStandingSave } from './queries';
 import { batchAll, chunk, placeholders } from './util';
 
 export const SUPPORTED_SCHEMA_VERSION = 1;
@@ -543,6 +544,12 @@ export async function ingestRecords(
       );
     }
   }
+  // A save taken back on the site takes what you did with the post (read, note, collection) with it, unless a later
+  // save still stands: saving the post again starts fresh.
+  const undone = new Map<string, { platform: string; id: string }>();
+  for (const r of ordered) if (r.type === 'item' && r.unsaved_at != null) undone.set(`${r.platform}:${r.platform_item_id}`, { platform: r.platform, id: r.platform_item_id });
+  for (const p of undone.values())
+    stmts.push(db.prepare(`DELETE FROM bookmark WHERE platform = ?1 AND platform_item_id = ?2 AND NOT ${hasStandingSave('?1', '?2')}`).bind(p.platform, p.id));
   const storedVisitIds = [...new Set(ordered.filter((r) => r.type === 'visit').map((r) => r.id))];
   for (const ids of chunk(storedVisitIds, 80)) {
     const { sql, binds } = readStateSql(settings, ids);

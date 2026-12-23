@@ -243,7 +243,7 @@ try {
   const pages = Number(await popup.textContent('#visits'));
   check('popup renders today for this device', pages >= 1 && engaged !== '—', `engaged ${engaged}, pages ${pages}, checks ${await popup.textContent('#checks')}`);
   check('popup: top sources include HN', /news\.ycombinator\.com/.test(await popup.textContent('#topDomains')));
-  check('popup: says a newer release exists (server reports 9.9.9) and how to update safely', (await popup.isVisible('#update')) && (await popup.textContent('#updateVersion')) === '9.9.9' && /Don't remove/.test(await popup.textContent('#update')));
+  check('popup: says a newer release exists (server reports 9.9.9) and how to update safely', (await popup.isVisible('#update')) && (await popup.textContent('#updateVersion')) === '9.9.9' && /Removing it loses the pairing/.test(await popup.textContent('#update')));
   // The label's "Feed posts seen" and "Hidden by Quiet Feed" rows (the old "Feed items: n seen" line before the new look).
   check('popup: feed posts row', /^[\d,]+$/.test(await popup.textContent('#seen')) && /^[\d,]+$/.test(await popup.textContent('#hidden')), `seen ${await popup.textContent('#seen')}, hidden ${await popup.textContent('#hidden')}`);
   const target = await popup.textContent('#tagTarget');
@@ -270,10 +270,12 @@ try {
 
   // 4b. Content-script-only fallback (PRD §14), forced from the options page: records still flow.
   await options.bringToFront();
+  // The switch sits under Advanced, which is folded by default.
+  await options.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
   await options.check('#forceContentOnly');
   await until(async () => (await options.evaluate(() => chrome.storage.local.get('capabilities'))).capabilities?.mode === 'content-only', 5000);
-  await options.waitForFunction(() => /Content-script only/.test(document.querySelector('#sMode')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {});
-  check('options shows content-script-only mode when switched on', /Content-script only/.test(await options.textContent('#sMode')));
+  await options.waitForFunction(() => /From the page only/.test(document.querySelector('#sMode')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {});
+  check('options shows content-script-only mode when switched on', /From the page only/.test(await options.textContent('#sMode')));
   const before = server.state.batches;
   const fb = await ctx.newPage();
   await fb.goto('https://news.ycombinator.com/newest', { waitUntil: 'domcontentloaded', timeout: 30000 });

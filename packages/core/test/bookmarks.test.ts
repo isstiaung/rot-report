@@ -1,4 +1,6 @@
 // 0.1.8: bookmarks. Quiet Feed's Save hands the save to the collector (recordSave), which records it on the item.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cell, feedHtml, setup } from './helpers/page';
 
@@ -163,4 +165,77 @@ describe('the site’s own bookmark button', () => {
     expect(new Set(h.items().filter((i) => i.platform_item_id === 'a1').map((i) => i.id)).size).toBe(1);
     h.c.stop();
   });
+});
+
+// 0.1.11: only a press that the site itself acts on counts.
+describe('middle and right clicks on the bookmark button', () => {
+  it('save nothing and take nothing back', () => {
+    const h = setup({ html: feedHtml(cell('a1') + cell('a2')) });
+    const [b1, b2] = Array.from(h.doc.querySelectorAll('.save')) as [Element, Element];
+    const aux = (el: Element, button: number) => el.dispatchEvent(new h.win.MouseEvent('auxclick', { bubbles: true, button }) as unknown as Event);
+    aux(b1, 1);
+    aux(b1, 2);
+    expect(h.items().filter((i) => i.saved_at !== undefined || i.action === 'save')).toEqual([]);
+    // A saved post stays saved.
+    h.click(b2);
+    b2.classList.add('on');
+    h.advance(1000);
+    aux(b2, 1);
+    aux(b2, 2);
+    expect(h.lastItem('a2')).toMatchObject({ action: 'save', saved_at: h.t() - 1000 });
+    expect(h.items().some((i) => i.unsaved_at !== undefined)).toBe(false);
+    h.c.stop();
+  });
+
+  it('a middle click on a link in a post still counts as opening it', async () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    h.doc.querySelector('.cell a.permalink')!.dispatchEvent(new h.win.MouseEvent('auxclick', { bubbles: true, button: 1 }) as unknown as Event);
+    expect(h.lastItem('a1')).toMatchObject({ action: 'open' });
+    h.c.stop();
+  });
+});
+
+// The shipped definitions on hand-built pages where a post is already saved. Each page is loaded as it is and never
+// changed before the press: happy-dom can keep a stale `:has()` answer after an attribute changes.
+describe('pressing the bookmark off on the real definitions (saved-state fixtures)', () => {
+  const sites = join(import.meta.dirname, '../../../sites');
+  const load = (site: string, fixture: string) => {
+    const def = JSON.parse(readFileSync(join(sites, site, 'site.json'), 'utf8')) as unknown;
+    const html = readFileSync(join(sites, site, 'fixtures', `${fixture}.html`), 'utf8');
+    const url = /fixture url=(\S+)/.exec(html)![1]!;
+    return setup({ url, html, defs: [def], width: 1280 });
+  };
+  const cases: Array<[site: string, fixture: string, press: string, id: string, expected: 'unsave' | 'save']> = [
+    ['x', 'desktop-profile-bookmarked', "[data-testid='removeBookmark'] svg", '1868000000000000401', 'unsave'],
+    ['x', 'desktop-profile-bookmarked', "[data-testid='bookmark'] svg", '1868000000000000402', 'save'],
+    ['x', 'desktop-home-2026-12-bookmarked', "button[aria-label='Bookmark'][aria-pressed='true'] svg", '186900000000000010', 'unsave'],
+    ['x', 'desktop-home-2026-12-bookmarked', "button[aria-label='Bookmarked'] svg", '186900000000000021', 'unsave'],
+    ['x', 'desktop-home-2026-12-bookmarked', "button[aria-label='00 Bookmarks. Bookmarked'] svg", '186900000000000030', 'unsave'],
+    ['x', 'desktop-home-2026-12-bookmarked', "button[aria-label='Remove from Bookmarks'] svg", '186900000000000041', 'unsave'],
+    ['x', 'desktop-home-2026-12-bookmarked', "button[aria-label='Bookmark'][aria-pressed='false'] svg", '186900000000000050', 'save'],
+    ['instagram', 'desktop-home-saved', "svg[aria-label='Remove']", 'DSaaaaaaaa1', 'unsave'],
+    ['instagram', 'desktop-home-saved', "svg[aria-label='Save']", 'DSaaaaaaaa3', 'save'],
+    ['hn', 'desktop-comment-favorited', "a[href^='fave?']", '50990001', 'unsave'],
+    ['hn', 'desktop-comment', "a[href^='fave?']", '50990001', 'save'],
+  ];
+  for (const [site, fixture, press, id, expected] of cases) {
+    it(`${site} ${fixture}: ${press} is ${expected === 'unsave' ? 'an unsave' : 'a save'} of ${id}`, () => {
+      const h = load(site, fixture);
+      const el = h.doc.querySelector(press);
+      expect(el, press).not.toBeNull();
+      h.click(el!);
+      const r = h.lastItem(id);
+      if (expected === 'unsave') {
+        expect(r).toMatchObject({ unsaved_at: h.t() });
+        expect(r!.saved_at).toBeUndefined();
+        expect(r!.action).not.toBe('save');
+      } else {
+        expect(r).toMatchObject({ action: 'save', saved_at: h.t() });
+        expect(r!.unsaved_at).toBeUndefined();
+      }
+      // Only that post.
+      expect(h.items().filter((i) => i.saved_at !== undefined || i.unsaved_at !== undefined).map((i) => i.platform_item_id)).toEqual([id]);
+      h.c.stop();
+    });
+  }
 });

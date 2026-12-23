@@ -15,7 +15,7 @@ import { createCollector } from '../collector';
 import type { CaptureRecord } from '../types';
 import type { ExtractedItem, SiteHooks } from './hooks';
 import { Adapter } from './runtime';
-import type { SiteDefinition } from './types';
+import type { DefAction, SiteDefinition } from './types';
 import { validateDefinition } from './validate';
 
 export interface FixtureHeader {
@@ -35,6 +35,16 @@ export interface ExpectedItem {
   media_type?: string;
 }
 
+/** What a click on an element must mean (spec/fixtures.md `clicks`). */
+export interface ExpectedClick {
+  /** The clicked element(s): every match, inside `item` when that is given, is checked; there must be at least one. */
+  selector: string;
+  /** `platform_item_id` of the item the click must belong to. */
+  item?: string;
+  /** The action the item's `actions` rules give it; `null` for none. */
+  action: DefAction | null;
+}
+
 export interface FixtureExpected {
   layout?: 'mobile' | 'desktop';
   surface?: string | null;
@@ -42,6 +52,7 @@ export interface FixtureExpected {
   private?: boolean;
   items?: ExpectedItem[];
   min_items?: number;
+  clicks?: ExpectedClick[];
 }
 
 export interface FixtureResult {
@@ -115,6 +126,33 @@ export function runFixture(def: SiteDefinition, hooks: Partial<SiteHooks> | unde
   const items = page.private ? [] : adapter.extractItems(env).map(({ el: _el, ...rest }) => rest);
   void win.happyDOM.close();
   return { layout: page.layout, surface: page.surface?.id ?? null, page_type: page.pageType, private: page.private, items };
+}
+
+/**
+ * Mismatches between what clicks in a fixture mean and its `clicks` (empty = pass). The page is parsed afresh from the
+ * HTML and never changed afterwards: happy-dom can keep a stale `:has()` answer after a descendant's attribute changes.
+ */
+export function checkClicks(def: SiteDefinition, hooks: Partial<SiteHooks> | undefined, html: string, clicks: readonly ExpectedClick[]): string[] {
+  const h = parseFixtureHeader(html);
+  const win = newWindow(h);
+  const doc = new win.DOMParser().parseFromString(html, 'text/html') as unknown as Document;
+  const adapter = new Adapter(def, hooks ?? {});
+  const items = adapter.extractItems({ doc, path: new URL(h.url).pathname, width: h.width });
+  const out: string[] = [];
+  for (const c of clicks) {
+    const label = `click ${c.selector}${c.item ? ` in item ${c.item}` : ''}`;
+    let checked = 0;
+    for (const el of Array.from(doc.querySelectorAll(c.selector))) {
+      const it = items.find((i) => i.el.contains(el));
+      if (c.item !== undefined && it?.id !== c.item) continue;
+      checked++;
+      const got = it ? adapter.actionFor(el, it.el) : null;
+      if (got !== c.action) out.push(`${label}: got ${got}, want ${c.action}${it ? '' : ' (the element is in no item)'}`);
+    }
+    if (!checked) out.push(`${label}: no such element`);
+  }
+  void win.happyDOM.close();
+  return out;
 }
 
 /** Mismatches between a result and its `.expected.json` (empty = pass). */
@@ -198,6 +236,7 @@ export function siteFixtureSuite(siteDir: string, defJson: unknown, hooks?: Part
         const result = runFixture(v.def, hooks, html);
         expect(result.layout, 'layout from viewport must match the file name').toBe(layoutFromName);
         expect(compareFixture(result, expected)).toEqual([]);
+        if (expected.clicks) expect(checkClicks(v.def, hooks, html, expected.clicks)).toEqual([]);
       });
       it(`fixture ${f.name}: collector run (private pages emit nothing)`, async () => {
         const expected = JSON.parse(readFileSync(f.expectedPath, 'utf8')) as FixtureExpected;

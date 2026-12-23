@@ -44,12 +44,21 @@ export function effectiveDefinitions(
     // Re-check cached remote definitions against this build: a newer build may raise the privacy
     // floor, ship a newer bundled version, or carry an older core.
     const lgUsable = lg && semverLte(lg.min_core, coreVersion) && privacyFloorOk(lg, b);
-    if (lgUsable && (!b || newer(lg.version, b.version))) {
+    // The bundled one is checked too: a build must not run a definition its own core is too old for.
+    const bUsable = b && semverLte(b.min_core, coreVersion);
+    if (lgUsable && (!bUsable || newer(lg.version, b!.version))) {
       definitions.push(lg);
       active.push({ id, version: lg.version, source: state?.error ? 'last-good' : 'remote' });
-    } else if (b) {
+    } else if (bUsable) {
       definitions.push(b);
       active.push({ id, version: b.version, source: 'bundled' });
+    } else {
+      // Nothing this core can run. The collector still gets the definition: it refuses it and then records nothing on
+      // the site, instead of measuring it as a plain web page (which would take in the pages the definition keeps private).
+      const d = b ?? lg;
+      if (!d) continue;
+      definitions.push(d);
+      active.push({ id, version: d.version, source: b ? 'bundled' : 'last-good', needsCore: d.min_core });
     }
   }
   return { definitions, active };

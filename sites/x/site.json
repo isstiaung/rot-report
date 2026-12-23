@@ -2,7 +2,7 @@
   "$schema": "../../spec/site-definition.schema.json",
   "id": "x",
   "name": "X",
-  "version": "2026.12.22-1",
+  "version": "2026.12.23-1",
   "min_core": "0.1.10",
   "hosts": ["x.com", "twitter.com"],
   "keep_params": [
@@ -120,7 +120,7 @@
     "default_kind": "post",
     "actions": [
       { "selector": "[data-testid='like'], [data-engagement-action='like'] button", "action": "like" },
-      { "selector": "[data-testid='removeBookmark'], [data-engagement-action='bookmark'] button[aria-pressed='true'], button[aria-label='Bookmark'][aria-pressed='true'], button[aria-label='Remove bookmark'], button[aria-label='Bookmarked']", "action": "unsave" },
+      { "selector": "[data-testid='removeBookmark'], [data-engagement-action='bookmark'] button[aria-pressed='true'], [data-engagement-action='bookmark'] button[aria-label*='Bookmarked'], [data-engagement-action='bookmark'] button[aria-label^='Remove'], button[aria-label='Bookmark'][aria-pressed='true'], button[aria-label*='Bookmarked'], button[aria-label^='Remove'][aria-label*='ookmark']", "action": "unsave" },
       { "selector": "[data-testid='bookmark'], [data-engagement-action='bookmark'] button, button[aria-label='Bookmark']", "action": "save" },
       { "selector": "[data-testid='reply'], [data-engagement-action='reply'] button", "action": "reply" },
       { "selector": "a[href]", "action": "open" }

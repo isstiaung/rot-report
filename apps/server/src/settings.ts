@@ -402,6 +402,10 @@ export function textPolicyFor(
 /** Host for a feed item whose visit the server has never seen. */
 export const PLATFORM_HOSTS: Record<string, string> = { x: 'x.com', instagram: 'instagram.com', hn: 'news.ycombinator.com' };
 
+/** What the feed sites are called on the page and in the email. */
+export const PLATFORM_NAMES: Record<string, string> = { x: 'X', instagram: 'Instagram', hn: 'Hacker News', youtube: 'YouTube', reddit: 'Reddit' };
+export const platformName = (platform: string) => PLATFORM_NAMES[platform] ?? `${platform.charAt(0).toUpperCase()}${platform.slice(1)}`;
+
 /** SQL for an item's host: its visit's domain, else its platform's host. `item` and `visit` are table aliases. */
 export function itemDomainSql(item = 'i', visit = 'v'): string {
   const cases = Object.entries(PLATFORM_HOSTS).map(([p, h]) => `WHEN '${p}' THEN '${h}'`).join(' ');
