@@ -113,6 +113,8 @@ const CLICK_NAV_MS = 2_000;
 const MUTATION_DEBOUNCE_MS = 150;
 /** Ticks come every second. A silence this long means the timer did not run: the machine slept, or the tab was frozen. */
 const AWAY_GAP_MS = 5_000;
+/** After an in-page navigation the document is not read for this long: it still shows the page before. */
+const ROUTE_SETTLE_MS = 1_000;
 /** Minimum time between two analyses of the same page (it walks the page's main text). */
 const REANALYZE_MS = 60_000;
 /** IntersectionObserver thresholds: fine near 0 so the "50% of viewport" rule works for very tall items. */
@@ -172,6 +174,16 @@ interface Visit {
   emitted: boolean;
   /** The page was visible at some point. A tab loaded in the background and never looked at emits nothing. */
   seen: boolean;
+  /**
+   * Opened by an in-page navigation and not read yet: at that instant the document still showed the page before, so
+   * its title and text are not this visit's.
+   */
+  unsettled: boolean;
+  /** The title a page that is not recorded left on the document. It is never taken as this visit's. */
+  staleTitle?: string;
+  /** On a site with a definition: when the title last changed, and what it was before. */
+  titleAt?: number;
+  titleBefore?: string;
   /** When the page was last analysed (non-adapter pages), and the main element found then. */
   analyzedAt?: number;
   main?: Element | null;
@@ -224,6 +236,8 @@ export function createCollector(opts: CollectorOptions): Collector {
   let mutationTimer: ReturnType<typeof setTimeout> | null = null;
   /** The DOM changed since the last page analysis. */
   let pageDirty = true;
+  /** The title of the last recorded visit on this document: known not to belong to a private page. */
+  let lastRecordedTitle: string | undefined;
   let lastScrollMeasure = 0;
   let lastPointerMove = 0;
   /** When the collector last ran (a tick, or an event that settled the items). */
@@ -390,15 +404,33 @@ export function createCollector(opts: CollectorOptions): Collector {
 
   // ── visit lifecycle ──
 
+  /**
+   * Whether the document can be read as this visit's page. After an in-page navigation it is given about a second to
+   * change, and it is never read while its title is still the one a page that is not recorded left behind.
+   */
+  function pageSettled(v: Visit): boolean {
+    if (!v.unsettled) return true;
+    if (now() - v.startedAt < ROUTE_SETTLE_MS) return false;
+    if (v.staleTitle !== undefined && doc.title === v.staleTitle) return false;
+    v.unsettled = false;
+    return true;
+  }
+
   function refreshPageInfo(v: Visit): void {
     if (v.adapter) {
-      v.title = doc.title;
+      // Layout and page type come from the address and the viewport, which are already this page's.
       const e = env();
       v.layout = v.adapter.layout(e.width);
       const pt = v.adapter.pageType(e);
       setPageType(v, pt);
+      if (pageSettled(v) && doc.title !== v.title) {
+        v.titleBefore = v.title;
+        v.titleAt = now();
+        v.title = doc.title;
+      }
       return;
     }
+    if (!pageSettled(v)) return;
     // Page analysis walks the main content, so it runs only when it can matter: once when the visit is first seen,
     // then at most once a minute while the tab is visible and the page has changed.
     const t = now();
@@ -432,7 +464,8 @@ export function createCollector(opts: CollectorOptions): Collector {
     v.maxScroll = Math.max(v.maxScroll, scrollPct(win, doc, target));
   }
 
-  function openVisit(ps: PageState, cause: Visit['cause'], t: number, prev: Visit | null = null): void {
+  /** `navigated`: opened by an in-page navigation, so the document still shows the page before. */
+  function openVisit(ps: PageState, cause: Visit['cause'], t: number, prev: Visit | null = null, navigated = false): void {
     const a = arrivalFor(ps, cause, t, prev);
     const v: Visit = {
       id: ulid(t),
@@ -459,6 +492,7 @@ export function createCollector(opts: CollectorOptions): Collector {
       feedMode: 'normal',
       emitted: false,
       seen: visible(),
+      unsettled: navigated,
       lastActiveAt: t,
       lastEngagedMs: 0,
       lastScrollSent: 0,
@@ -481,6 +515,10 @@ export function createCollector(opts: CollectorOptions): Collector {
     const v = visit;
     if (!v) return;
     for (const el of v.elId.keys()) io?.unobserve(el);
+    // Never read since an in-page navigation opened it (nothing on the page changed and no tick came after it
+    // settled): read it now, but only if the document is still on this visit's page.
+    if (v.unsettled && pageState().key === v.key) refreshPageInfo(v);
+    if (v.title) lastRecordedTitle = v.title;
     // Settle the items where the visit ends: after a long silence that is well before `t`, the moment someone came
     // back. Then settle the clock at `t` (it stops at its idle cut-off by itself) so the open span closes.
     settleAway(v, t, Math.min(t, endAt));
@@ -631,6 +669,9 @@ export function createCollector(opts: CollectorOptions): Collector {
     }
     if (ps.key === currentKey) {
       if (visit) {
+        // A site with a definition changes its title as its pages load and move on; a visit an in-page navigation
+        // opened is read here for the first time, once it has settled.
+        if (visit.adapter || visit.unsettled) refreshPageInfo(visit);
         readMarkers(visit);
         updatePause(t);
         scanItems(t);
@@ -654,13 +695,21 @@ export function createCollector(opts: CollectorOptions): Collector {
     if (prev && lastClick?.itemId && lastClick.action === null && t - lastClick.at <= CLICK_NAV_MS && (cause === 'route' || cause === 'mutation')) {
       setAction(prev, lastClick.itemId, 'open', t, false);
     }
+    // Moving to a page that is not recorded: a title that appeared in the last second may already be that page's
+    // (some sites change the document before the address). The visit closes with the title it had before.
+    if (prev && ps.excluded && prev.titleAt !== undefined && t - prev.titleAt < ROUTE_SETTLE_MS) prev.title = prev.titleBefore ?? '';
     endVisit(t);
+    const navigated = cause === 'route' || cause === 'mutation';
+    // Leaving a page that is not recorded (a private one, a sign-in page): the document still carries its title.
+    // A title a recorded page on this document already had is the site's own, not that page's.
+    const stale = navigated && excludedReason !== null && doc.title && doc.title !== lastRecordedTitle ? doc.title : undefined;
     currentKey = ps.key;
     excludedReason = ps.excluded;
     const visitCause = cause === 'load' && firstLoad ? 'load' : 'route';
     firstLoad = false;
     if (ps.excluded) return;
-    openVisit(ps, visitCause, t);
+    openVisit(ps, visitCause, t, null, navigated);
+    if (visit && stale !== undefined) visit.staleTitle = stale;
   }
 
   // ── items ──
@@ -911,6 +960,7 @@ export function createCollector(opts: CollectorOptions): Collector {
       settleAway(v, t);
       // A gap that was shorter than the idle cut-off is over: the items run again unless something else pauses them.
       if (away && t <= v.clock.idleAt()) updatePause(t);
+      if (v.unsettled) refreshPageInfo(v);
     }
     if (t - lastBeatAt >= HEARTBEAT_MS) heartbeat(t, false);
   }

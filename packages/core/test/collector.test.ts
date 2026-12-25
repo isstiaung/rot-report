@@ -300,6 +300,97 @@ describe('SPA navigation', () => {
     h.c.stop();
   });
 
+  it('after an in-page navigation the new visit does not take the title, excerpt, type or word count of the page before', async () => {
+    const pageB = '<nav>menu</nav><main><p>Second page, a short one.</p></main>';
+    const h = setup({ url: 'https://blog.example.org/a', html: articleHtml(1200), defs: [], settings: { text_policy: { default: 'full' } } as never });
+    h.advance(3_000);
+    await h.navigate('/b'); // the address has changed, the document still shows the first page
+    h.c.flush();
+    const early = h.lastVisit()!;
+    expect(early.url).toBe('https://blog.example.org/b');
+    expect(early).toMatchObject({ title: '', excerpt: '', word_count: 0, page_type: 'other' });
+    // The site draws the second page; about a second after the navigation it is read.
+    h.doc.title = 'Second page';
+    for (const m of Array.from(h.doc.querySelectorAll('meta'))) m.remove();
+    h.doc.body.innerHTML = pageB;
+    h.advance(2_000);
+    h.c.flush();
+    expect(h.lastVisit()).toMatchObject({ id: early.id, title: 'Second page', word_count: 5, page_type: 'other' });
+    expect(h.lastVisit()!.excerpt).not.toContain('word0');
+    h.c.stop();
+  });
+
+  it('a visit that ends before any tick or change could read its page is read as it closes, if still on that page', async () => {
+    const h = setup({ url: 'https://blog.example.org/a', html: articleHtml(1200), defs: [] });
+    h.advance(3_000);
+    await h.navigate('/b');
+    h.doc.title = 'Second page';
+    await h.flushMicro(); // the change is seen 0.4 s after the navigation: too soon to trust
+    expect((h.c.flush(), h.lastVisit()!.title)).toBe('');
+    h.sleep(1_500); // no tick runs before the page is left
+    h.c.stop();
+    expect(h.lastVisit()).toMatchObject({ url: 'https://blog.example.org/b', title: 'Second page' });
+    expect(h.lastVisit()!.ended_at).toBeDefined();
+  });
+
+  it('the title of a private page is never taken for the visit that follows it', async () => {
+    const h = setup({ url: 'https://feed.example.com/dm/1', html: feedHtml(cell('a1'), '', 'Chat with someone') });
+    h.advance(3_000);
+    expect(h.records).toHaveLength(0);
+    await h.navigate('/'); // the document still carries the chat's title, and the site is slow to change it
+    h.advance(5_000);
+    h.c.flush();
+    expect(h.lastVisit()).toMatchObject({ surface: 'feedsite:for_you', title: '' });
+    h.doc.title = 'Feed';
+    await h.flushMicro();
+    h.c.flush();
+    expect(h.lastVisit()!.title).toBe('Feed');
+    expect(h.visits().every((v) => v.title !== 'Chat with someone')).toBe(true);
+    h.c.stop();
+  });
+
+  it('a title that appears just before a move to a private page is not kept for the visit that closes', async () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    h.advance(3_000);
+    h.doc.title = 'Chat with someone'; // the site changes the document first, the address a moment later
+    await h.flushMicro();
+    await h.navigate('/dm/1');
+    const closed = h.lastVisit()!;
+    expect(closed.ended_at).toBeDefined();
+    expect(closed.title).toBe('Feed');
+    h.c.stop();
+  });
+
+  it('a private drawer that leaves the title alone: the visit after it keeps the title', async () => {
+    const h = setup({ html: feedHtml(cell('a1'), '<div id="dm-drawer"></div>') });
+    h.advance(2_000);
+    const drawer = h.doc.getElementById('dm-drawer')!;
+    drawer.setAttribute('data-open', '');
+    drawer.appendChild(h.doc.createElement('div'));
+    await h.flushMicro();
+    expect(h.c.debug().reason).toBe('private');
+    drawer.removeAttribute('data-open');
+    drawer.appendChild(h.doc.createElement('div'));
+    await h.flushMicro();
+    h.advance(2_000);
+    h.c.flush();
+    expect(h.lastVisit()).toMatchObject({ title: 'Feed' });
+    expect(h.lastVisit()!.ended_at).toBeUndefined();
+    h.c.stop();
+  });
+
+  it('on a site with a definition the title follows the page between heartbeats', async () => {
+    const h = setup({ html: feedHtml(cell('a1'), '', 'Loading') });
+    h.advance(2_000);
+    h.doc.title = 'Feed, loaded';
+    await h.flushMicro();
+    h.advance(2_000);
+    await h.navigate('/following');
+    const closed = h.visits().filter((v) => v.ended_at !== undefined).at(-1)!;
+    expect(closed.title).toBe('Feed, loaded');
+    h.c.stop();
+  });
+
   it('a link click inside an item before a route change marks the item opened', async () => {
     const h = setup({ html: feedHtml(cell('a1')) });
     const el = h.doc.querySelector('.cell')!;
