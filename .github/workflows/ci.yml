@@ -6,7 +6,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, v1-build]
+    branches: [main]
 
 permissions:
   contents: read
