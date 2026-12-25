@@ -26,7 +26,7 @@ Start from an existing site: `hn` is the simplest real one, `x` the most complet
 1. Use the probe extension (`spikes/2-nightly-probe`, "snap" button) on each surface, at desktop width and at phone width (under 700 px).
 2. Save the captures as `fixtures/desktop-<name>.html` and `fixtures/mobile-<name>.html`. The first line must be the header comment (`<!-- fixture url=… viewport=WxH dpr=n captured=… scrubbed=… -->`). The harness reads `url` for path-based rules and `viewport` for the layout.
 3. Scrub text unless the site is public and you were logged out.
-4. **Read every fixture before committing it.** Handles and ids stay in links even when text is scrubbed.
+4. **Read every fixture before committing it.** Handles and ids stay in links even when text is scrubbed. Replace every account name with an invented one (in links, in link text and in the expected file): the repository holds no real accounts, on public sites too.
 5. Rules that read the platform's own labels ("Ad", "Sponsored", "Following") need those labels unscrubbed. Fix them by hand.
 6. Capture every private surface too, with `"private": true` in its expected file. The test checks that nothing at all is extracted or emitted there.
 

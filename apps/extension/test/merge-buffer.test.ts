@@ -88,7 +88,7 @@ describe('RecordBuffer', () => {
     const r = await buf.add([visit({ domain: 'news.example.com' }), visit({ id: 'V2', domain: 'other.org' })], [{ target_type: 'domain', target: 'example.com', at }]);
     expect(r).toEqual({ added: 1, dropped: 1, evicted: 0 });
     await buf.add([item({ visit_id: 'V2', author: 'priya_builds' }), item({ visit_id: 'V2', platform_item_id: '2', author: 'anjali_dev' }), span({ visit_id: 'V2' })]);
-    expect(await buf.purge([{ target_type: 'account', target: 'hn:PG', at }])).toBe(1);
+    expect(await buf.purge([{ target_type: 'account', target: 'hn:PRIYA_BUILDS', at }])).toBe(1);
     expect(await buf.count()).toBe(3);
     // domain tombstone reaches items and spans through their visit
     expect(await buf.purge([{ target_type: 'domain', target: 'other.org', at }])).toBe(3);
