@@ -1181,9 +1181,11 @@ async function sourcesPage(env: Env, settings: Settings, url: URL) {
   const wb = weekBounds(ws, tz);
   const from = weekBounds(addDays(ws, -7 * (span - 1)), tz).start;
   const priorFrom = weekBounds(addDays(ws, -7 * (span - 1) - 28), tz).start;
-  // Weeks of history before the window, up to four: a usual needs at least one.
+  // Weeks with records before the window, up to four: a usual needs at least one. A first week that began part-way
+  // through counts as a week, as it does on the Week page: its time is in the total, so leaving it out of the
+  // count made the usual too high.
   const first = await env.DB.prepare('SELECT min(started_at) AS t FROM visit').first<{ t: number | null }>();
-  const priorWeeks = first?.t ? Math.max(0, Math.min(4, Math.floor((from - first.t) / (7 * 86_400_000)))) : 0;
+  const priorWeeks = first?.t ? Math.max(0, Math.min(4, Math.ceil((from - first.t) / (7 * 86_400_000)))) : 0;
   // A week in progress is compared with the same share of a usual week.
   const elapsed = now >= wb.end ? 1 : Math.max(0, Math.min(1, (now - wb.start) / (wb.end - wb.start)));
   const weeksShown = span - 1 + elapsed;
