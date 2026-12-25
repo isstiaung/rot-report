@@ -4,28 +4,25 @@
 import { Adapter, SERVED_KINDS, type Arrival, type HooksMap } from '@rot-report/core';
 import type { OpenerItem, SiteDefinition } from './types';
 
-interface DebugLike {
-  debug?: () => unknown;
+/** The part of core's collector this needs: its lookup of the one tracked item an element belongs to. */
+interface ItemLookup {
+  itemFor?: (el: Element) => { platform_item_id: string; arrival: Arrival } | null;
 }
 
-function arrivalFromDebug(collector: DebugLike, platformItemId: string): { item?: Arrival; page?: Arrival } {
+/** The arrival the collector holds for the clicked item, if it tracks it. Never the whole-page `debug()` dump: this runs on every click on an item link. */
+function trackedArrival(collector: ItemLookup, itemEl: Element, platformItemId: string): Arrival | undefined {
   try {
-    const d = collector.debug?.() as
-      | { items?: Array<{ platform_item_id?: string; id?: string; arrival?: Arrival }> | Record<string, { platform_item_id?: string; arrival?: Arrival }>; visit?: { arrival?: Arrival } | null; surface?: { arrival?: Arrival } | string | null }
-      | undefined;
-    const items = Array.isArray(d?.items) ? d.items : Object.values(d?.items ?? {});
-    const hit = items.find((i) => i?.platform_item_id === platformItemId);
-    const surfaceArrival = typeof d?.surface === 'object' && d?.surface ? d.surface.arrival : undefined;
-    return { item: hit?.arrival, page: surfaceArrival ?? d?.visit?.arrival };
+    const hit = collector.itemFor?.(itemEl);
+    return hit && hit.platform_item_id === platformItemId ? hit.arrival : undefined;
   } catch {
-    return {};
+    return undefined;
   }
 }
 
 export function openerFromClick(
   target: EventTarget | null,
   definitions: readonly SiteDefinition[],
-  collector: DebugLike,
+  collector: ItemLookup,
   hooks: HooksMap = {},
   loc: Location = location,
 ): { openerItem: OpenerItem; href: string } | null {
@@ -49,11 +46,10 @@ export function openerFromClick(
   const env = { doc: itemEl.ownerDocument, path: loc.pathname, width: innerWidth };
   const item = adapter.extractItem(itemEl, env);
   if (!item?.id) return null;
-  const fromDebug = arrivalFromDebug(collector, item.id);
-  let arrival: Arrival = fromDebug.item ?? 'unknown';
+  let arrival: Arrival = trackedArrival(collector, itemEl, item.id) ?? 'unknown';
   if (arrival === 'unknown') {
     if (SERVED_KINDS.has(item.kind)) arrival = 'served';
-    else arrival = adapter.surface(env)?.arrival ?? fromDebug.page ?? 'unknown';
+    else arrival = adapter.surface(env)?.arrival ?? 'unknown';
   }
   return { openerItem: { platform: def.id, platform_item_id: item.id, arrival }, href };
 }

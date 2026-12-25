@@ -2,7 +2,7 @@
 import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { analyzePage, readableText } from '../src/page';
-import { setup } from './helpers/page';
+import { cell, feedHtml, setup } from './helpers/page';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -83,6 +83,39 @@ describe('what the reader types is never read', () => {
 });
 
 describe('work on busy pages', () => {
+  it('a heartbeat on a long feed looks only at the items that changed, and does not build time-zone formatters for each', () => {
+    const ids = Array.from({ length: 40 }, (_, i) => `p${i}`);
+    const h = setup({ html: feedHtml(ids.map((id) => cell(id)).join('')) });
+    const cells = Array.from(h.doc.querySelectorAll('.cell'));
+    for (const el of cells) h.see(el, 300);
+    h.advance(3_000);
+    // All 40 were seen; 39 scroll away, one stays on screen.
+    for (const el of cells.slice(1)) h.see(el, 0);
+    h.input();
+    h.advance(15_000);
+    expect(h.items().filter((i) => i.dwell_ms > 0).map((i) => i.platform_item_id)).toEqual(expect.arrayContaining(ids));
+    // From here on only p0 changes. A record that is rebuilt is compared with the one last sent by a key joined
+    // with U+0001: count those joins, and the formatters.
+    const join = vi.spyOn(Array.prototype, 'join');
+    const formatters = vi.spyOn(Intl, 'DateTimeFormat');
+    const sent = h.items().length;
+    for (let i = 0; i < 4; i++) {
+      h.input();
+      h.advance(15_000);
+    }
+    const rebuilt = join.mock.calls.filter(([sep]) => sep === '\u0001').length;
+    const built = formatters.mock.calls.length;
+    join.mockRestore();
+    formatters.mockRestore();
+    expect(h.items().slice(sent).map((i) => i.platform_item_id)).toEqual(['p0', 'p0', 'p0', 'p0']);
+    expect(rebuilt).toBe(4);
+    // The zone is asked for again once in this minute (two formatters), not twice for every item of every heartbeat.
+    expect(built).toBeLessThanOrEqual(2);
+    // Leaving the page still looks at every item, so nothing is left unsent.
+    h.c.stop();
+    expect(h.lastItem('p0')!.dwell_ms).toBeGreaterThan(60_000);
+  });
+
   it('a history update only checks the URL: no forced record', () => {
     const h = setup({ url: 'https://video.example/watch', html: busyHtml });
     const n = h.visits().length;

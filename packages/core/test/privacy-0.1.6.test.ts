@@ -147,6 +147,19 @@ describe('time zone', () => {
     expect(safeTimeZone('', 0)).toBe('UTC');
     expect(safeTimeZone(undefined, 0)).toBe('UTC');
   });
+  it('deviceTimeZone asks Intl at most once a minute, however many records are built', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 3_600_000); // clear of whatever an earlier test left in the cache
+    deviceTimeZone();
+    vi.setSystemTime(Date.now() + 61_000);
+    const formatters = vi.spyOn(Intl, 'DateTimeFormat');
+    const zones = Array.from({ length: 200 }, () => deviceTimeZone());
+    const built = formatters.mock.calls.length;
+    formatters.mockRestore();
+    // One to ask for the zone, one to check Intl accepts it.
+    expect(built).toBe(2);
+    expect(new Set(zones).size).toBe(1);
+  });
   it('deviceTimeZone is always usable', () => {
     const tz = deviceTimeZone();
     expect(() => new Intl.DateTimeFormat('en-US', { timeZone: tz })).not.toThrow();

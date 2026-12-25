@@ -29,6 +29,22 @@ describe('ItemTracker', () => {
     expect(t.snapshot(5000)[0]?.dwellMs).toBe(5000);
   });
 
+  it('says which items changed since it was last asked, so a host need not look at the rest', () => {
+    const t = new ItemTracker();
+    for (const id of ['1', '2', '3']) t.mount(id, meta);
+    t.observe('1', item(300), 0);
+    t.observe('2', item(300), 0);
+    expect([...t.takeChanged(2000)].sort()).toEqual(['1', '2', '3']); // mounted, and two became seen
+    t.observe('2', item(0), 3000); // 2 scrolls away; 1 stays on screen, 3 was never shown
+    expect([...t.takeChanged(4000)].sort()).toEqual(['1', '2']);
+    expect([...t.takeChanged(5000)]).toEqual(['1']); // only 1 still gathers dwell
+    expect(t.get('1')?.dwellMs).toBe(5000);
+    expect(t.get('2')?.dwellMs).toBe(3000);
+    t.setPaused(true, 6000);
+    expect([...t.takeChanged(7000)]).toEqual(['1']);
+    expect([...t.takeChanged(8000)]).toEqual([]);
+  });
+
   it('a flick past under 1 s is not seen', () => {
     const t = new ItemTracker();
     t.mount('1', meta);

@@ -163,6 +163,11 @@ interface Visit {
   clock: EngagedClock;
   tracker: ItemTracker;
   items: Map<string, ItemState>;
+  /** Items whose record may have changed for a reason the tracker doesn't see (text, kind, an action). */
+  dirtyItems: Set<string>;
+  /** What every item's record depends on (surface, arrival, settings) when the items were last sent. */
+  itemsBasis?: string;
+  itemsSettings?: ResolvedSettings;
   elId: Map<Element, string>;
   title: string;
   excerpt: string;
@@ -485,6 +490,7 @@ export function createCollector(opts: CollectorOptions): Collector {
       clock: new EngagedClock(t, { idleCutoffMs: settings.thresholds.idle_ms }),
       tracker: new ItemTracker(settings.item),
       items: new Map(),
+      dirtyItems: new Set(),
       elId: new Map(),
       title: '',
       excerpt: '',
@@ -533,7 +539,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     visit = null;
   }
 
-  function visitRecord(v: Visit, t: number): VisitRecord {
+  function visitRecord(v: Visit, t: number, b: RecordBase = base()): VisitRecord {
     const end = v.ended ?? t;
     const engaged = v.clock.engagedMs(t);
     const policy: TextPolicy = textPolicyFor(settings, v.domain, { adapter: !!v.adapter, article: v.pageType === 'article' });
@@ -543,7 +549,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     return stripUndefined({
       type: 'visit' as const,
       id: v.id,
-      ...base(),
+      ...b,
       source: opts.source,
       url: v.url,
       domain: v.domain,
@@ -573,7 +579,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     return v.arrival === 'chosen' || v.arrival === 'served' ? v.arrival : 'unknown';
   }
 
-  function itemRecord(v: Visit, snap: TrackedItem, st: ItemState): ItemRecord | null {
+  function itemRecord(v: Visit, snap: TrackedItem, st: ItemState, b: RecordBase = base()): ItemRecord | null {
     const blocked = snap.phase === 'blocked';
     const seen = snap.phase === 'seen' || (!blocked && st.forcedSeenAt !== undefined);
     if (!blocked && !seen) return null;
@@ -584,7 +590,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     return stripUndefined({
       type: 'item' as const,
       id: st.recordId,
-      ...base(),
+      ...b,
       visit_id: v.id,
       platform: v.adapter?.id ?? '',
       platform_item_id: snap.id,
@@ -610,23 +616,41 @@ export function createCollector(opts: CollectorOptions): Collector {
     return [r.kind, r.author, r.text, r.media_type, r.dwell_ms, r.max_visible_pct, r.action, r.blocked_by, r.arrival, r.saved_at, r.unsaved_at, r.url].join('\u0001');
   }
 
-  function emitItems(v: Visit, t: number, only?: string): void {
-    for (const snap of v.tracker.snapshot(t)) {
-      if (only !== undefined && snap.id !== only) continue;
-      const st = v.items.get(snap.id);
-      if (!st) continue;
-      const r = itemRecord(v, snap, st);
-      if (!r) continue;
-      const k = itemKey(r);
-      if (k === st.lastSent) continue;
-      st.lastSent = k;
-      emit(r);
-    }
+  function emitItem(v: Visit, id: string, st: ItemState, b: RecordBase): void {
+    const snap = v.tracker.get(id);
+    const r = snap ? itemRecord(v, snap, st, b) : null;
+    if (!r) return;
+    const k = itemKey(r);
+    if (k === st.lastSent) return;
+    st.lastSent = k;
+    emit(r);
   }
 
-  function emitSpans(v: Visit, t: number): void {
+  /**
+   * Emits the items whose record changed. `which` is one item's id, `all`, or `changed`: only the items the tracker or
+   * the page scan marked since the last heartbeat. A long feed leaves thousands of items behind that no longer change,
+   * and rebuilding each one's record every 15 s to find that out is the bulk of a heartbeat's work.
+   */
+  function emitItems(v: Visit, t: number, which: 'all' | 'changed' | { id: string }, b: RecordBase = base()): void {
+    if (typeof which === 'object') {
+      v.tracker.advance(t);
+      const st = v.items.get(which.id);
+      if (st) emitItem(v, which.id, st, b);
+      return;
+    }
+    const changed = v.tracker.takeChanged(t);
+    // Surface, arrival and settings (text policy, caps) go into every item's record: when one changes, all are looked at.
+    const basis = `${v.surface?.id ?? ''}|${v.arrival}`;
+    const all = which === 'all' || basis !== v.itemsBasis || settings !== v.itemsSettings;
+    v.itemsBasis = basis;
+    v.itemsSettings = settings;
+    for (const [id, st] of v.items) if (all || changed.has(id) || v.dirtyItems.has(id)) emitItem(v, id, st, b);
+    v.dirtyItems.clear();
+  }
+
+  function emitSpans(v: Visit, t: number, b: RecordBase = base()): void {
     for (const s of v.clock.drainClosedSpans(t)) {
-      const r: FocusSpanRecord = { type: 'focus_span', id: ulid(s.start), ...base(), visit_id: v.id, started_at: s.start, ended_at: s.end, kind: 'focused' };
+      const r: FocusSpanRecord = { type: 'focus_span', id: ulid(s.start), ...b, visit_id: v.id, started_at: s.start, ended_at: s.end, kind: 'focused' };
       emit(r);
     }
   }
@@ -644,6 +668,8 @@ export function createCollector(opts: CollectorOptions): Collector {
       scanItems(t);
     }
     if (!v.seen) return;
+    // The same for every record of this heartbeat: built once.
+    const b = base();
     const engaged = v.clock.engagedMs(t);
     const changed = engaged > v.lastEngagedMs || v.maxScroll > v.lastScrollSent || !v.emitted;
     if (force || changed) {
@@ -651,10 +677,11 @@ export function createCollector(opts: CollectorOptions): Collector {
       v.lastScrollSent = v.maxScroll;
       v.lastHeartbeatAt = t;
       v.emitted = true;
-      emit(visitRecord(v, t));
+      emit(visitRecord(v, t, b));
     }
-    if (v.adapter) emitItems(v, t);
-    emitSpans(v, t);
+    // A forced heartbeat (the page is hidden or left, the host asked) looks at every item, so nothing is left unsent.
+    if (v.adapter) emitItems(v, t, force ? 'all' : 'changed', b);
+    emitSpans(v, t, b);
   }
 
   /** Re-evaluate exclusion, privacy, adapter, surface and URL; open/close visits as needed. */
@@ -731,10 +758,12 @@ export function createCollector(opts: CollectorOptions): Collector {
         st = { recordId: ulid(t), kind: m.kind, action: 'none' };
         v.items.set(m.id, st);
       }
+      const [kind, author, text, media] = [st.kind, st.author, st.text, st.media_type];
       st.kind = m.kind || st.kind;
       if (m.author) st.author = m.author;
       if (m.text) st.text = m.text;
       if (m.media_type) st.media_type = m.media_type;
+      if (st.kind !== kind || st.author !== author || st.text !== text || st.media_type !== media) v.dirtyItems.add(m.id);
       if (prevId !== m.id) {
         v.elId.set(m.el, m.id);
         v.tracker.mount(m.id, { kind: st.kind, author: st.author, text: st.text, mediaType: st.media_type });
@@ -749,6 +778,7 @@ export function createCollector(opts: CollectorOptions): Collector {
           if (v.tracker.get(m.id)?.phase === 'blocked') {
             st.blockedAt = t;
             st.blockedKind = hiddenBy.getAttribute('data-ind-kind') || undefined;
+            v.dirtyItems.add(m.id);
           }
         }
       }
@@ -776,7 +806,8 @@ export function createCollector(opts: CollectorOptions): Collector {
     st.action = action;
     const snap = v.tracker.get(id);
     if (snap && snap.phase !== 'seen' && snap.phase !== 'blocked' && st.forcedSeenAt === undefined) st.forcedSeenAt = t;
-    if (emitNow && visit === v) emitItems(v, t, id);
+    v.dirtyItems.add(id);
+    if (emitNow && visit === v) emitItems(v, t, { id });
   }
 
   /** A save: Quiet Feed's (recordSave), or a press on the site's own bookmark button. */
