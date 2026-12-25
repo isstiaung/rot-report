@@ -1246,7 +1246,7 @@ async function sourcesPage(env: Env, settings: Settings, url: URL) {
       const group = groupOf(ruleFor(settings, a.platform === 'hn' ? 'news.ycombinator.com' : `${a.platform}.com`)?.category ?? 'social');
       const share = a.items > 0 ? a.dwell * (a.ch / a.items) : 0;
       const served = a.items > 0 ? a.dwell * (a.sv / a.items) : 0;
-      return `<tr class="g-${group}"><td class="site">${e(shown)}<small>${e(SOURCE_PLATFORM_NAMES[a.platform] ?? a.platform)}</small></td><td class="time">${min(a.dwell)}</td><td class="gcol">${gbar(a.dwell, share, served, accMax)}</td><td class="vs" data-label="Posts seen">${int(a.items)}</td><td class="ch" data-label="You chose">${chose(a.ch, a.sv)}</td><td class="cat"></td><td class="tag">${tagSelect('account', id, a.valued, shown)}</td></tr>`;
+      return `<tr class="g-${group}"><td class="site">${e(shown).replace(/([._])/g, '$1<wbr>')}<small>${e(SOURCE_PLATFORM_NAMES[a.platform] ?? a.platform)}</small></td><td class="time">${min(a.dwell)}</td><td class="gcol">${gbar(a.dwell, share, served, accMax)}</td><td class="vs" data-label="Posts seen">${int(a.items)}</td><td class="ch" data-label="You chose">${chose(a.ch, a.sv)}</td><td class="cat"></td><td class="tag">${tagSelect('account', id, a.valued, shown)}</td></tr>`;
     })
     .join('');
 
