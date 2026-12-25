@@ -1,6 +1,8 @@
 // Rot Report server (codename info-diet). One Worker: device API, OAuth + MCP, dashboard (/app), crons, email.
 // Local: `npm run db:local && npm run dev` (uses .dev.vars, which points PUBLIC_ORIGIN at localhost; DEV_IDENTITY works only there).
-// Deploy: see README.md. Secrets: ALLOWED_EMAILS, EMAIL_TO, ANTHROPIC_API_KEY.
+// Deploy: `npm run deploy` (docs/SELF-HOSTING.md). The hostname, Access values and ids below are placeholders: your own
+// go in deployment.local.json (copy deployment.example.json), and scripts/cf.mjs fills them in. Don't edit them here.
+// Secrets: ALLOWED_EMAILS, EMAIL_TO, ANTHROPIC_API_KEY.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "rotreport",

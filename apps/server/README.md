@@ -33,23 +33,15 @@ Leave `ANTHROPIC_API_KEY` empty locally: labeling and the narrative stay off. Te
 
 ## Deploy
 
-1. **Free the hostname.** The spike Worker `rotreport-spike1` holds the custom domain `rotreport.example.com`. Remove it first: `npx wrangler delete --name rotreport-spike1` (or detach its custom domain in the dashboard).
-2. **Storage.**
-   ```sh
-   npx wrangler kv namespace create OAUTH_KV        # id → wrangler.jsonc kv_namespaces[0].id
-   npx wrangler d1 create rotreport                 # database_id → wrangler.jsonc d1_databases[0].database_id
-   npx wrangler d1 migrations apply DB --remote
-   ```
-3. **Secrets.**
-   ```sh
-   npx wrangler secret put ALLOWED_EMAILS     # your email
-   npx wrangler secret put EMAIL_TO           # your email
-   npx wrangler secret put ANTHROPIC_API_KEY  # your Claude API key (optional; without it AI stays off)
-   ```
-4. **Access and email** are already set up from spike 1 (Access app on `/app`, `/api`, `/authorize`; Email Sending on `rotreport.example.com`). The AUD and team domain in `wrangler.jsonc` are that app's.
-5. `npm run deploy`
-6. Check the public surface: `BASE=https://rotreport.example.com REMOTE=1 node scripts/e2e.mjs`
-7. Open `/app` → Settings → set the home time zone. Devices → pair the extension. Re-connect Claude (`/mcp`): grants from the spike's KV don't carry over.
+The full walk-through is [docs/SELF-HOSTING.md](../../docs/SELF-HOSTING.md). In short:
+
+1. Create the KV namespace, the D1 database and (for backups) the R2 bucket.
+2. Copy `deployment.example.json` to `deployment.local.json` and fill in your hostname, Access values and ids. `wrangler.jsonc` holds placeholders; `scripts/cf.mjs` fills yours in and writes `wrangler.local.jsonc`. Both local files are ignored by git.
+3. `npm run migrate`, set the secrets (`npx wrangler secret put ALLOWED_EMAILS`, `EMAIL_TO`, and optionally `ANTHROPIC_API_KEY`), then `npm run deploy`.
+4. Check the public surface: `BASE=https://rotreport.example.com REMOTE=1 node scripts/e2e.mjs`
+5. Open `/app` → Settings → set the home time zone. Devices → pair the extension. Connect Claude at `/mcp`.
+
+Any other wrangler command that needs your ids: `npm run cf -- <command>`, for example `npm run cf -- d1 execute DB --remote --command "SELECT count(*) FROM visit"`.
 
 Site definitions are written by the publish script into the `definition` table (`name` = `manifest.json` or `<id>.json`, `body` = exact bytes, `sha256` optional, `updated_at`). The Worker only reads them.
 
@@ -59,6 +51,6 @@ Once a week (`backup` job) the Worker writes a gzipped SQL dump of the whole dat
 
 ## Extension releases
 
-After tagging `ext-v<version>`, set `vars.EXTENSION_LATEST` in `wrangler.jsonc` to that version and deploy. Devices then show "version … is available" in the popup.
+After tagging `ext-v<version>`, set `vars.EXTENSION_LATEST` in `wrangler.jsonc` to that version and deploy (a fork sets `extension_latest` in `deployment.local.json` instead). Devices then show "version … is available" in the popup.
 
 Demo data for a local look at the dashboard: `npm run dev`, then `node scripts/seed-demo.mjs`. It refuses any non-localhost server.

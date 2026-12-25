@@ -39,21 +39,21 @@ Run these from `apps/server`:
 ```sh
 npx wrangler kv namespace create OAUTH_KV          # → kv_namespaces[0].id
 npx wrangler d1 create rotreport                   # → d1_databases[0].database_id
-npx wrangler r2 bucket create rotreport-backups    # weekly backups; drop r2_buckets from wrangler.jsonc to skip
+npx wrangler r2 bucket create rotreport-backups    # weekly backups
 ```
 
-Then edit `apps/server/wrangler.jsonc`:
+Your own values go in one file that git ignores, so pulling a newer version never conflicts with them. Copy `apps/server/deployment.example.json` to `apps/server/deployment.local.json` and fill it in:
 
-| Field | Set it to |
+| Setting | Set it to |
 |---|---|
-| `routes[0].pattern` | your hostname, e.g. `rotreport.example.com` |
-| `vars.PUBLIC_ORIGIN` | `https://rotreport.example.com` |
-| `vars.EMAIL_FROM` | an address on a domain with Email Sending enabled (step 4) |
-| `vars.ACCESS_TEAM_DOMAIN`, `vars.ACCESS_AUD` | from the Access application (step 3) |
-| `vars.EXTENSION_RELEASES_URL` | your fork's releases page; `EXTENSION_LATEST` is the newest version you've released |
-| the KV and D1 ids | from the commands above |
+| `hostname` | your hostname, e.g. `rotreport.example.com` (no `https://`) |
+| `email_from` | an address on a domain with Email Sending enabled (step 4) |
+| `access_team_domain`, `access_aud` | from the Access application (step 3) |
+| `kv_namespace_id`, `d1_database_id` | from the commands above |
 
-Apply the schema: `npx wrangler d1 migrations apply DB --remote`.
+Optional settings: `r2_backups_bucket` (another bucket name, or `""` to turn weekly backups off), `d1_database_name` (if you didn't call it `rotreport`), and `extension_releases_url` with `extension_latest` (only if you build your own extension, step 7).
+
+Leave `wrangler.jsonc` alone: it holds placeholders, and `npm run deploy`, `npm run migrate` and `npm run cf -- <any wrangler command>` fill in your values before they call wrangler. If a value is missing or the wrong shape, they stop and say which.
 
 ## 3. Cloudflare Access (dashboard sign-in)
 
@@ -62,7 +62,7 @@ The dashboard is protected by Cloudflare Access. The Worker also checks the Acce
 1. Go to Zero Trust → Access → Applications → Add → **Self-hosted**.
 2. Set the domain to `rotreport.example.com`, with **three paths**: `/app`, `/api` and `/authorize`. Leave everything else public: devices and Claude use their own tokens there.
 3. Add a policy: Allow, emails = your email.
-4. Copy the application's **AUD tag** and your **team domain** (`<team>.cloudflareaccess.com`) into `wrangler.jsonc`.
+4. Copy the application's **AUD tag** and your **team domain** (`<team>.cloudflareaccess.com`) into `deployment.local.json`.
 
 ## 4. Email (weekly summary)
 
@@ -76,6 +76,7 @@ npx wrangler email sending enable rotreport.example.com   # adds the DNS records
 npx wrangler secret put ALLOWED_EMAILS     # your email (checked again on top of Access)
 npx wrangler secret put EMAIL_TO           # where the weekly email goes
 npx wrangler secret put ANTHROPIC_API_KEY  # optional
+npm run migrate                            # creates the tables in your database
 npm run deploy
 BASE=https://rotreport.example.com REMOTE=1 node scripts/e2e.mjs   # checks the public surface
 ```
@@ -98,6 +99,8 @@ Build it yourself:
 RELEASE=1 npm run build -w @info-diet/core   # refuses to build without your public key
 cd apps/extension && npm run zip             # .output/*.zip
 ```
+
+Or skip building: download the newest zip from this project's releases page. That build only accepts definition updates signed by the project's keys, so skip steps 1 and 6; it reads X, Instagram and Hacker News with the definitions built into it, and a fix for a changed page arrives as a new release.
 
 Or, on a fork, push a tag `ext-v<version>` that matches `apps/extension/package.json`, and CI attaches the zip to a GitHub release.
 
@@ -124,7 +127,9 @@ For claude.ai, add a custom connector with the same URL. You approve each client
 
 1. Bump `apps/extension/package.json` and commit.
 2. Tag and push `ext-v<version>`.
-3. Set `EXTENSION_LATEST` in `wrangler.jsonc` to that version and run `npm run deploy`, so devices can see it.
+3. Set `extension_latest` in `deployment.local.json` to that version (and `extension_releases_url` to your releases page) and run `npm run deploy`, so devices can see it.
+
+If you use this project's releases instead, pull the newest code and run `npm run deploy`: the newest release number comes with it.
 
 ## Backups and restore
 
@@ -137,8 +142,8 @@ To restore into a fresh database:
 ```sh
 npx wrangler r2 object get rotreport-backups/weekly/rotreport-YYYY-MM-DD.sql.gz --remote --file backup.sql.gz
 gunzip backup.sql.gz
-npx wrangler d1 create rotreport-restored            # point wrangler.jsonc at it
-npx wrangler d1 migrations apply DB --remote
+npx wrangler d1 create rotreport-restored            # put its id and name in deployment.local.json
+npm run migrate
 npx wrangler d1 execute rotreport-restored --remote --file backup.sql
 ```
 

@@ -1,0 +1,8 @@
+{
+  "hostname": "rotreport.example.com",
+  "access_team_domain": "your-team.cloudflareaccess.com",
+  "access_aud": "0000000000000000000000000000000000000000000000000000000000000000",
+  "email_from": "weekly@rotreport.example.com",
+  "kv_namespace_id": "00000000000000000000000000000000",
+  "d1_database_id": "00000000-0000-0000-0000-000000000000"
+}

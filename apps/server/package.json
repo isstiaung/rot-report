@@ -13,7 +13,9 @@
     "e2e:only": "node scripts/e2e.mjs",
     "sdk-check": "node scripts/client-sdk.mjs",
     "break-ui": "node scripts/break-ui.mjs",
-    "deploy": "wrangler deploy"
+    "cf": "node scripts/cf.mjs",
+    "migrate": "node scripts/cf.mjs d1 migrations apply DB --remote",
+    "deploy": "node scripts/cf.mjs deploy"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

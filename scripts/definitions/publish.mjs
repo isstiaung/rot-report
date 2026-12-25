@@ -3,7 +3,8 @@
 //   node scripts/definitions/publish.mjs                       # build + sign, write SQL, print the wrangler command
 //   node scripts/definitions/publish.mjs --execute             # run it against the REMOTE D1 (your wrangler login)
 //   node scripts/definitions/publish.mjs --execute --local     # run it against the local D1 (wrangler dev)
-// Options: --db <name> (default $ROTREPORT_D1_DB or "rotreport"), --config <wrangler config>, --key <path>
+// Options: --db <name> (default $ROTREPORT_D1_DB or "rotreport"), --key <path>,
+//   --config <wrangler config> (default: apps/server/wrangler.local.jsonc for a remote publish, else wrangler.jsonc)
 // Tables (created by the server's migrations, not here):
 //   definition(name TEXT PRIMARY KEY, body TEXT, sha256 TEXT, updated_at INTEGER)   -- apps/server/migrations
 //   rows: '<site id>.json' (exact bytes served) and 'manifest.json'
@@ -20,7 +21,9 @@ const opt = (name, fallback) => {
 const execute = args.includes('--execute');
 const local = args.includes('--local');
 const db = opt('--db', process.env.ROTREPORT_D1_DB || 'rotreport');
-const config = opt('--config', existsSync(join(REPO, 'apps/server/wrangler.jsonc')) ? join(REPO, 'apps/server/wrangler.jsonc') : undefined);
+// A remote publish needs your own database id: apps/server/wrangler.local.jsonc, written by `npm run cf -- --print` there.
+const configOf = (name) => (existsSync(join(REPO, 'apps/server', name)) ? join(REPO, 'apps/server', name) : undefined);
+const config = opt('--config', (local ? undefined : configOf('wrangler.local.jsonc')) ?? configOf('wrangler.jsonc'));
 
 try {
   const built = buildManifest({ privatePem: readPrivateKey(opt('--key', DEFAULT_KEY_PATH)) });

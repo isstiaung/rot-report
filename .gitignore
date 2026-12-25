@@ -12,3 +12,7 @@ dist/
 
 # Captures of logged-in pages (usernames survive the scrub): kept on this machine only (spec/fixtures.md)
 sites/*/fixtures/local/
+
+# Your own Cloudflare hostname and ids, and the config generated from them (apps/server/scripts/cf.mjs)
+deployment.local.json
+wrangler.local.jsonc
