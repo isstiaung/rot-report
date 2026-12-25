@@ -537,6 +537,30 @@ describe('items', () => {
     h.c.stop();
   });
 
+  it('a video that is playing keeps dwell running past the idle cut-off, and dwell stops when the video does', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    const video = h.doc.createElement('video');
+    const state = { paused: false };
+    Object.defineProperty(video, 'paused', { get: () => state.paused });
+    Object.defineProperty(video, 'ended', { get: () => false });
+    Object.defineProperty(video, 'readyState', { get: () => 4 });
+    h.doc.querySelector('.cell')!.append(video);
+    h.see(h.doc.querySelector('.cell')!, 300);
+    // Nothing is touched for a minute and a half while the video plays: engaged time keeps to its cut-off, dwell runs.
+    h.advance(90_000);
+    h.c.flush();
+    expect(h.lastVisit()!.engaged_ms).toBe(30_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(90_000);
+    // The video stops: dwell stops within two ticks of the last time it was seen playing.
+    state.paused = true;
+    h.advance(60_000);
+    h.c.flush();
+    const dwell = h.lastItem('a1')!.dwell_ms;
+    expect(dwell).toBeGreaterThanOrEqual(90_000);
+    expect(dwell).toBeLessThanOrEqual(92_000);
+    h.c.stop();
+  });
+
   it('time the timer did not run (the machine slept) is not dwell: it stops at the last tick before the gap', () => {
     const h = setup({ html: feedHtml(cell('a1')) });
     h.see(h.doc.querySelector('.cell')!, 300);

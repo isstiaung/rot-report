@@ -2,7 +2,7 @@
   "name": "rot-report-extension",
   "private": true,
   "license": "MIT",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "description": "Rot Report (info-diet) browser extension: measures what you read and sends it to your own server",
   "type": "module",
   "scripts": {
