@@ -234,6 +234,8 @@ export function createCollector(opts: CollectorOptions): Collector {
   let waitForRootTimer: ReturnType<typeof setInterval> | null = null;
   let ticker: ReturnType<typeof setInterval> | null = null;
   let mutationTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A window `blur` waiting to be judged (see the listener). */
+  let blurTimer: ReturnType<typeof setTimeout> | null = null;
   /** The DOM changed since the last page analysis. */
   let pageDirty = true;
   /** The title of the last recorded visit on this document: known not to belong to a private page. */
@@ -1020,7 +1022,13 @@ export function createCollector(opts: CollectorOptions): Collector {
       listen(doc, 'visibilitychange', onVisibility, { capture: false, passive: true });
       listen(win, 'focus', () => setFocus(true));
       listen(win, 'blur', (e) => {
-        if (e.target === win || e.target === doc) setFocus(false);
+        if (e.target !== win && e.target !== doc) return;
+        // A click into an embedded frame (a video player, a comment box) blurs the window too, but the page still has
+        // the focus. The document knows which it was once the browser has moved the focus: ask it on the next task.
+        blurTimer ??= setTimeout(() => {
+          blurTimer = null;
+          if (started) setFocus(typeof doc.hasFocus === 'function' ? doc.hasFocus() : false);
+        }, 0);
       });
       listen(doc, 'click', onClick);
       listen(doc, 'auxclick', onClick);
@@ -1100,8 +1108,10 @@ export function createCollector(opts: CollectorOptions): Collector {
       mo = null;
       if (ticker !== null) clearInterval(ticker);
       if (mutationTimer !== null) clearTimeout(mutationTimer);
+      if (blurTimer !== null) clearTimeout(blurTimer);
       ticker = null;
       mutationTimer = null;
+      blurTimer = null;
       currentKey = '';
     },
 

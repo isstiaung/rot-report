@@ -63,6 +63,24 @@ describe('visits', () => {
     h.c.stop();
   });
 
+  it('a click into an embedded frame blurs the window but not the page: engaged time and dwell carry on', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    h.see(h.doc.querySelector('.cell')!, 300);
+    h.advance(5_000);
+    h.focusFrame();
+    h.advance(10_000);
+    h.c.flush();
+    expect(h.lastVisit()!.engaged_ms).toBe(15_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(15_000);
+    // Another window taking the focus still stops both.
+    h.focusWindow(false);
+    h.advance(5_000);
+    h.c.flush();
+    expect(h.lastVisit()!.engaged_ms).toBe(15_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(15_000);
+    h.c.stop();
+  });
+
   it('emits focused focus_spans when they close', () => {
     const h = setup({ html: feedHtml('') });
     h.advance(3_000);

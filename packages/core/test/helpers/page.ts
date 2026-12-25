@@ -72,6 +72,8 @@ export interface Harness {
   flushMicro(): Promise<void>;
   setVisible(v: boolean): void;
   focusWindow(f: boolean): void;
+  /** A click into an embedded frame: the window gets `blur`, the page keeps the focus. */
+  focusFrame(): void;
   input(type?: string): void;
   /** Report `el` as `visibleH` px tall on screen out of `itemH`, viewport 800×800. */
   see(el: Element, visibleH: number, itemH?: number): void;
@@ -103,7 +105,8 @@ export function setup(o: {
   let visibility: 'visible' | 'hidden' = 'visible';
   Object.defineProperty(doc, 'visibilityState', { get: () => visibility, configurable: true });
   Object.defineProperty(doc, 'hidden', { get: () => visibility === 'hidden', configurable: true });
-  doc.hasFocus = () => true;
+  let hasFocus = true;
+  doc.hasFocus = () => hasFocus;
   const ios: MockIO[] = [];
   (win as unknown as Record<string, unknown>).IntersectionObserver = class {
     els = new Set<Element>();
@@ -159,7 +162,14 @@ export function setup(o: {
       doc.dispatchEvent(new win.Event('visibilitychange') as unknown as Event);
     },
     focusWindow(f) {
+      hasFocus = f;
       win.dispatchEvent(new win.Event(f ? 'focus' : 'blur'));
+      // The collector judges a blur on the next task: run it without moving the clock.
+      vi.advanceTimersByTime(0);
+    },
+    focusFrame() {
+      win.dispatchEvent(new win.Event('blur'));
+      vi.advanceTimersByTime(0);
     },
     input(type = 'keydown') {
       doc.dispatchEvent(new win.Event(type, { bubbles: true }) as unknown as Event);
