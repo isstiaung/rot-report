@@ -147,6 +147,7 @@ flowchart TD
 ### 6.2 Engaged time
 
 - Time accrues only when the tab is visible **and** the window is focused **and** there was user input (scroll, key, pointer, touch) within the idle cut-off.
+- A video playing with its sound on, on that visible and focused page, counts as input for as long as it plays: watching a video is time spent even when nothing is touched. A muted video does not count (feeds play those by themselves). The collector reads only the page's own `<video>` elements, so a player embedded from another site is not seen.
 - Idle cut-off: **30 s** by default, and **90 s** on `article` pages. These are starting values, and the research's 5.5 s rule is meant for news analytics on desktop. On touch devices, scroll-momentum events count as input.
 - A visit closes after **30 min** with no heartbeat, or on unload. The server closes any visit that has had no heartbeat for 30 min.
 - Audible background tabs record `focus_span(kind=media)`. This is reported separately and **not** added to engaged reading time.
@@ -210,7 +211,7 @@ stateDiagram-v2
 - Items are keyed by `platform_item_id`, not by DOM node, so recycled or re-mounted nodes merge.
 - A MutationObserver finds blocked elements, because `display:none` elements never intersect. An element counts as blocked **only** if it carries Quiet Feed's marker. Elements the site hid itself are ignored.
 - Overlays such as modals and image viewers pause item dwell. The adapter defines the overlay selectors (best effort).
-- Item dwell also pauses when engaged time does: the tab is hidden, the window loses focus, or there has been no input for the idle cut-off (while a video on the page is playing, dwell carries on without input: engaged time does not). Time the machine was asleep is not dwell either.
+- Item dwell also pauses when engaged time does: the tab is hidden, the window loses focus, or there has been no input for the idle cut-off (a video playing with sound counts as input, as in 6.2). Time the machine was asleep is not dwell either.
 
 ### 6.6 Exclusions and text policy
 

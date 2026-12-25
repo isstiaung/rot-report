@@ -537,27 +537,60 @@ describe('items', () => {
     h.c.stop();
   });
 
-  it('a video that is playing keeps dwell running past the idle cut-off, and dwell stops when the video does', () => {
-    const h = setup({ html: feedHtml(cell('a1')) });
+  /** A video in the first post, whose playing and sound the test controls. */
+  const withVideo = (h: ReturnType<typeof setup>, state: { paused: boolean; muted: boolean }) => {
     const video = h.doc.createElement('video');
-    const state = { paused: false };
     Object.defineProperty(video, 'paused', { get: () => state.paused });
     Object.defineProperty(video, 'ended', { get: () => false });
     Object.defineProperty(video, 'readyState', { get: () => 4 });
+    Object.defineProperty(video, 'muted', { get: () => state.muted });
+    Object.defineProperty(video, 'volume', { get: () => 1 });
     h.doc.querySelector('.cell')!.append(video);
+  };
+
+  it('a video playing with sound on the page in front counts as watching: engaged time and dwell run with no input, and stop at the cut-off after it ends', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    const state = { paused: false, muted: false };
+    withVideo(h, state);
     h.see(h.doc.querySelector('.cell')!, 300);
-    // Nothing is touched for a minute and a half while the video plays: engaged time keeps to its cut-off, dwell runs.
-    h.advance(90_000);
+    // Ten minutes, nothing touched.
+    h.advance(600_000);
+    h.c.flush();
+    expect(h.lastVisit()!.engaged_ms).toBe(600_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(600_000);
+    // The video stops: both carry on for the idle cut-off, as after any input, and no longer.
+    state.paused = true;
+    h.advance(120_000);
+    h.c.flush();
+    expect(h.lastVisit()!.engaged_ms).toBe(630_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(630_000);
+    h.c.stop();
+  });
+
+  it('a muted video does not count as watching: engaged time and dwell stop at the idle cut-off', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    withVideo(h, { paused: false, muted: true });
+    h.see(h.doc.querySelector('.cell')!, 300);
+    h.advance(120_000);
     h.c.flush();
     expect(h.lastVisit()!.engaged_ms).toBe(30_000);
-    expect(h.lastItem('a1')!.dwell_ms).toBe(90_000);
-    // The video stops: dwell stops within two ticks of the last time it was seen playing.
-    state.paused = true;
-    h.advance(60_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(30_000);
+    h.c.stop();
+  });
+
+  it('a video with sound on a page that is not in front is not watching: nothing counts while another window has the focus or the tab is hidden', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    withVideo(h, { paused: false, muted: false });
+    h.see(h.doc.querySelector('.cell')!, 300);
+    h.advance(10_000);
+    h.focusWindow(false);
+    h.advance(300_000);
+    h.focusWindow(true);
+    h.setVisible(false);
+    h.advance(300_000);
     h.c.flush();
-    const dwell = h.lastItem('a1')!.dwell_ms;
-    expect(dwell).toBeGreaterThanOrEqual(90_000);
-    expect(dwell).toBeLessThanOrEqual(92_000);
+    expect(h.lastVisit()!.engaged_ms).toBe(10_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(10_000);
     h.c.stop();
   });
 
