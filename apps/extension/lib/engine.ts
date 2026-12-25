@@ -13,7 +13,7 @@ import { localDay, mergeKey, mergeRecord } from './merge';
 import { stepMedia, type MediaState } from './media';
 import { mapTransition, pageKey } from './nav';
 import { rollupAdd, rollupForget, rollupPrune, visitDomains } from './rollup';
-import { loadSettings, refreshSettings, REFRESH_EVERY_MS, type SettingsCache } from './settings';
+import { loadSettings, refreshSettings, REFRESH_EVERY_MS, SETTINGS_KEY, type SettingsCache } from './settings';
 import { EMPTY_STATUS, getConfig, getStatus, getTags, patchStatus } from './store';
 import { syncOnce, type SyncOutcome } from './sync';
 import { tombstoneCovers } from './tombstones';
@@ -630,12 +630,12 @@ export class Engine {
       return { ok: false, error: errStr(e) };
     }
     const clean = code.trim().toUpperCase();
+    const current = await getConfig();
     let res: Response;
     try {
       const body: Record<string, string> = { code: clean };
       if (deviceName?.trim()) body.device_name = deviceName.trim();
       // Pairing again with the same server: send the current token so the server replaces it. Never to another server.
-      const current = await getConfig();
       const headers: Record<string, string> = { 'content-type': 'application/json' };
       if (current?.token && current.serverUrl === base) headers.authorization = `Bearer ${current.token}`;
       res = await fetch(apiUrl({ serverUrl: base }, '/pair'), { method: 'POST', headers, body: JSON.stringify(body) });
@@ -664,8 +664,17 @@ export class Engine {
     }
     if (!j?.token) return { ok: false, error: NOT_A_SERVER };
     const config: Config = { serverUrl: base, token: j.token, tokenId: j.token_id, deviceName: j.device_name ?? deviceName, pairedAt: Date.now() };
+    // Another server than before: what was recorded for the old one is not uploaded to the new one, and the old one's
+    // settings (exclusions, text policy, what was forgotten) are not applied in its name. Open pages go back to the
+    // defaults until the new server's settings arrive.
+    const moved = !!current && current.serverUrl !== base;
+    if (moved) {
+      await this.buffer.clear();
+      await this.db.kvDelete(SETTINGS_KEY);
+    }
     await browser.storage.local.set({ [K.config]: config, [K.status]: { ...EMPTY_STATUS } });
     this.settingsCache = undefined;
+    if (moved) await this.bumpBootRev();
     await this.refresh(true);
     return { ok: true, deviceName: config.deviceName };
   }
