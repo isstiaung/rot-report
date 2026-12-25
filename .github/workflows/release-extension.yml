@@ -63,6 +63,7 @@ jobs:
         with:
           name: extension-zip
           path: apps/extension/.output/*.zip
+          include-hidden-files: true # .output is a dot folder, which the upload skips unless told otherwise
           if-no-files-found: error
           retention-days: 7
 
