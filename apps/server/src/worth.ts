@@ -113,7 +113,7 @@ export async function whoEarns(db: D1Database, from: number, to: number): Promis
     .prepare(
       `SELECT w.source, w.target_type = 'item' AS account, sum(w.worth) AS yes, sum(1 - w.worth) AS no,
          CASE WHEN w.target_type = 'item'
-           THEN (SELECT coalesce(sum(i.dwell_ms), 0) FROM item i WHERE i.platform || ':' || i.author = w.source AND i.first_seen_at >= ?1 AND i.first_seen_at < ?2 AND i.blocked_by IS NULL)
+           THEN (SELECT coalesce(sum(i.dwell_ms), 0) FROM item i WHERE i.platform = substr(w.source, 1, instr(w.source, ':') - 1) AND i.author = substr(w.source, instr(w.source, ':') + 1) AND i.first_seen_at >= ?1 AND i.first_seen_at < ?2 AND i.blocked_by IS NULL)
            ELSE (SELECT coalesce(sum(v.engaged_ms), 0) FROM visit v WHERE v.domain = w.source AND v.started_at >= ?1 AND v.started_at < ?2) END AS ms
        FROM worth w WHERE w.source NOT LIKE '%:' GROUP BY w.target_type, w.source HAVING count(*) >= 2 LIMIT 200`
     )

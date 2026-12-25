@@ -121,6 +121,14 @@ export async function forget(db: D1Database, type: ForgetType, target: string, n
         [...c.item[1], ...c.item[1]]
       )
     );
+    // The record of asking the AI about those posts names them too.
+    stmts.push(
+      q(
+        `DELETE FROM ai_request WHERE target_type = 'item' AND target IN (SELECT platform || ':' || platform_item_id FROM item WHERE ${c.item[0]})
+         AND target NOT IN (SELECT platform || ':' || platform_item_id FROM item WHERE NOT (${c.item[0]}))`,
+        [...c.item[1], ...c.item[1]]
+      )
+    );
     // Your answers about posts that disappear everywhere.
     stmts.push(
       q(
@@ -171,6 +179,8 @@ export async function forget(db: D1Database, type: ForgetType, target: string, n
     if (type === 'domain') stmts.push(q(`UPDATE experiment SET site = NULL WHERE site = ? OR site LIKE ?`, [target, `%.${target}`]));
     if (type === 'domain') stmts.push(q(`DELETE FROM label WHERE target_type = 'domain' AND (target = ? OR target LIKE ?)`, [target, `%.${target}`]));
     if (type === 'account') stmts.push(q(`DELETE FROM label WHERE target_type = 'account' AND target = ?`, [target]));
+    if (type === 'domain') stmts.push(q(`DELETE FROM ai_request WHERE target_type = 'domain' AND (target = ? OR target LIKE ?)`, [target, `%.${target}`]));
+    if (type === 'account') stmts.push(q(`DELETE FROM ai_request WHERE target_type = 'account' AND target = ?`, [target]));
     for (const d of days) stmts.push(q('DELETE FROM aggregate_daily WHERE day = ?', [d]));
     for (const w of weeks) stmts.push(q('DELETE FROM weekly_summary WHERE week_start = ?', [w]));
   }

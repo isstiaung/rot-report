@@ -16,3 +16,7 @@ sites/*/fixtures/local/
 # Your own Cloudflare hostname and ids, and the config generated from them (apps/server/scripts/cf.mjs)
 deployment.local.json
 wrangler.local.jsonc
+
+# Private notes kept beside the code on the owner's machine
+docs/DECISIONS.md
+docs/BACKLOG.md

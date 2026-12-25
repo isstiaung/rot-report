@@ -13,7 +13,7 @@ function isLocalhost(request: Request): boolean {
   return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
 }
 
-function allowed(env: Env, email: string): boolean {
+export function allowed(env: Env, email: string): boolean {
   const list = env.ALLOWED_EMAILS.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
   return list.includes(email.toLowerCase());
 }

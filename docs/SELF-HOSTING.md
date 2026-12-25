@@ -11,7 +11,7 @@ Everything is yours: your Cloudflare account, your data, your Claude API key, an
 ## What you need
 
 - A Cloudflare account on the Workers Paid plan, with a domain on it. These steps use `rotreport.example.com`. The free plan is not enough: see Costs.
-- Node 22 and `npx wrangler login`.
+- Node 22.18 or newer (the scripts load TypeScript files directly) and `npx wrangler login`.
 - Optional: a Claude API key, for category labels and the weekly narrative. Without one, everything else still works.
 - Optional: a GitHub fork, so CI builds extension releases for you.
 
@@ -25,10 +25,12 @@ npm ci && (cd apps/server && npm ci) && (cd apps/extension && npm ci)
 Your devices only accept definition updates signed by your key. You make two keys: the current one, plus a standby key, so you can switch keys without reinstalling anything.
 
 ```sh
-npm run keys:create             # ~/.config/rotreport/definitions-signing.key  + sites/definitions-public-key.txt
-npm run keys:create -- --next   # ~/.config/rotreport/definitions-signing-next.key + sites/definitions-public-key-next.txt
-git add sites/definitions-public-key*.txt && git commit -m "My definitions public keys"
+npm run keys:create -- --force-public          # ~/.config/rotreport/definitions-signing.key  + sites/definitions-public-key.txt
+npm run keys:create -- --next --force-public   # ~/.config/rotreport/definitions-signing-next.key + sites/definitions-public-key-next.txt
+git add sites/definitions-public-key*.txt packages/core/src/definitions-public-key.ts && git commit -m "My definitions public keys"
 ```
+
+`--force-public` is needed because the repository ships this project's public keys, and the script will not replace a real key without being told to. The third file, `definitions-public-key.ts`, is the copy the extension is built with: commit it too, and build the extension yourself (step 7). A zip downloaded from this project's releases carries this project's keys and would refuse definitions signed with yours.
 
 **Back up both private key files** somewhere safe, such as a password manager or a private, versioned storage bucket. Never commit them (`.gitignore` blocks `*.key`). [spec/signing.md](../spec/signing.md) explains custody and how to switch keys.
 
@@ -41,6 +43,8 @@ npx wrangler kv namespace create OAUTH_KV          # → kv_namespaces[0].id
 npx wrangler d1 create rotreport                   # → d1_databases[0].database_id
 npx wrangler r2 bucket create rotreport-backups    # weekly backups
 ```
+
+If wrangler offers to add the new resource to your configuration file for you, answer **no**: that would write your ids into `wrangler.jsonc`, which is shared with everyone who clones the repository.
 
 Your own values go in one file that git ignores, so pulling a newer version never conflicts with them. Copy `apps/server/deployment.example.json` to `apps/server/deployment.local.json` and fill it in:
 

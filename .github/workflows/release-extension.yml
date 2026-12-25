@@ -1,64 +1,89 @@
-# Builds a browser extension and publishes it as a GitHub release asset.
-# Tag format: <target>-v<version>, e.g. probe-v0.1.0 (spike 2 probe). The main extension will use ext-v<version>
-# once apps/extension exists. Install on Brave: download the zip from the release, unzip, Load unpacked.
+# Builds the browser extension and publishes it as a GitHub release asset.
+# Push a tag ext-v<version> on a commit that is on main; the version must match apps/extension/package.json.
+# Install on Brave: download the zip from the release, unzip, Load unpacked (apps/extension/README.md).
+#
+# Two jobs on purpose. `build` installs and runs every dependency, so it gets a read-only token and nothing else.
+# `publish` holds the token that can write releases and runs no project code: it only uploads the zip `build` made.
+#
+# Before tagging, check locally: HEAD is origin/main and the tag's version matches package.json. Tags cannot be deleted
+# or moved in this repository, so a tag this workflow refuses uses up that version number.
+#
+# "Run workflow" (workflow_dispatch) builds the zip without publishing anything: a way to test this file.
 name: Release extension
 
 on:
   push:
-    tags: ['probe-v*', 'ext-v*']
+    tags: ['ext-v*']
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0 # the whole history, so the next step can tell whether the tag is on main
+          persist-credentials: false
 
-      # A release is built only from code that went through a pull request and its checks: a tag pushed on any other
-      # commit (a branch, a fork's commit, a stray local one) stops here.
+      # A release is built only from a commit that was main's tip at some point, so it went through a pull request
+      # and its checks: a tag on a branch commit, a fork's commit or a stray local one stops here. (This file is read
+      # from the tagged commit, so the guard is a check against mistakes. Who may push tags is the real boundary.)
       - name: Refuse a tag that is not on main
+        if: github.ref_type == 'tag'
         run: |
-          git fetch --no-tags origin main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on main. Not releasing."; exit 1; }
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          sha="$(git rev-parse 'HEAD^{commit}')"
+          git rev-list --first-parent refs/remotes/origin/main > "$RUNNER_TEMP/main.txt"
+          grep -qxF "$sha" "$RUNNER_TEMP/main.txt" || { echo "::error::Tag $GITHUB_REF_NAME points at $sha, which is not on main. Not releasing."; exit 1; }
 
-      - name: Pick target
-        id: target
+      - name: Check tag matches package version
+        if: github.ref_type == 'tag'
+        working-directory: apps/extension
         run: |
-          case "$GITHUB_REF_NAME" in
-            probe-v*) echo "dir=spikes/2-nightly-probe" >> "$GITHUB_OUTPUT"; echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
-            ext-v*)   echo "dir=apps/extension"        >> "$GITHUB_OUTPUT"; echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
-          esac
+          want="${GITHUB_REF_NAME#ext-v}"
+          have="$(node -p "require('./package.json').version")"
+          test "$want" = "$have" || { echo "::error::Tag version $want != package.json version $have"; exit 1; }
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: ${{ steps.target.outputs.dir }}/package-lock.json
 
       - name: Build and zip
-        working-directory: ${{ steps.target.outputs.dir }}
+        working-directory: apps/extension
         run: |
           npm ci
           npm run zip
           ls -la .output
+          sha256sum .output/*.zip
 
-      - name: Check tag matches package version
-        working-directory: ${{ steps.target.outputs.dir }}
-        run: |
-          want="${GITHUB_REF_NAME#*-v}"
-          have="$(node -p "require('./package.json').version")"
-          test "$want" = "$have" || { echo "Tag version $want != package.json version $have"; exit 1; }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: extension-zip
+          path: apps/extension/.output/*.zip
+          if-no-files-found: error
+          retention-days: 7
 
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: extension-zip
+          path: zip
+
+      # `gh release create` fails when the release already exists: a published release is never replaced.
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=""
-          [ "${{ steps.target.outputs.prerelease }}" = "true" ] && flags="--prerelease"
-          gh release create "$GITHUB_REF_NAME" ${{ steps.target.outputs.dir }}/.output/*.zip \
-            --title "$GITHUB_REF_NAME" $flags \
-            --notes "Unzip, then load the folder as an unpacked extension (Brave desktop: brave://extensions → Developer mode → Load unpacked; Brave Nightly Android: see the README in ${{ steps.target.outputs.dir }})."
+          sha256sum zip/*.zip
+          gh release create "$GITHUB_REF_NAME" zip/*.zip --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Unzip, then load the folder as an unpacked extension (Brave desktop: brave://extensions → Developer mode → Load unpacked; Brave on Android: see apps/extension/README.md)."

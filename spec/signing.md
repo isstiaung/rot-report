@@ -20,4 +20,4 @@
   2. Make it the current key: move its public half into `definitions-public-key.txt`, then create a fresh next key (`keys:create -- --next`, back it up).
   3. Ship new builds (extension and Quiet Feed), so that the retired key drops out as devices update. Quiet Feed vendors the key files and the collector with checksums: run its `node scripts/update-rot-report.js <info-diet path>` and release the app (the same applies to every collector release).
 
-  A leaked key can still sign until every device has a build without it. That is acceptable for site definitions: the privacy floor (spec/signing.md step 3) means a definition can never widen what is captured beyond the bundled one.
+  A leaked key can still sign until every device has a build without it. That is acceptable for site definitions: the privacy floor (step 3) means a signed definition can add private surfaces but never remove a bundled one, and it cannot change exclusions, the text policy or the size caps, which live outside definitions. It can still add a site, or keep more of an address on a site it covers, so switch keys promptly when one leaks.

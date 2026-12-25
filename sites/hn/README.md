@@ -1,6 +1,6 @@
 # Hacker News (`hn`)
 
-news.ycombinator.com. A public site, so the fixtures are real logged-out captures (unscrubbed), except that every username is replaced by an invented one (`sample_user_01`, `SampleReader02`, …) and the user page's details are made up.
+news.ycombinator.com. A public site, so the fixtures are real logged-out captures (unscrubbed), except that nothing in them points at a real person: every username is replaced by an invented one (`sample_user_01`, `SampleReader02`, …), post and comment ids are invented (`90000001` onwards), comment text is scrubbed to `x`, and the user page's details are made up. Story titles and their links are the real ones.
 
 - **Last verified live:** 2026-12-17. The fixtures (front, newest, an item thread, a user page, jobs) were captured with Playwright's Chromium at 1280×800 and 390×844. HN serves the same HTML to both and its CSS switches at 750 px, so `layouts` uses that breakpoint. The user page came from curl, because HN answers headless Chromium on `/user` with "Sorry.".
 - **Items:** every `tr.athing`: stories (`link`), job ads (`job`, no vote arrow) and comments (`comment`, class `comtr`). The id is the row's `id`.

@@ -886,7 +886,8 @@ export function factsLabel(p: WeekPanels): string {
   const b = p.baseline.headline;
   const f = weekFraction(p);
   const cs = p.chosen_served;
-  const known = cs.engaged_ms.chosen + cs.engaged_ms.served;
+  // The same denominator as the headline's chosen share, so the two never disagree.
+  const known = cs.engaged_ms.chosen + cs.engaged_ms.served + cs.engaged_ms.redirect_blocked;
   const share = (x: number) => (known ? ` <span class="of">(${pct(x / known)})</span>` : '');
   const row = (name: string, value: string, d: string, cls = '') =>
     `<div class="r${cls}"><span><b>${e(name)}</b> ${value}</span>${hasUsual ? `<span class="d">${e(d)}</span>` : ''}</div>`;
@@ -1246,7 +1247,7 @@ async function sourcesPage(env: Env, settings: Settings, url: URL) {
       const group = groupOf(ruleFor(settings, a.platform === 'hn' ? 'news.ycombinator.com' : `${a.platform}.com`)?.category ?? 'social');
       const share = a.items > 0 ? a.dwell * (a.ch / a.items) : 0;
       const served = a.items > 0 ? a.dwell * (a.sv / a.items) : 0;
-      return `<tr class="g-${group}"><td class="site">${e(shown)}<small>${e(SOURCE_PLATFORM_NAMES[a.platform] ?? a.platform)}</small></td><td class="time">${min(a.dwell)}</td><td class="gcol">${gbar(a.dwell, share, served, accMax)}</td><td class="vs" data-label="Posts seen">${int(a.items)}</td><td class="ch" data-label="You chose">${chose(a.ch, a.sv)}</td><td class="cat"></td><td class="tag">${tagSelect('account', id, a.valued, shown)}</td></tr>`;
+      return `<tr class="g-${group}"><td class="site">${e(shown).replace(/([._])/g, '$1<wbr>')}<small>${e(SOURCE_PLATFORM_NAMES[a.platform] ?? a.platform)}</small></td><td class="time">${min(a.dwell)}</td><td class="gcol">${gbar(a.dwell, share, served, accMax)}</td><td class="vs" data-label="Posts seen">${int(a.items)}</td><td class="ch" data-label="You chose">${chose(a.ch, a.sv)}</td><td class="cat"></td><td class="tag">${tagSelect('account', id, a.valued, shown)}</td></tr>`;
     })
     .join('');
 

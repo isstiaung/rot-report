@@ -28,7 +28,7 @@ What it does:
 
 ## Build
 
-Needs Node 22.
+Needs Node 22.18 or newer.
 
 ```sh
 cd apps/extension
@@ -116,7 +116,7 @@ The device id is kept.
 | `storage` | Token, device id, status (`chrome.storage.local`). Records wait in extension IndexedDB. |
 | `scripting` | After an install, update or reload, puts a fresh content script into tabs that were already open, so they keep being measured without reloading each one |
 
-The extension doesn't ask for `downloads`, `history`, `cookies` or `webRequest`, and it runs no remote code. Remote site definitions are JSON data: they're checked against a signature made with your own key, and they can never remove a bundled private surface. Private windows are your choice: the extension runs there only if you turn on Brave's "Allow in Private" switch for it (off by default).
+The extension doesn't ask for `downloads`, `history`, `cookies` or `webRequest`, and it runs no remote code. Remote site definitions are JSON data: they're checked against a signature made with the key your build carries (your own, if you built the extension after step 1 of the self-hosting guide; this project's, if you installed a release zip), and they can never remove a bundled private surface. Private windows are your choice: the extension runs there only if you turn on Brave's "Allow in Private" switch for it (off by default).
 
 ## Privacy notes
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rotreport.dev/spec/site-definition.schema.json",
+  "$id": "https://github.com/isstiaung/rot-report/blob/main/spec/site-definition.schema.json",
   "title": "Rot Report site definition",
   "type": "object",
   "additionalProperties": false,

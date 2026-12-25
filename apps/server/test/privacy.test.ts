@@ -135,14 +135,30 @@ describe('forget', () => {
     expect(sql).not.toContain('https://forgotten.example/a');
   });
 
+  it('the old backups are gone when the request answers, even if the fresh backup never finishes', async () => {
+    await resetSettings();
+    const old = ['weekly/rotreport-2026-11-30.sql.gz', 'weekly/rotreport-2026-12-07.sql.gz'];
+    for (const key of old) await t.env.BACKUPS!.put(key, 'old copy with gone.example');
+    await t.env.DB.prepare("INSERT OR REPLACE INTO job_run (job, period, started_at, finished_at) VALUES ('backup', '2026-12-14', 1, 2)").run();
+    await ingestRecords(t.env, [visit({ url: 'https://gone.example/a', domain: 'gone.example' })], { tokenId: null, now });
+    // A fresh backup that never completes: what a large database looks like when the platform ends the request's extra time.
+    const never = { ...t.env, BACKUPS: Object.assign(Object.create(t.env.BACKUPS!), { createMultipartUpload: () => new Promise(() => {}), put: () => new Promise(() => {}) }) };
+    const res = await handleRequest(apiReq('/api/forget', 'POST', { target_type: 'domain', target: 'gone.example', stop_recording: false }), never, { waitUntil: () => {}, passThroughOnException: () => {} } as never);
+    expect(res.status).toBe(200);
+    const keys = (await t.env.BACKUPS!.list({ prefix: 'weekly/' })).objects.map((o) => o.key);
+    for (const key of old) expect(keys).not.toContain(key);
+    // The weekly backup is due again, so the next hourly run writes one.
+    expect(await t.env.DB.prepare("SELECT 1 FROM job_run WHERE job = 'backup'").first()).toBeNull();
+  });
+
   it('a site forget also removes feed items whose visit never arrived; accounts match any case', async () => {
     await resetSettings();
-    await ingestRecords(t.env, [item({ visit_id: 'ORPHANVISIT000000000000009', platform: 'x', platform_item_id: 'orph9', author: 'NASA' })], { tokenId: null, now });
+    await ingestRecords(t.env, [item({ visit_id: 'ORPHANVISIT000000000000009', platform: 'x', platform_item_id: 'orph9', author: 'SpaceDesk' })], { tokenId: null, now });
     await forget(t.env.DB, 'domain', 'x.com');
     expect(await t.env.DB.prepare("SELECT 1 FROM item WHERE platform_item_id = 'orph9'").first()).toBeNull();
 
-    await ingestRecords(t.env, [item({ visit_id: 'ORPHANVISIT000000000000010', platform: 'instagram', platform_item_id: 'case1', author: 'NASA' })], { tokenId: null, now });
-    const r = await forget(t.env.DB, 'account', 'instagram:nasa');
+    await ingestRecords(t.env, [item({ visit_id: 'ORPHANVISIT000000000000010', platform: 'instagram', platform_item_id: 'case1', author: 'SpaceDesk' })], { tokenId: null, now });
+    const r = await forget(t.env.DB, 'account', 'instagram:spacedesk');
     expect(r.items).toBe(1);
   });
 });
