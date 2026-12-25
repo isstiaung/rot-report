@@ -44,4 +44,4 @@ Tests: `npm test -w @info-diet/core`, `cd apps/extension && npm test && npm run 
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): fixes to the site rules are the most useful thing. Never commit a capture of a signed-in page.
 - [SECURITY.md](SECURITY.md): how to report a problem privately, and the known limits.
-- Licence: see [LICENSE](LICENSE).
+- Licence: [MIT](LICENSE). The dashboard's fonts (Archivo, Source Serif 4) keep their own licence, the SIL Open Font License, kept next to the font files.

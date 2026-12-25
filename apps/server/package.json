@@ -2,6 +2,7 @@
   "name": "@info-diet/server",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Rot Report server: Cloudflare Worker for ingest, labeling, panels, weekly email, dashboard and MCP.",
   "scripts": {

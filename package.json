@@ -1,6 +1,7 @@
 {
   "name": "info-diet",
   "private": true,
+  "license": "MIT",
   "workspaces": [
     "packages/*"
   ],
