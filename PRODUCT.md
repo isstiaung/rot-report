@@ -46,7 +46,7 @@ Rot Report measures, never blocks, what its owner reads and scrolls on the web (
 ## Evidence on Hand
 
 - Real product data: demo and worst-case seeds in `apps/server/scripts/seed-demo.mjs` and `seed-worst.mjs` (served by `npm run break-ui` at http://localhost:8790/app).
-- PRD: `docs/PRD.md`; decisions log: `docs/DECISIONS.md`.
+- PRD: `docs/PRD.md` (its last section lists the decisions).
 - No testimonials, users or metrics beyond the author. Do not invent any.
 
 ## Product Principles

@@ -13,14 +13,7 @@
 ## Key custody and rotation
 
 - **Never in the repo.** `.gitignore` blocks `*.key`, `*.pem` and `*.p8` as a backstop. Scripts read the key file themselves; it never goes on a command line or through chat.
-- **Backup:** both private keys plus a `RESTORE.txt` (restore commands and the expected public keys) are kept in a private S3 bucket. The bucket has:
-  - all four Block Public Access settings on;
-  - versioning on (no expiry), so a deleted or overwritten file can be recovered;
-  - SSE-S3 encryption with a bucket key;
-  - a policy that denies any request without TLS;
-  - bucket-owner-enforced ownership.
-
-  This is the same setup the user's other projects use. A restore is checked once after upload: download to a private temp folder, compare byte for byte, derive the public keys and match them, confirm an anonymous request gets 403.
+- **Backup:** both private keys plus a `RESTORE.txt` (restore commands and the expected public keys) are kept by whoever signs, somewhere private that keeps old versions: a password manager, or a storage bucket with public access blocked, versioning on, encryption at rest, and a policy that refuses any request without TLS. Check a restore once after the first upload: download to a private temp folder, compare byte for byte, derive the public keys and match them, and confirm a request without credentials is refused.
 - **Signing fails loudly:** `definitions:build` / `definitions:publish` stop if the key file is missing. They warn if it matches neither bundled public key.
 - **Rotation (current key lost or leaked):**
   1. Sign with the next key: `ROTREPORT_SIGNING_KEY=~/.config/rotreport/definitions-signing-next.key npm run definitions:publish -- --execute`. Devices accept it immediately.

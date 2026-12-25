@@ -513,7 +513,7 @@ flowchart LR
 - Quiet Feed rewords its README and adds the host permission for the server.
 
 **Quiet Feed paged mode** (a Quiet Feed feature, not in info-diet v1): it sets `data-ind-feed-mode="paged"` on `<html>` and `data-ind-action` on item elements. info-diet records `feed_mode` and `action` from them.
-- As built in Quiet Feed (2026-12-17, PR 16, tested only against its mock page): `data-ind-feed-mode="paged"` is present only on Instagram's home feed (`/`) with the "One at a Time" filter on (off by default); absent means `normal`. Also `inspect().feedMode`.
+- As built in Quiet Feed (2026-12-17, tested only against its mock page): `data-ind-feed-mode="paged"` is present only on Instagram's home feed (`/`) with the "One at a Time" filter on (off by default); absent means `normal`. Also `inspect().feedMode`.
 - `data-ind-action` on the item element (`main article` on Instagram): `skip` (one fixed Skip button acting on the item on screen) or `open` (a link inside the item was followed). A later action overwrites an earlier one.
 - X (Quiet Feed PR, open): active only on `/home`; the item element carrying `data-ind-action` is the timeline cell `div[data-testid="cellInnerDiv"]` containing an article. Same attribute and values as Instagram. Filter ids: `pagedFeed` (Instagram, merged), `xPagedFeed` (X); both off by default.
 - No `save` action yet. All of it is tested on mock pages only.
