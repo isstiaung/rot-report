@@ -22,7 +22,9 @@ Each record also carries a random id for the device, the time zone, and the coll
 
 An address is stored without its query string and fragment (everything after `?` or `#`). That removes sign-in codes, reset tokens and tracking tags. Path parts that look like tokens are replaced with `:token`.
 
-There is one deliberate exception: **on the search pages of X and Instagram, what you searched for is kept.** Rot Report keeps it on purpose, because what you went looking for is part of your information diet. Searches on other sites, including search engines, are not kept. On Instagram's home page, the part of the address that says which feed you are on is kept too.
+There is one deliberate exception: **on the search pages of X and Instagram, what you searched for is kept.** Rot Report keeps it on purpose, because what you went looking for is part of your information diet. Searches on other sites, including search engines, are not kept.
+
+A few sites also keep the part of the address that says which page you are on, because without it every page there would look the same. On Hacker News that is the item or user a page is about, the page number, the day of a past front page and the site of a "from" list. On Instagram's home page it is the part that says which feed you are on. The full list for each site is `keep_params` in `sites/*/site.json`.
 
 ## What is never recorded
 

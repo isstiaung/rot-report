@@ -16,7 +16,7 @@ It never blocks, hides or nags. [Quiet Feed](https://github.com/isstiaung/quiet-
 
 ## What it records
 
-Addresses, titles, time and scrolling for the pages you open, and the posts shown to you in feeds. Not what you type, not your messages, not private windows, not banking or health sites. The full list, including the one deliberate exception (searches on X and Instagram are kept), is in [docs/WHAT-IS-RECORDED.md](docs/WHAT-IS-RECORDED.md). Read it before you install.
+Addresses, titles, time and scrolling for the pages you open, and the posts shown to you in feeds. Not what you type, not your messages, not private windows (unless you switch the extension on there yourself), not banking or health sites. The full list, including the one deliberate exception (searches on X and Instagram are kept), is in [docs/WHAT-IS-RECORDED.md](docs/WHAT-IS-RECORDED.md). Read it before you install.
 
 ## Where it stands
 

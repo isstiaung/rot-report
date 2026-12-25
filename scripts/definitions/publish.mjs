@@ -31,15 +31,19 @@ try {
   mkdirSync(dir, { recursive: true });
   const sqlFile = join(dir, 'publish.sql');
   writeFileSync(sqlFile, publishSql(built));
-  const cmd = ['wrangler', 'd1', 'execute', db, local ? '--local' : '--remote', `--file=${sqlFile}`, ...(config ? ['--config', config] : [])];
+  // The server's own wrangler, at the version its lockfile pins: `npx wrangler` from the repo root would download and run
+  // whatever is newest on npm, with your Cloudflare login.
+  const wrangler = join(REPO, 'apps/server/node_modules/.bin/wrangler');
+  if (execute && !existsSync(wrangler)) throw new Error(`No wrangler at ${wrangler}. Run: (cd apps/server && npm ci)`);
+  const cmd = [wrangler, 'd1', 'execute', db, local ? '--local' : '--remote', `--file=${sqlFile}`, ...(config ? ['--config', config] : [])];
   for (const s of built.manifest.sites) console.log(`${s.id.padEnd(12)} ${s.version}  sha256 ${s.sha256.slice(0, 16)}…`);
   console.log(`SQL: ${sqlFile}`);
   if (!execute) {
-    console.log(`\nDry run. To publish, run:\n  npx ${cmd.join(' ')}\nor: node scripts/definitions/publish.mjs --execute${local ? ' --local' : ''}`);
+    console.log(`\nDry run. To publish, run:\n  ${cmd.join(' ')}\nor: node scripts/definitions/publish.mjs --execute${local ? ' --local' : ''}`);
     process.exit(0);
   }
-  console.log(`\n> npx ${cmd.join(' ')}`);
-  const r = spawnSync('npx', cmd, { stdio: 'inherit' });
+  console.log(`\n> ${cmd.join(' ')}`);
+  const r = spawnSync(cmd[0], cmd.slice(1), { stdio: 'inherit' });
   process.exit(r.status ?? 1);
 } catch (e) {
   console.error(e.message);
