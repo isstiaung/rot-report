@@ -58,6 +58,33 @@ describe('outbox', () => {
     expect(sent()).toEqual([['a'], ['a', 'b']]);
   });
 
+  it('an answer that the worker did not store the batch is not a delivery: it is kept and sent again', async () => {
+    const { outbox, send, sent } = setup();
+    send.mockResolvedValueOnce({ ok: false, error: 'disk full' });
+    outbox.push(rec('save'));
+    const flushed = outbox.flush();
+    await expect(flushed).rejects.toThrow('disk full');
+    send.mockResolvedValueOnce({ ok: true, added: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent()).toEqual([['save'], ['save']]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['unpaired', 'needs-repair'])('a worker that is not recording (%s) is not sent the batch again, and the caller of flush is told', async (error) => {
+    const { outbox, send, sent } = setup();
+    send.mockResolvedValue({ ok: false, error });
+    outbox.push(rec('a'));
+    await expect(outbox.flush()).rejects.toThrow(error);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent()).toEqual([['a']]);
+    // Paired again later: what was refused does not come back with the next record.
+    send.mockResolvedValue({ ok: true, added: 1 });
+    outbox.push(rec('b'));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent().at(-1)).toEqual(['b']);
+  });
+
   it('tries three more times (after 1, 2 and 3 s), then waits for the next record, which starts over', async () => {
     const { outbox, send, sent } = setup();
     send.mockRejectedValue(new Error('no worker'));
