@@ -22,36 +22,36 @@ export const WORST = {
   feeds: [
     { domain: 'x.com', platform: 'x', surfaces: [['x:for_you', 'served'], ['x:following', 'chosen']],
       // X handles: up to 15 characters, and the odd one-letter legacy handle.
-      authors: ['rajdeepsardesai', 'ShashiTharoor', 'narendramodi', 'j', 'ANI', 'IndianExpress', 'the_hindu', 'mkstalin', 'TheDeshBhakt', 'sardesairajdeep', 'karpathy', 'BCCI', 'ndtv', 'PIB_India', 'zoo_bear'] },
+      authors: ['monsoon_desk_in', 'MeeraWritesNow', 'cityhall_news', 'j', 'BLR_WIRE', 'TheCityLedger', 'the_ledger', 'leela_pnt', 'TheChaiDesk', 'desk_monsoon_in', 'priya_builds', 'GULLY_XI', 'blrtv', 'PRB_Updates', 'owl_checks'] },
     { domain: 'instagram.com', platform: 'instagram', surfaces: [['ig:home', 'chosen'], ['ig:reels', 'served'], ['ig:explore', 'served']],
       // Instagram usernames: up to 30 characters.
-      authors: ['bengaluru.traffic.police.offl', 'the.mumbai.food.diaries.daily', 'chennai_rains_live_updates_tn', 'humansofbombay', 'a', 'bollywood.memes.official.2026', 'kerala_tourism_official_page', 'zomato'] },
-    { domain: 'news.ycombinator.com', platform: 'hn', surfaces: [['hn:front', 'served'], ['hn:item', 'chosen']], authors: ['dang', 'tptacek', 'patio11', 'jacquesm', 'throwaway_bangalore_2026_acct'] },
+      authors: ['bengaluru.street.food.walks.in', 'the.mumbai.chai.diaries.daily', 'coastal_rains_live_updates_tn', 'facesofthecity', 'a', 'cinema.memes.unofficial.2026', 'backwater_trails_travel_page', 'tiffinbox'] },
+    { domain: 'news.ycombinator.com', platform: 'hn', surfaces: [['hn:front', 'served'], ['hn:item', 'chosen']], authors: ['anjali_dev', 'rohan_reads', 'vishnu_k', 'vishnu_k', 'throwaway_bangalore_2026_acct'] },
     { domain: 'm.youtube.com', platform: 'youtube', surfaces: [['yt:home', 'served'], ['yt:subscriptions', 'chosen'], ['yt:shorts', 'served']],
       // Channel names, emoji and Devanagari included; author is capped at 200.
-      authors: ['Dhruv Rathee', 'सोनी सब 😂 Official', 'Think School', 'T-Series', 'Kurzgesagt – In a Nutshell', 'Lallantop', 'நக்கீரன் Nakkheeran 📰 தமிழ் செய்திகள் 24x7'] },
+      authors: ['Meera Explains', 'हँसी घर 😂 Official', 'Ledger School', 'B-Sides', 'Kettle Science – In Five Minutes', 'Nukkad Desk', 'கடற்கரை Kadarkarai 📰 தமிழ் செய்திகள் 24x7'] },
   ],
   articles: [
     // [domain, title, excerpt]; titles go up to the 300-character cap.
-    ['blogs.timesofindia.indiatimes.com', 'Why India’s Monsoon Forecasting Models Keep Missing the Mark: An In-Depth Look at the IMD’s Ensemble Prediction System, Its Data Gaps Across the Western Ghats, the Role of Ocean–Atmosphere Coupling, and What Farmers in Vidarbha, Marathwada and North Karnataka Say They Actually Need From the Forecasts'.slice(0, 300), 'Long read'],
-    ['navbharattimes.indiatimes.com', 'प्रधानमंत्री ने कहा: डिजिटल इंडिया के अगले चरण में हर गाँव तक तेज़ इंटरनेट, ई-गवर्नेंस और ऑनलाइन शिक्षा पहुँचाना सरकार की सबसे बड़ी प्राथमिकता है', 'हिंदी'],
-    ['tamil.news18.com', 'சென்னையில் கனமழை: பள்ளிகள் மற்றும் கல்லூரிகளுக்கு நாளை விடுமுறை அறிவிப்பு — மாவட்ட ஆட்சியர் உத்தரவு', 'தமிழ்'],
-    ['the-ken-daily-briefing-on-indian-startups.substack.com', 'The Ken: ₹1,20,000 crore and counting', 'Startups'],
+    ['blogs.cityledger.ledgertimes.example', 'Why India’s Monsoon Forecasting Models Keep Missing the Mark: An In-Depth Look at the IMD’s Ensemble Prediction System, Its Data Gaps Across the Western Ghats, the Role of Ocean–Atmosphere Coupling, and What Farmers in Vidarbha, Marathwada and North Karnataka Say They Actually Need From the Forecasts'.slice(0, 300), 'Long read'],
+    ['subahkikhabar.ledgertimes.example', 'नगर निगम ने कहा: डिजिटल सेवाओं के अगले चरण में हर वार्ड तक तेज़ इंटरनेट, ई-गवर्नेंस और ऑनलाइन शिक्षा पहुँचाना निगम की सबसे बड़ी प्राथमिकता है', 'हिंदी'],
+    ['tamil.newsdesk18.example', 'சென்னையில் கனமழை: பள்ளிகள் மற்றும் கல்லூரிகளுக்கு நாளை விடுமுறை அறிவிப்பு — மாவட்ட ஆட்சியர் உத்தரவு', 'தமிழ்'],
+    ['the-desk-daily-briefing-on-indian-startups.newsletter.example', 'The Desk: ₹1,20,000 crore and counting', 'Startups'],
     ['xn--i1b6b1a6a2e.xn--h2brj9c', 'संगठन', ''],
-    ['m.economictimes.indiatimes.com', 'Sensex, Nifty end lower as FIIs pull out ₹4,812 crore; IT and banking stocks drag', 'Markets'],
+    ['m.marketledger.ledgertimes.example', 'Sensex, Nifty end lower as FIIs pull out ₹4,812 crore; IT and banking stocks drag', 'Markets'],
     ['t.co', '', ''],
-    ['thehindu.com', 'Supreme Court reserves verdict in electoral bonds review', 'Law'],
-    ['indianexpress.com', 'Explained: what the new data protection rules mean for you', 'Explained'],
-    ['scroll.in', 'A Bengaluru lake, a builder and twelve years of court dates', 'Cities'],
-    ['livemint.com', 'UPI crosses 20 billion transactions in a month', 'Payments'],
+    ['thecoastalpost.example', 'High Court reserves verdict in lake encroachment case', 'Law'],
+    ['peninsulaexpress.example', 'Explained: what the new data protection rules mean for you', 'Explained'],
+    ['longscroll.example', 'A Bengaluru lake, a builder and twelve years of court dates', 'Cities'],
+    ['ledgermint.example', 'UPI crosses 20 billion transactions in a month', 'Payments'],
     ['en.wikipedia.org', 'List of districts of Tamil Nadu', ''],
   ],
   // Visible when a page has no title: the URL itself, up to the 4,096-character cap.
-  longUrl: `https://epaper.thehindubusinessline.co.in/Home/ShareArticle?OrgId=GB7A1C2D3E4F&imageview=0&standalone=1&device=mobile&utm_source=whatsapp&utm_medium=social&utm_campaign=morning_brief_${'x'.repeat(10)}/${'section-economy-agri-business-commodities-and-markets-daily-edition-chennai'.repeat(4)}`,
+  longUrl: `https://epaper.thecoastalbusinessline.example/Home/ShareArticle?OrgId=GB7A1C2D3E4F&imageview=0&standalone=1&device=mobile&utm_source=whatsapp&utm_medium=social&utm_campaign=morning_brief_${'x'.repeat(10)}/${'section-economy-agri-business-commodities-and-markets-daily-edition-chennai'.repeat(4)}`,
   blockedFilters: ['quietFeed.x.promotedAndSuggestedAccountsInHomeTimeline', 'quietFeed.instagram.suggestedReelsFromAccountsYouDontFollow', 'xAds', 'quietFeed.youtube.shorts'],
   itemTexts: [
     'Breaking: heavy rain in Chennai, schools shut tomorrow. Stay safe everyone 🙏🌧️ #ChennaiRains',
-    'प्रधानमंत्री ने आज नई दिल्ली में डिजिटल इंडिया के अगले चरण की घोषणा की। '.repeat(20),
+    'नगर निगम ने आज शहर में डिजिटल सेवाओं के अगले चरण की घोषणा की। '.repeat(20),
     'சென்னையில் கனமழை காரணமாக பள்ளிகளுக்கு விடுமுறை. '.repeat(30),
     'Thread 🧵 (1/27): everything I learnt building a fintech in Bengaluru, with numbers.\n\n'.repeat(40).slice(0, 4000),
     'ok',
@@ -64,7 +64,7 @@ export const WORST = {
   token: 'GitHub Action: nightly export of my reading history to the personal knowledge base'.slice(0, 80),
   listSource: 'Lin et al. 2023 news-domain quality ratings (pc1, normalised 0–1), Indian outlets add'.slice(0, 80),
   narrative:
-    'Most of your week went to feeds you didn’t choose: 71% of feed items arrived from For you, Reels and YouTube Home, and the longest session (3 h 12 min, Thursday night on 📱 Amma’s phone) started at 23:47. You finished 1 long read (the IMD forecasting piece on blogs.timesofindia.indiatimes.com) and opened 14. सबसे ज़्यादा समय x.com पर गया. Tamil news (tamil.news18.com) went up during the Chennai rains.',
+    'Most of your week went to feeds you didn’t choose: 71% of feed items arrived from For you, Reels and YouTube Home, and the longest session (3 h 12 min, Thursday night on 📱 Amma’s phone) started at 23:47. You finished 1 long read (the IMD forecasting piece on blogs.cityledger.ledgertimes.example) and opened 14. सबसे ज़्यादा समय x.com पर गया. Tamil news (tamil.newsdesk18.example) went up during the Chennai rains.',
   question: 'The late-night sessions started on the phone every time: is that the device you want to put away after 23:00, or the app?',
 };
 
@@ -128,7 +128,7 @@ export async function seedWorst({ base: BASE, cookie, sql }) {
       more_of: W.topics.slice(0, 6),
       less_of: ['cricket', 'राजनीति', 'x'],
       targets: [
-        { kind: 'domain_minutes_per_day', domain: 'the-ken-daily-briefing-on-indian-startups.substack.com', op: '>=', value: 45 },
+        { kind: 'domain_minutes_per_day', domain: 'the-desk-daily-briefing-on-indian-startups.newsletter.example', op: '>=', value: 45 },
         { kind: 'domain_minutes_per_day', domain: 'x.com', op: '<=', value: 1 },
         { kind: 'category_minutes_per_day', category: 'entertainment', op: '<=', value: 1440 },
         { kind: 'long_reads_per_week', op: '>=', value: 1000 },
@@ -143,18 +143,18 @@ export async function seedWorst({ base: BASE, cookie, sql }) {
     },
     text_policy: {
       default: 'title_only',
-      domains: { 'x.com': 'full', 'instagram.com': 'full', 'blogs.timesofindia.indiatimes.com': 'full', 'the-ken-daily-briefing-on-indian-startups.substack.com': 'none', 'm.youtube.com': 'title_only' },
+      domains: { 'x.com': 'full', 'instagram.com': 'full', 'blogs.cityledger.ledgertimes.example': 'full', 'the-desk-daily-briefing-on-indian-startups.newsletter.example': 'none', 'm.youtube.com': 'title_only' },
     },
     rules: [
-      { domain: 'timesofindia.indiatimes.com', category: 'news', topics: ['monsoon'] },
-      { domain: 'navbharattimes.indiatimes.com', category: 'news', topics: ['राजनीति'] },
-      { domain: 'tamil.news18.com', category: 'news', topics: ['monsoon', 'tamil cinema'] },
-      { domain: 'm.economictimes.indiatimes.com', category: 'finance', topics: ['personal finance (mutual funds, sips, tax regime choices)'] },
-      { domain: 'thehindu.com', category: 'news', topics: ['indian constitutional law and supreme court judgments'] },
-      { domain: 'indianexpress.com', category: 'news' },
-      { domain: 'scroll.in', category: 'news', topics: ['urban transport'] },
-      { domain: 'livemint.com', category: 'business', topics: ['startups'] },
-      { domain: 'the-ken-daily-briefing-on-indian-startups.substack.com', category: 'business', topics: ['startups'] },
+      { domain: 'cityledger.ledgertimes.example', category: 'news', topics: ['monsoon'] },
+      { domain: 'subahkikhabar.ledgertimes.example', category: 'news', topics: ['राजनीति'] },
+      { domain: 'tamil.newsdesk18.example', category: 'news', topics: ['monsoon', 'tamil cinema'] },
+      { domain: 'm.marketledger.ledgertimes.example', category: 'finance', topics: ['personal finance (mutual funds, sips, tax regime choices)'] },
+      { domain: 'thecoastalpost.example', category: 'news', topics: ['indian constitutional law and supreme court judgments'] },
+      { domain: 'peninsulaexpress.example', category: 'news' },
+      { domain: 'longscroll.example', category: 'news', topics: ['urban transport'] },
+      { domain: 'ledgermint.example', category: 'business', topics: ['startups'] },
+      { domain: 'the-desk-daily-briefing-on-indian-startups.newsletter.example', category: 'business', topics: ['startups'] },
       { domain: 'x.com', category: 'social' },
       { domain: 'instagram.com', category: 'social' },
       { domain: 'm.youtube.com', category: 'entertainment' },
@@ -198,7 +198,7 @@ export async function seedWorst({ base: BASE, cookie, sql }) {
         const engaged = (1 + Math.floor(rand() * 40)) * 60_000;
         const scroll = Math.floor(rand() * 101);
         const noTitle = domain === 't.co';
-        records[d.id].push({ ...b, type: 'visit', id: rid('V'), source: 'extension', url: noTitle ? W.longUrl : `https://${domain}/article/${seq}`, domain: noTitle ? 'epaper.thehindubusinessline.co.in' : domain, title, excerpt, word_count: 600 + Math.floor(rand() * 9000), page_type: 'article', arrival: pick(['chosen', 'served', 'unknown', 'redirect_blocked']), started_at: t0, last_heartbeat_at: t0 + engaged, open_ms: engaged, engaged_ms: engaged, max_scroll_pct: scroll, read_state: scroll > 80 ? 'read' : scroll > 40 ? 'partial' : 'skim', blocker_active: false, feed_mode: 'normal', published_at: new Date(t0 - pick([1, 30, 900]) * DAY).toISOString() });
+        records[d.id].push({ ...b, type: 'visit', id: rid('V'), source: 'extension', url: noTitle ? W.longUrl : `https://${domain}/article/${seq}`, domain: noTitle ? 'epaper.thecoastalbusinessline.example' : domain, title, excerpt, word_count: 600 + Math.floor(rand() * 9000), page_type: 'article', arrival: pick(['chosen', 'served', 'unknown', 'redirect_blocked']), started_at: t0, last_heartbeat_at: t0 + engaged, open_ms: engaged, engaged_ms: engaged, max_scroll_pct: scroll, read_state: scroll > 80 ? 'read' : scroll > 40 ? 'partial' : 'skim', blocker_active: false, feed_mode: 'normal', published_at: new Date(t0 - pick([1, 30, 900]) * DAY).toISOString() });
       }
     }
   }
@@ -225,8 +225,8 @@ export async function seedWorst({ base: BASE, cookie, sql }) {
   ]);
 
   // Tags and categories from the dashboard.
-  for (const [t, v] of [['blogs.timesofindia.indiatimes.com', true], ['x.com', false], ['the-ken-daily-briefing-on-indian-startups.substack.com', true], ['m.youtube.com', false]]) await api('/api/tags', 'POST', { target_type: 'domain', target: t, valued: v });
-  for (const [t, v] of [['instagram:bengaluru.traffic.police.offl', true], ['x:rajdeepsardesai', false], ['youtube:நக்கீரன் Nakkheeran 📰 தமிழ் செய்திகள் 24x7', true]]) await api('/api/tags', 'POST', { target_type: 'account', target: t, valued: v }, { allowFail: true });
+  for (const [t, v] of [['blogs.cityledger.ledgertimes.example', true], ['x.com', false], ['the-desk-daily-briefing-on-indian-startups.newsletter.example', true], ['m.youtube.com', false]]) await api('/api/tags', 'POST', { target_type: 'domain', target: t, valued: v });
+  for (const [t, v] of [['instagram:bengaluru.street.food.walks.in', true], ['x:monsoon_desk_in', false], ['youtube:கடற்கரை Kadarkarai 📰 தமிழ் செய்திகள் 24x7', true]]) await api('/api/tags', 'POST', { target_type: 'account', target: t, valued: v }, { allowFail: true });
   await api('/api/labels', 'POST', { target_type: 'domain', target: 'xn--i1b6b1a6a2e.xn--h2brj9c', category: 'entertainment' });
 
   // A script token at the name cap, and one revoked.
@@ -235,10 +235,10 @@ export async function seedWorst({ base: BASE, cookie, sql }) {
   if (t2?.id) await api(`/api/tokens/${t2.id}`, 'DELETE', {}, { allowFail: true });
 
   // A quality list with a long source name.
-  await api('/api/lists/import', 'POST', { source: W.listSource, csv: 'thehindu.com,0.82\nindianexpress.com,0.79\nscroll.in,0.77\nlivemint.com,0.8\nnavbharattimes.indiatimes.com,0.55\ntamil.news18.com,0.5' });
+  await api('/api/lists/import', 'POST', { source: W.listSource, csv: 'thecoastalpost.example,0.82\npeninsulaexpress.example,0.79\nlongscroll.example,0.77\nledgermint.example,0.8\nsubahkikhabar.ledgertimes.example,0.55\ntamil.newsdesk18.example,0.5' });
 
   // Forget an account and a long domain (Recent deletions).
-  await api('/api/forget', 'POST', { target_type: 'account', target: 'instagram:the.mumbai.food.diaries.daily' });
+  await api('/api/forget', 'POST', { target_type: 'account', target: 'instagram:the.mumbai.chai.diaries.daily' });
   await api('/api/forget', 'POST', { target_type: 'domain', target: 'news.regional-outlet-0.co.in', stop_recording: false });
 
   for (const job of ['rules', 'daily', 'weekly']) await api(`/api/jobs/${job}`, 'POST', {}, { allowFail: true });
@@ -269,13 +269,13 @@ export async function seedOne({ base: BASE, cookie }) {
   const b = base(d);
   const records = [
     { ...b, type: 'visit', id: '01ONEVISITFEED000000000000', source: 'extension', url: 'https://x.com/', domain: 'x.com', title: 'x.com', excerpt: '', word_count: 0, page_type: 'feed', surface: 'x:following', arrival: 'chosen', started_at: t0, last_heartbeat_at: t0 + 60_000, open_ms: 60_000, engaged_ms: 60_000, max_scroll_pct: 100, read_state: 'n/a', blocker_active: false, feed_mode: 'normal' },
-    { ...b, type: 'item', id: '01ONEITEM00000000000000000', visit_id: '01ONEVISITFEED000000000000', platform: 'x', platform_item_id: '1', kind: 'post', author: 'ShashiTharoor', text: 'One post.', first_seen_at: t0 + 1000, dwell_ms: 4000, max_visible_pct: 100, action: 'save', saved_at: t0 + 3000, url: 'https://x.com/ShashiTharoor/status/1', arrival: 'chosen' },
+    { ...b, type: 'item', id: '01ONEITEM00000000000000000', visit_id: '01ONEVISITFEED000000000000', platform: 'x', platform_item_id: '1', kind: 'post', author: 'MeeraWritesNow', text: 'One post.', first_seen_at: t0 + 1000, dwell_ms: 4000, max_visible_pct: 100, action: 'save', saved_at: t0 + 3000, url: 'https://x.com/MeeraWritesNow/status/1', arrival: 'chosen' },
     { ...b, type: 'focus_span', id: '01ONESPAN00000000000000000', visit_id: '01ONEVISITFEED000000000000', started_at: t0, ended_at: t0 + 60_000, kind: 'focused' },
-    { ...b, type: 'visit', id: '01ONEVISITART0000000000000', source: 'extension', url: 'https://thehindu.com/a/1', domain: 'thehindu.com', title: 'One long read', excerpt: 'One.', word_count: 3000, page_type: 'article', arrival: 'chosen', started_at: t0 + 120_000, last_heartbeat_at: t0 + 1_020_000, open_ms: 900_000, engaged_ms: 900_000, max_scroll_pct: 100, read_state: 'read', blocker_active: false, feed_mode: 'normal', published_at: new Date(t0 - 3_600_000).toISOString() },
+    { ...b, type: 'visit', id: '01ONEVISITART0000000000000', source: 'extension', url: 'https://thecoastalpost.example/a/1', domain: 'thecoastalpost.example', title: 'One long read', excerpt: 'One.', word_count: 3000, page_type: 'article', arrival: 'chosen', started_at: t0 + 120_000, last_heartbeat_at: t0 + 1_020_000, open_ms: 900_000, engaged_ms: 900_000, max_scroll_pct: 100, read_state: 'read', blocker_active: false, feed_mode: 'normal', published_at: new Date(t0 - 3_600_000).toISOString() },
   ];
   await ingest(api, token, records);
-  await api('/api/settings', 'PUT', { goals: { more_of: ['cricket'], less_of: [], targets: [{ kind: 'long_reads_per_week', op: '>=', value: 1 }] }, rules: [{ domain: 'thehindu.com', category: 'news', topics: ['cricket'] }], topics: ['cricket'] });
-  await api('/api/lists/import', 'POST', { source: 'one', csv: 'thehindu.com,0.8' });
+  await api('/api/settings', 'PUT', { goals: { more_of: ['cricket'], less_of: [], targets: [{ kind: 'long_reads_per_week', op: '>=', value: 1 }] }, rules: [{ domain: 'thecoastalpost.example', category: 'news', topics: ['cricket'] }], topics: ['cricket'] });
+  await api('/api/lists/import', 'POST', { source: 'one', csv: 'thecoastalpost.example,0.8' });
   for (const job of ['rules', 'daily']) await api(`/api/jobs/${job}`, 'POST', {}, { allowFail: true });
   return { sent: records.length, rejected: 0 };
 }
