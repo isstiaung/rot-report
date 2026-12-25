@@ -119,7 +119,10 @@ export function zonedTimeToUtc(day: string, hour: number, minute: number, tz: st
     if (diff === 0) break;
     guess += diff;
   }
-  return guess;
+  // A skipped time never matches: the passes swing between just before the gap and just after it. Take the one after.
+  const lp = localParts(guess, tz);
+  const left = wall - Date.UTC(lp.year, lp.month - 1, lp.day, lp.hour, lp.minute, lp.second);
+  return left > 0 ? guess + left : guess;
 }
 
 /** Start of the local day in `tz` as a UTC instant. */

@@ -308,6 +308,8 @@ export interface WeekInput {
   spans: SpanRow[];
   items: ItemAgg;
   deviceNames: Record<string, string>;
+  /** When the very first visit on record began. Days before it are not averaged over (a first week that began part-way through). */
+  first_at?: number | null;
 }
 
 function share(part: number, whole: number) {
@@ -342,6 +344,12 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
   const complete = now >= wb.end;
   const today = localDay(now, tz);
   const daysElapsed = complete ? 7 : Math.max(1, wb.days.filter((d) => d <= today).length);
+  // The days of this week that "a day" averages and "days met" count over: the days so far, less any before recording
+  // began. Without this a first week that started on Sunday showed one day's reading spread over seven.
+  const firstDay = input.first_at ? localDay(input.first_at, tz) : null;
+  const recorded = wb.days.slice(0, daysElapsed).filter((d) => !firstDay || d >= firstDay);
+  const elapsedDays = recorded.length ? recorded : wb.days.slice(0, daysElapsed);
+  const recordedDays = elapsedDays.length;
   const inWeek = (t: number) => t >= wb.start && t < wb.end;
   const dayIndex = (day: string) => (day < wb.days[0]! ? wb.days[0]! : day > wb.days[6]! ? wb.days[6]! : day);
 
@@ -433,6 +441,8 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
     imp[k] += a.impressions;
   }
   const impressions = sum(Object.values(imp));
+  // Posts Quiet Feed hid were never on screen: counted on their own line, not as seen.
+  const seen = impressions - imp.blocked;
   const eng = { chosen: 0, served: 0, redirect_blocked: 0, unknown: 0 };
   for (const v of visits) {
     const k = (v.arrival in eng ? v.arrival : 'unknown') as keyof typeof eng;
@@ -485,7 +495,6 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
   const lowMs = sum(visits.filter((v) => v.valued === 0).map((v) => v.engaged_ms));
   const valuedItems = sum(input.items.accounts.filter((a) => a.valued === 1).map((a) => a.impressions));
   const lowItems = sum(input.items.accounts.filter((a) => a.valued === 0).map((a) => a.impressions));
-  const elapsedDays = wb.days.slice(0, daysElapsed);
   const hasData = visits.length > 0 || spans.length > 0 || impressions > 0;
   const measured: TargetProgress[] = settings.goals.targets.map((t) => {
     const label = targetLabel(t);
@@ -513,7 +522,7 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
         return { id: t.id, label, op: t.op, target: t.value, actual: s, unit: 'share', met: s === null ? null : cmp(t.op, s, t.value), note: `Arrival known for ${Math.round((share(known, engaged) ?? 0) * 100)}% of time.` };
       }
       case 'checks_per_day': {
-        const avg = checks.length / daysElapsed;
+        const avg = checks.length / recordedDays;
         return { id: t.id, label, op: t.op, target: t.value, actual: Math.round(avg * 10) / 10, unit: 'checks/day', met: cmp(t.op, avg, t.value) };
       }
       case 'no_feeds_before': {
@@ -556,9 +565,9 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
     headline: {
       engaged_ms: engaged,
       media_ms: mediaMs,
-      impressions,
+      impressions: seen,
       unique_items: input.items.unique_items,
-      checks_per_day: checks.length / daysElapsed,
+      checks_per_day: checks.length / recordedDays,
       read_share: share(readMs, ratedArticleMs),
       chosen_share: share(eng.chosen, eng.chosen + eng.served + eng.redirect_blocked),
       distinct_sources: distinctSources,
@@ -576,7 +585,7 @@ export function computePanels(settings: Settings, weekStart: string, input: Week
     },
     checking: {
       checks: checks.length,
-      checks_per_day: checks.length / daysElapsed,
+      checks_per_day: checks.length / recordedDays,
       by_day: [...checksByDay.entries()].map(([day, d]) => ({ day, checks: d.checks, first_check_min: d.first })),
       first_check_median_min: median(firstChecks),
       top_sites: [...siteChecks.entries()].map(([domain, n]) => ({ domain, checks: n })).sort((a, b) => b.checks - a.checks).slice(0, 8),
@@ -687,9 +696,10 @@ export async function loadWeekInput(db: D1Database, settings: Settings, weekStar
   const { results: spans } = await db
     .prepare(
       `SELECT device_id, visit_id, started_at, ended_at, kind, tz FROM focus_span
-       WHERE ended_at > ? AND started_at < ? ORDER BY started_at`
+       WHERE ended_at > ? AND started_at >= ? AND started_at < ? ORDER BY started_at`
     )
-    .bind(wb.start - 86_400_000, wb.end)
+    // The lower bound on started_at lets the index skip older history; ingest refuses spans longer than 7 days.
+    .bind(wb.start - 86_400_000, wb.start - 9 * 86_400_000, wb.end)
     .all<SpanRow>();
   const range = [wb.start, wb.end];
   const { results: byArrival } = await db
@@ -741,6 +751,7 @@ export async function loadWeekInput(db: D1Database, settings: Settings, weekStar
     visits: allVisits.filter((v) => v.started_at >= wb.start),
     priorVisits: allVisits.filter((v) => v.started_at < wb.start),
     spans,
+    first_at: (await db.prepare('SELECT min(started_at) AS t FROM visit').first<{ t: number | null }>())?.t ?? null,
     items: { by_arrival: byArrival, unique_items: uniq?.n ?? 0, accounts, topics, labeled: labeled?.labeled ?? 0, seen: labeled?.seen ?? 0, blocked },
     deviceNames: await deviceNames(db),
   };

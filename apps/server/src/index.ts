@@ -4,6 +4,7 @@ import { handleRequest } from './app';
 import { SCOPE_FULL } from './authorize';
 import { runScheduled } from './cron';
 import type { AuthProps, Env } from './env';
+import { allowed } from './identity';
 import { makeMcpHandler } from './mcp';
 
 const ENV = rawEnv as unknown as Env;
@@ -18,6 +19,8 @@ const provider = new OAuthProvider<Env>({
       const c = ctx as ExecutionContext & { props: AuthProps; auth: { scope: string[] } };
       // Only OAuth grants reach here (machine tokens are send-only and never valid on /mcp).
       if (!c.auth.scope.includes(SCOPE_FULL)) return insufficientScope(c.auth as never, [SCOPE_FULL]);
+      // A connection made by someone since removed from ALLOWED_EMAILS stops working at once, not when its tokens run out.
+      if (!allowed(env, c.props.userId)) return new Response('This connection belongs to an account that is no longer allowed.', { status: 403 });
       return mcp(request, env, ctx);
     },
   },

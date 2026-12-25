@@ -886,7 +886,8 @@ export function factsLabel(p: WeekPanels): string {
   const b = p.baseline.headline;
   const f = weekFraction(p);
   const cs = p.chosen_served;
-  const known = cs.engaged_ms.chosen + cs.engaged_ms.served;
+  // The same denominator as the headline's chosen share, so the two never disagree.
+  const known = cs.engaged_ms.chosen + cs.engaged_ms.served + cs.engaged_ms.redirect_blocked;
   const share = (x: number) => (known ? ` <span class="of">(${pct(x / known)})</span>` : '');
   const row = (name: string, value: string, d: string, cls = '') =>
     `<div class="r${cls}"><span><b>${e(name)}</b> ${value}</span>${hasUsual ? `<span class="d">${e(d)}</span>` : ''}</div>`;

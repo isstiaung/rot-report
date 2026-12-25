@@ -138,14 +138,20 @@ export async function runBackup(env: Env, now = Date.now()): Promise<BackupResul
 }
 
 /**
- * After a Forget: write a fresh backup (the forgotten data is already gone from it), then delete every other backup,
- * so no copy of forgotten data stays in R2. If the fresh backup fails, the old ones are kept and the error surfaces.
+ * After a Forget: delete every backup, since each is a full copy that still holds the forgotten data. This is
+ * quick, so the request waits for it: the answer "forgotten" is only given once no backup has the data. It also clears
+ * the weekly backup's "done" mark: the caller writes a fresh backup next, and if that is cut short (a large database can
+ * outlast the time a request is given after its answer) the next hourly run writes it.
  */
-export async function replaceBackupsAfterForget(env: Env, now = Date.now()): Promise<BackupResult> {
-  if (!env.BACKUPS) return { status: 'not_configured' };
-  const before = (await env.BACKUPS.list({ prefix: PREFIX, limit: 1000 })).objects.map((o) => o.key);
-  const r = await runBackup(env, now);
-  const old = before.filter((k) => k !== r.key);
-  if (old.length) await env.BACKUPS.delete(old);
-  return { ...r, deleted: [...new Set([...(r.deleted ?? []), ...old])] };
+export async function dropBackupsAfterForget(env: Env): Promise<string[]> {
+  if (!env.BACKUPS) return [];
+  const dropped: string[] = [];
+  for (;;) {
+    const keys = (await env.BACKUPS.list({ prefix: PREFIX, limit: 1000 })).objects.map((o) => o.key);
+    if (!keys.length) break;
+    await env.BACKUPS.delete(keys);
+    dropped.push(...keys);
+  }
+  await env.DB.prepare("DELETE FROM job_run WHERE job = 'backup'").run();
+  return dropped;
 }
