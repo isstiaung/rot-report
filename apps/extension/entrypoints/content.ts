@@ -6,6 +6,7 @@ import { createCollector, exclusionReason } from '@rot-report/core';
 import { bundledHooks } from '../../../sites/index';
 import { openerFromClick } from '../lib/opener';
 import { createOutbox } from '../lib/outbox';
+import { clickedJustNow } from '../lib/pair-offer';
 import { PING } from '../lib/reinject';
 import type { Bootstrap, ToContent, ToSw } from '../lib/types';
 
@@ -36,11 +37,12 @@ export default defineContentScript({
     // gone entirely: optional chaining, so cleanup never throws.
     ctx.onInvalidated(() => browser.runtime?.onMessage?.removeListener(onPing as never));
     // "Pair this browser" on a Rot Report dashboard. The worker takes the server address from this page's origin and
-    // only opens the extension's settings for the user to confirm; it never pairs on its own.
+    // only opens the extension's settings for the user to confirm; it never pairs on its own. Any page can raise this
+    // event, so it counts only while the browser says the page was just clicked: a script alone can't open settings.
     const onPairOffer = () => {
       const el = document.getElementById('rr-pair-offer');
       const code = el?.getAttribute('data-code');
-      if (!code || ctx.isInvalid) return;
+      if (!code || ctx.isInvalid || !clickedJustNow()) return;
       void send({ type: 'pairOffer', code, deviceName: el?.getAttribute('data-name') ?? undefined }).catch(() => {});
     };
     document.addEventListener('rotreport:pair-offer', onPairOffer);

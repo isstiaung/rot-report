@@ -13,6 +13,7 @@ import { localDay, mergeKey, mergeRecord } from './merge';
 import { stepMedia, type MediaState } from './media';
 import { mapTransition, pageKey } from './nav';
 import { rollupAdd, rollupForget, rollupPrune, visitDomains } from './rollup';
+import { replacedServer, tooSoon } from './pair-offer';
 import { loadSettings, refreshSettings, REFRESH_EVERY_MS, SETTINGS_KEY, type SettingsCache } from './settings';
 import { EMPTY_STATUS, getConfig, getStatus, getTags, patchStatus } from './store';
 import { syncOnce, type SyncOutcome } from './sync';
@@ -99,6 +100,8 @@ export class Engine {
   private syncing: Promise<SyncOutcome | undefined> | null = null;
   private syncTimer: ReturnType<typeof setTimeout> | undefined;
   private refreshing: Promise<void> | null = null;
+  /** When the last pairing offer was taken. In memory: the worker outlives the few seconds this is compared over. */
+  private lastOfferAt: number | undefined;
   caps: Capabilities = { mode: 'full', missing: [], checkedAt: 0 };
 
   // ---- identity and caches ------------------------------------------------------
@@ -605,7 +608,8 @@ export class Engine {
   /**
    * A dashboard's "Pair this browser" button (via the content script). Nothing is paired here: the offer is stored and
    * the options page opens with it filled in, for the user to confirm. The server address is the origin of the page
-   * the browser says sent it, never something the page supplies, so a site can only offer its own address.
+   * the browser says sent it, never something the page supplies, so a site can only offer its own address. A second
+   * offer within a few seconds is ignored, and an offer that would move this browser to another server says so.
    */
   async offerPairing(sender: { url?: string; frameId?: number } | undefined, code: string, deviceName?: string): Promise<ActionResult> {
     if (!sender?.url || (sender.frameId !== undefined && sender.frameId !== 0)) return { ok: false, error: 'not a page' };
@@ -616,7 +620,12 @@ export class Engine {
       return { ok: false, error: errStr(e) };
     }
     if (typeof code !== 'string' || !/^[0-9A-Za-z-]{6,24}$/.test(code.trim())) return { ok: false, error: 'bad code' };
-    const offer: PairOffer = { serverUrl, code: code.trim(), deviceName: typeof deviceName === 'string' ? deviceName.slice(0, 80) : undefined, at: Date.now() };
+    const at = Date.now();
+    if (tooSoon(this.lastOfferAt, at)) return { ok: false, error: 'too soon after another offer' };
+    this.lastOfferAt = at;
+    const offer: PairOffer = { serverUrl, code: code.trim(), deviceName: typeof deviceName === 'string' ? deviceName.slice(0, 80) : undefined, at };
+    const replaces = replacedServer(serverUrl, await getConfig());
+    if (replaces) offer.replaces = replaces;
     await browser.storage.local.set({ [K.pairOffer]: offer });
     await browser.runtime.openOptionsPage();
     return { ok: true };

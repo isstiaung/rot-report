@@ -25,7 +25,7 @@
       <h2>Connect to your server</h2>
       <div id="repair" class="banner hidden">The server rejected this device's token (it was revoked or is wrong). Pair this device again below.</div>
       <p class="muted">On your dashboard, open Devices → Pair a device to get a code. It works once and expires after 10 minutes.</p>
-      <div id="offer" class="banner hidden">Your Rot Report dashboard at <strong id="offerServer" class="mono"></strong> asked to pair this browser. Click Connect only if you just pressed “Pair this browser” there.<span id="offerReplace"></span> <button id="offerCancel" type="button">Cancel</button></div>
+      <div id="offer" class="banner hidden">A page at <strong id="offerServer" class="mono"></strong> asked to pair this browser with it. Click Connect only if that is your Rot Report dashboard and you just pressed “Pair this browser” there.<strong id="offerReplace" class="hidden" style="display: block; margin-top: 8px"></strong> <button id="offerCancel" type="button">Cancel</button></div>
       <form id="pairForm">
         <label><span>Server URL</span><input id="serverUrl" type="url" placeholder="https://rotreport.example.com" autocomplete="url" autocapitalize="none" spellcheck="false" required /></label>
         <label><span>Pairing code</span><input id="code" type="text" placeholder="ABCDE-12345" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required /></label>

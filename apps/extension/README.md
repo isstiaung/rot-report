@@ -87,7 +87,7 @@ The options page and the popup show which mode is active, and which APIs are mis
 
 ## Pairing
 
-**One click (0.1.7):** in this browser, open your dashboard's Devices page and click **Pair this browser**. The extension opens its settings with your server's address and a code filled in; check the address and click **Connect**. The address always comes from the page you clicked on (the browser reports it, the page can't fake it), and nothing pairs until you confirm. Pairing again from the same browser replaces its old token on the server.
+**One click (0.1.7):** in this browser, open your dashboard's Devices page and click **Pair this browser**. The extension opens its settings with your server's address and a code filled in; check the address and click **Connect**. The address always comes from the page you clicked on (the browser reports it, the page can't fake it), and nothing pairs until you confirm. Any page can make this offer, so it is taken only from a page you have just clicked on, not twice within a few seconds, and Connect waits a second before it can be pressed. If this browser is already connected to another server, the settings page names both and says what connecting would replace. Pairing again from the same browser replaces its old token on the server.
 
 **By hand** (another browser or a phone):
 

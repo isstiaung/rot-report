@@ -131,4 +131,6 @@ export interface PairOffer {
   code: string;
   deviceName?: string;
   at: number;
+  /** The other server this browser was paired with when the offer came: confirming would replace it. */
+  replaces?: string;
 }

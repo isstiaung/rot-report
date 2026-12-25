@@ -1,5 +1,6 @@
 // Pairing in the worker: what a change of server leaves behind, and what a page's offer to pair may do.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clickedJustNow, connectHeld, OFFER_GAP_MS, OFFER_HOLD_MS, replaceWarning } from '../lib/pair-offer';
 import { loadSettings, SETTINGS_KEY } from '../lib/settings';
 import { json, visit } from './helpers';
 
@@ -49,7 +50,10 @@ beforeEach(() => {
   store.clear();
   openOptionsPage.mockClear();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe('pairing with another server', () => {
   it('drops the records waiting for the old server and the settings it gave, and tells open pages', async () => {
@@ -81,5 +85,57 @@ describe('pairing with another server', () => {
     expect(store.get('config')).toMatchObject({ serverUrl: OLD });
     expect(await e.buffer.count()).toBe(1);
     expect((await loadSettings(e.db))?.settings.version).toBe(4);
+  });
+});
+
+describe('a page’s offer to pair', () => {
+  const page = (origin: string) => ({ url: `${origin}/app/devices`, frameId: 0 });
+
+  it('counts only while the browser says the page was just clicked', () => {
+    expect(clickedJustNow({ userActivation: { isActive: true } })).toBe(true);
+    expect(clickedJustNow({ userActivation: { isActive: false } })).toBe(false);
+    // A browser that doesn't say: no offer, pairing by hand still works.
+    expect(clickedJustNow({})).toBe(false);
+    expect(clickedJustNow(undefined)).toBe(false);
+  });
+
+  it('a second offer within a few seconds is ignored: settings open once and the first offer stands', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const e = new Engine();
+    expect(await e.offerPairing(page(OLD), 'ABCDE-12345', 'Laptop')).toEqual({ ok: true });
+    vi.advanceTimersByTime(OFFER_GAP_MS - 1);
+    expect(await e.offerPairing(page(NEW), 'ZZZZZ-99999')).toMatchObject({ ok: false });
+    expect(await e.offerPairing(page(OLD), 'ABCDE-12345')).toMatchObject({ ok: false });
+    expect(openOptionsPage).toHaveBeenCalledTimes(1);
+    expect(store.get('pairOffer')).toEqual({ serverUrl: OLD, code: 'ABCDE-12345', deviceName: 'Laptop', at: 1_000_000 });
+    // Later, a new offer is taken as before.
+    vi.advanceTimersByTime(1);
+    expect(await e.offerPairing(page(NEW), 'ZZZZZ-99999')).toEqual({ ok: true });
+    expect(openOptionsPage).toHaveBeenCalledTimes(2);
+    expect(store.get('pairOffer')).toMatchObject({ serverUrl: NEW, code: 'ZZZZZ-99999' });
+  });
+
+  it('an offer from another server than the paired one records what it would replace', async () => {
+    store.set('config', { serverUrl: OLD, token: 'idt_old', pairedAt: 1 });
+    await new Engine().offerPairing(page(NEW), 'ABCDE-12345');
+    expect(store.get('pairOffer')).toMatchObject({ serverUrl: NEW, replaces: OLD });
+    // The paired server itself, or a browser that is not paired: nothing is replaced.
+    await new Engine().offerPairing(page(OLD), 'ABCDE-12345');
+    expect(store.get('pairOffer')).not.toHaveProperty('replaces');
+    store.delete('config');
+    await new Engine().offerPairing(page(NEW), 'ABCDE-12345');
+    expect(store.get('pairOffer')).not.toHaveProperty('replaces');
+  });
+
+  it('the settings page names both servers when connecting would replace one, and holds Connect for a second', () => {
+    const warning = replaceWarning({ serverUrl: NEW, replaces: OLD });
+    expect(warning).toContain(`connected to ${OLD}`);
+    expect(warning).toContain(`replaces that with ${NEW}`);
+    expect(replaceWarning({ serverUrl: NEW })).toBe('');
+    expect(replaceWarning({ serverUrl: NEW, replaces: NEW })).toBe('');
+    expect(connectHeld(5_000, 5_000)).toBe(true);
+    expect(connectHeld(5_000, 5_000 + OFFER_HOLD_MS - 1)).toBe(true);
+    expect(connectHeld(5_000, 5_000 + OFFER_HOLD_MS)).toBe(false);
+    expect(connectHeld(undefined, 5_000)).toBe(false);
   });
 });
