@@ -39,8 +39,36 @@ describe('exclusionReason', () => {
     ['https://news.ycombinator.com/login?goto=news', 'sensitive_path'],
     ['https://example.com/account/password/reset', 'sensitive_path'],
     ['chrome://settings', 'scheme'],
+    // Sign-in pages written with an underscore or as a page file.
+    ['https://git.example.org/users/sign_in', 'sensitive_path'],
+    ['https://blog.example.org/wp-login.php', 'sensitive_path'],
+    ['https://forum.example.org/login.php?next=/', 'sensitive_path'],
+    ['https://shop.example.org/account/Login.aspx', 'sensitive_path'],
+    // A host with the dot that ends a fully qualified name is the same host.
+    ['https://mail.google.com./mail/u/0/', 'default_host'],
+    ['https://www.paypal.com./myaccount', 'default_host'],
+    ['https://onlinebanking.example.co.uk./home', 'sensitive_host'],
+    ['https://chase.com./', 'sensitive_host'],
+    ['http://localhost./', 'local'],
+    // Carrier-grade NAT (and mesh VPN) addresses.
+    ['http://100.64.0.1/', 'local'],
+    ['http://100.127.255.254:8080/admin', 'local'],
+    // An IPv6 address has no dot, so every one counts as local, IPv4 addresses written as IPv6 included.
+    ['http://[::ffff:192.168.1.10]/', 'local'],
+    ['http://[::ffff:127.0.0.1]:3000/', 'local'],
   ])('%s → %s', (url, reason) => {
     expect(exclusionReason(url)).toBe(reason);
+  });
+
+  it.each(['http://100.63.0.1/', 'http://100.128.0.1/', 'https://example.org/logins-of-the-year', 'https://example.org/login.pdf.txt/x'])(
+    '%s is not taken for a local address or a sign-in page',
+    (url) => expect(exclusionReason(url)).toBeNull()
+  );
+
+  it('a user-excluded host is excluded with the closing dot too, and the stored address and domain drop the dot', () => {
+    expect(exclusionReason('https://forum.example.org./t/1', { extraExcludedHosts: ['example.org'] })).toBe('user_host');
+    expect(normalizeUrl('https://Forum.Example.org./t/1?x=1')).toBe('https://forum.example.org/t/1');
+    expect(domainOf('https://www.example.org./x')).toBe('example.org');
   });
 
   it.each(['https://news.ycombinator.com/item?id=1', 'https://x.com/home', 'https://www.instagram.com/', 'https://example.com/2024/the-great-reset/'])(

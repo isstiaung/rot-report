@@ -29,7 +29,7 @@ import {
 } from './types';
 import { deviceTimeZone } from './tz';
 import { ulid } from './ulid';
-import { domainOf, exclusionReason, genericKeepParams, normalizeUrl, type ExclusionReason } from './url';
+import { bareHost, domainOf, exclusionReason, genericKeepParams, normalizeUrl, type ExclusionReason } from './url';
 import { COLLECTOR_VERSION, semverLte } from './version';
 
 export type Transition = 'typed' | 'link' | 'bookmark' | 'generated' | 'reload' | 'auto' | 'other';
@@ -374,7 +374,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     if (ex) return { key: `excluded:${ex}:${href}`, excluded: ex, adapter: null, surface: null, url: '' };
     let host = '';
     try {
-      host = new URL(href).hostname;
+      host = bareHost(new URL(href).hostname);
     } catch {
       /* exclusionReason already caught invalid URLs */
     }
@@ -767,6 +767,9 @@ export function createCollector(opts: CollectorOptions): Collector {
       if (prevId !== m.id) {
         v.elId.set(m.el, m.id);
         v.tracker.mount(m.id, { kind: st.kind, author: st.author, text: st.text, mediaType: st.media_type });
+        // A recycled element is already observed, and observing it again reports nothing: start over, so the new item
+        // gets its own first measurement instead of waiting for the next scroll.
+        if (prevId !== undefined) io?.unobserve(m.el);
         io?.observe(m.el);
       }
       // Quiet Feed: blocked iff the item or an ancestor carries data-ind-hidden.

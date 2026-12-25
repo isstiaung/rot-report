@@ -454,6 +454,36 @@ describe('items', () => {
     h.c.stop();
   });
 
+  it('an element reused for another post is observed afresh, so the new post gets its own first measurement', async () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    const el = h.doc.querySelector('.cell')!;
+    const IO = (h.win as unknown as { IntersectionObserver: { prototype: { observe(el: Element): void; unobserve(el: Element): void } } }).IntersectionObserver.prototype;
+    const unobserve = vi.spyOn(IO, 'unobserve');
+    const observe = vi.spyOn(IO, 'observe');
+    el.querySelector('a.permalink')!.setAttribute('href', '/p/b7');
+    el.appendChild(h.doc.createElement('span'));
+    await h.flushMicro();
+    expect(unobserve).toHaveBeenCalledWith(el);
+    expect(observe).toHaveBeenCalledWith(el);
+    expect(unobserve.mock.invocationCallOrder[0]!).toBeLessThan(observe.mock.invocationCallOrder[0]!);
+    expect(h.observed().has(el)).toBe(true);
+    // The fresh observation reports the element where it is: the new post becomes seen without any scrolling.
+    h.see(el, 300);
+    h.advance(2_000);
+    h.c.flush();
+    expect(h.lastItem('b7')).toMatchObject({ dwell_ms: 2_000 });
+    h.c.stop();
+  });
+
+  it('a site with a definition is the same site with a closing dot on its host: its private pages stay private', () => {
+    const h = setup({ url: 'https://feed.example.com./dm/1', html: feedHtml(cell('a1')) });
+    h.advance(5_000);
+    h.c.flush();
+    expect(h.records).toHaveLength(0);
+    expect(h.c.debug()).toMatchObject({ excluded: true, reason: 'private' });
+    h.c.stop();
+  });
+
   it('tall items count as visible at 50 % of the viewport', () => {
     const h = setup({ html: feedHtml(cell('tall')) });
     const el = h.doc.querySelector('.cell')!;

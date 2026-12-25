@@ -28,7 +28,8 @@ export interface ItemMatch extends ExtractedItem {
 export const DEFAULT_MOBILE_MAX_WIDTH = 699;
 
 export function hostMatches(host: string, hosts: readonly string[]): boolean {
-  const h = host.toLowerCase();
+  // "x.com." (a fully qualified name, with its closing dot) is the same site as "x.com".
+  const h = host.toLowerCase().replace(/\.+$/, '');
   return hosts.some((x) => h === x || h.endsWith(`.${x}`));
 }
 
