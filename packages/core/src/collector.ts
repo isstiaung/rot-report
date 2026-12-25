@@ -252,8 +252,6 @@ export function createCollector(opts: CollectorOptions): Collector {
   let lastAliveAt = now();
   /** The items are paused because nobody was there (idle, or the timer stopped). The next input or tick may start them again. */
   let away = false;
-  /** The last tick at which a video on the page was playing. */
-  let lastMediaAt = -Infinity;
   const cleanups: Array<() => void> = [];
 
   setDefinitions(opts.definitions ?? []);
@@ -321,28 +319,23 @@ export function createCollector(opts: CollectorOptions): Collector {
     return !!v.adapter?.overlayOpen(doc);
   }
 
-  /** A video on the page is playing: someone watching one touches nothing, sometimes for minutes. */
-  function mediaPlaying(): boolean {
-    for (const m of doc.querySelectorAll('video')) if (!m.paused && !m.ended && m.readyState > 2) return true;
+  /**
+   * A video on the page is playing with its sound on. Someone watching one touches nothing, sometimes for minutes, so
+   * while the page is in front this counts as their being there, as input does (see tick). A muted video does not:
+   * feeds play those by themselves, and a looping one would count for as long as the page stayed open.
+   */
+  function soundPlaying(): boolean {
+    for (const m of doc.querySelectorAll('video')) if (!m.paused && !m.ended && m.readyState > 2 && !m.muted && m.volume > 0) return true;
     return false;
   }
 
   /**
-   * When the items go quiet: at the idle cut-off, or later while a video on the page plays (two ticks after it was
-   * last seen playing). Engaged time keeps to the cut-off alone, so a post's dwell can be longer than the engaged
-   * time around it when its video was watched hands-off, as it could before dwell paused for idleness at all.
-   */
-  function quietAt(v: Visit): number {
-    return Math.max(v.clock.idleAt(), lastMediaAt + 2 * TICK_MS);
-  }
-
-  /**
-   * Items stop gathering dwell when nobody is there: at the idle cut-off unless a video is playing, and at the last
-   * tick before the timer stopped running for a while. Called before anything moves or reads the tracker, so the pause
-   * is dated when it began, not when it was noticed. `endAt` is for a visit that is closing: nothing counts after its end.
+   * Items stop gathering dwell when nobody is there, as engaged time does: at the idle cut-off, and at the last tick
+   * before the timer stopped running for a while. Called before anything moves or reads the tracker, so the pause is
+   * dated when it began, not when it was noticed. `endAt` is for a visit that is closing: nothing counts after its end.
    */
   function settleAway(v: Visit, t: number, endAt = Infinity): void {
-    const idleAt = quietAt(v);
+    const idleAt = v.clock.idleAt();
     const from = Math.min(t > idleAt ? idleAt : Infinity, t - lastAliveAt > AWAY_GAP_MS ? lastAliveAt : Infinity, endAt);
     lastAliveAt = t;
     if (from === Infinity) return;
@@ -354,7 +347,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     const v = visit;
     if (!v) return;
     settleAway(v, t);
-    away = t > quietAt(v);
+    away = t > v.clock.idleAt();
     v.tracker.setPaused(away || !visible() || !focused() || overlayOpen(v), t);
   }
 
@@ -1010,13 +1003,14 @@ export function createCollector(opts: CollectorOptions): Collector {
     if (!started) return;
     const t = now();
     if (win.location.href !== lastHref) checkPage(t, 'route');
+    // A video with sound, playing on the page in front, is someone watching: it keeps engaged time and dwell running
+    // the way input does. A page behind another tab or window is not being watched, whatever it plays.
+    if (visit && !visit.ended && visible() && focused() && soundPlaying()) activity(t);
     const v = visit;
     if (v && !v.ended) {
-      // Looked for only once the idle cut-off is near: until then input alone keeps the items running.
-      if (t >= v.clock.idleAt() - 2 * TICK_MS && mediaPlaying()) lastMediaAt = t;
       settleAway(v, t);
       // A gap that was shorter than the idle cut-off is over: the items run again unless something else pauses them.
-      if (away && t <= quietAt(v)) updatePause(t);
+      if (away && t <= v.clock.idleAt()) updatePause(t);
       if (v.unsettled) refreshPageInfo(v);
     }
     if (t - lastBeatAt >= HEARTBEAT_MS) heartbeat(t, false);
