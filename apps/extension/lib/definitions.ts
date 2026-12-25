@@ -3,7 +3,7 @@
 // fetching, keeps last-good, and picks per site: newest valid remote → last-good → bundled.
 import {
   compareDefinitionVersions,
-  privacyFloorOk,
+  privacyFloorViolation,
   semverLte,
   verifyDefinitionUpdate,
   type DefinitionsManifest,
@@ -40,10 +40,13 @@ export function effectiveDefinitions(
   const active: ActiveDefinition[] = [];
   for (const id of [...ids].sort()) {
     const b = byId.get(id);
-    const lg = state?.lastGood[id]?.def;
+    const cached = state?.lastGood[id]?.def;
     // Re-check cached remote definitions against this build: a newer build may raise the privacy
-    // floor, ship a newer bundled version, or carry an older core.
-    const lgUsable = lg && semverLte(lg.min_core, coreVersion) && privacyFloorOk(lg, b);
+    // floor, ship a newer bundled version, or carry an older core. One that breaks the floor is dropped here, never
+    // handed to the collector: the floor is by host as well as by id, so a cached definition under another id that
+    // covers a bundled site's hosts must not sit beside the bundled one.
+    const lg = cached && !privacyFloorViolation(cached, bundled) ? cached : undefined;
+    const lgUsable = lg && semverLte(lg.min_core, coreVersion);
     // The bundled one is checked too: a build must not run a definition its own core is too old for.
     const bUsable = b && semverLte(b.min_core, coreVersion);
     if (lgUsable && (!bUsable || newer(lg.version, b!.version))) {

@@ -110,6 +110,31 @@ describe('definitions: verification chain and fallback', () => {
     expect(effectiveDefinitions(bundled, state, '0.1.0').active[0]).toMatchObject({ source: 'remote', version: '2026.12.18-1' });
   });
 
+  it('a signed definition under another id that covers a bundled site’s host is rejected, and one cached by an older build is not used', async () => {
+    const k = await keys();
+    const twin = hn('2026.12.18-1', { id: 'hn_two', private_surfaces: [] });
+    const { out, eff } = await run(await publish({ hn_two: JSON.stringify(twin) }, k.priv), k.pub);
+    expect(out.kind).toBe('ok');
+    if (out.kind === 'ok') expect(out.state.rejected.hn_two).toMatch(/covers a host of the bundled definition hn/);
+    expect(eff.active).toEqual([{ id: 'hn', version: '2026.12.17-1', source: 'bundled' }]);
+    // Already in the cache (an older build took it): this build leaves it out, and the collector never sees it.
+    const state = { lastGood: { hn_two: { def: twin, fetchedAt: 1 }, a_sub: { def: { ...twin, id: 'a_sub', hosts: ['m.news.ycombinator.com'] }, fetchedAt: 1 } }, rejected: {} };
+    const cached = effectiveDefinitions(bundled, state, '0.1.0');
+    expect(cached.active).toEqual([{ id: 'hn', version: '2026.12.17-1', source: 'bundled' }]);
+    expect(cached.definitions).toEqual(bundled);
+  });
+
+  it('a newer signed definition of a site that leaves out one of its hosts is rejected', async () => {
+    const k = await keys();
+    const two = [hn('2026.12.17-1', { hosts: ['news.ycombinator.com', 'hn.example.org'] })];
+    const f = await publish({ hn: JSON.stringify(hn('2026.12.18-1')) }, k.priv);
+    const { out } = await run(f, k.pub, freshDb(), { bundled: two });
+    expect(out.kind).toBe('ok');
+    if (out.kind === 'ok') expect(out.state.rejected.hn).toMatch(/drops a host/);
+    const state = { lastGood: { hn: { def: hn('2026.12.18-1'), fetchedAt: 1 } }, rejected: {} };
+    expect(effectiveDefinitions(two, state, '0.1.0').active).toEqual([{ id: 'hn', version: '2026.12.17-1', source: 'bundled' }]);
+  });
+
   it('a bundled definition this build’s core is too old for is not run: an older usable one is, or nothing is recorded on the site', () => {
     const tooNew = hn('2026.12.20-1', { min_core: '0.2.0' });
     // An older verified one from the server that this core can run is used instead.

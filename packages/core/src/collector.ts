@@ -6,7 +6,7 @@ import type { HooksMap, SurfaceMatch } from './adapter/hooks';
 import { Adapter, adapterFor, hostMatches, type PageEnv } from './adapter/runtime';
 import { SERVED_KINDS, type DefAction, type LayoutId, type SiteDefinition } from './adapter/types';
 import { validateDefinition } from './adapter/validate';
-import { privacyFloorOk } from './definitions-verify';
+import { privacyFloorViolation } from './definitions-verify';
 import { EngagedClock } from './engaged-clock';
 import { ItemTracker, type TrackedItem } from './item-tracker';
 import { analyzePage, mainContent, scrollPct } from './page';
@@ -219,7 +219,8 @@ export function createCollector(opts: CollectorOptions): Collector {
   let unusableHosts: string[] = [];
   /**
    * The definitions the collector started with, by site id (0.1.12). A later update may add private pages to a site,
-   * never drop one or drop the site: whatever can reach `updateDefinitions` can't open up a page that was private.
+   * never drop one, drop one of its hosts or drop the site, and no definition under another id may take over its
+   * hosts: whatever can reach `updateDefinitions` can't open up a page that was private.
    */
   let floor: Map<string, SiteDefinition> | null = null;
 
@@ -263,12 +264,13 @@ export function createCollector(opts: CollectorOptions): Collector {
     unusableHosts = [];
     for (const d of defs) {
       const r = validateDefinition(d);
+      const broken = r.ok && floor ? privacyFloorViolation(r.def, floor.values()) : null;
       const errors = !r.ok
         ? r.errors
         : !semverLte(r.def.min_core, COLLECTOR_VERSION)
           ? [`needs core ${r.def.min_core}`]
-          : floor && !privacyFloorOk(r.def, floor.get(r.def.id))
-            ? ['drops a private page of the definition it replaces']
+          : broken
+            ? [{ surface: 'drops a private page of the definition it replaces', host: 'drops a host of the definition it replaces', overlap: `covers a host of the definition ${broken.id}` }[broken.kind]]
             : null;
       if (r.ok && !errors) {
         adapters.push(new Adapter(r.def, hooks[r.def.id] ?? {}));

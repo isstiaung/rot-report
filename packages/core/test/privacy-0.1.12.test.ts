@@ -65,6 +65,33 @@ describe('a definition update keeps what was private', () => {
     h.c.stop();
   });
 
+  it('an update cannot open a private page through a second definition for the same host under another id', () => {
+    const h = setup({ url: 'https://feed.example.com/dm/123', html: dm });
+    const twin = { ...open, id: 'feedsite_two' };
+    // Listed first, so it would be the one picked for the host.
+    h.c.updateDefinitions([twin, TEST_DEF]);
+    h.advance(20_000);
+    h.input();
+    h.c.flush();
+    expect(h.records).toEqual([]);
+    expect(h.c.debug()).toMatchObject({ excluded: true, reason: 'private' });
+    expect(h.c.debug().rejected_definitions).toEqual([{ id: 'feedsite_two', errors: ['covers a host of the definition feedsite'] }]);
+    h.c.stop();
+  });
+
+  it('an update that drops one of a site’s hosts is refused: that host is not measured as a plain web page', () => {
+    const two = { ...TEST_DEF, hosts: ['feed.example.com', 'feed.example.net'] };
+    const h = setup({ url: 'https://feed.example.net/dm/123', html: dm, defs: [two] });
+    expect(h.c.debug().reason).toBe('private');
+    h.c.updateDefinitions([{ ...two, version: '2099.01.01-1', hosts: ['feed.example.com'] }]);
+    h.advance(20_000);
+    h.input();
+    h.c.flush();
+    expect(h.records).toEqual([]);
+    expect(h.c.debug()).toMatchObject({ excluded: true, reason: 'definition' });
+    h.c.stop();
+  });
+
   it('an update that keeps or adds private pages is taken, and the first definition stays the floor', () => {
     const h = setup({ html: feedHtml(cell('a1')) });
     const more = { ...TEST_DEF, version: '2099.01.01-1', private_surfaces: [...(TEST_DEF.private_surfaces ?? []), { path: '^/vault(?:/|$)' }] };
