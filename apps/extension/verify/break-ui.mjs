@@ -22,7 +22,7 @@ if (!fs.existsSync(path.join(ext, 'manifest.json'))) {
 }
 
 const DAY = 86_400_000;
-const LONG_DOMAIN = 'the-ken-daily-briefing-on-indian-startups.substack.com';
+const LONG_DOMAIN = 'the-desk-daily-briefing-on-indian-startups.newsletter.example';
 
 /** Local states. Each is what the service worker would have written; values at the caps the code enforces. */
 function fixtures(now) {
@@ -32,7 +32,7 @@ function fixtures(now) {
   const visit = (i, domain, ms, extra = {}) => ({ key: `V${i}`, day: today, domain, engaged_ms: ms, open_ms: ms, read_state: 'n/a', arrival: 'chosen', page_type: 'other', started_at: now - (i + 1) * 600_000, last: now - (i + 1) * 600_000 + ms, ...extra });
 
   const worstVisits = [];
-  const domains = [LONG_DOMAIN, 'blogs.timesofindia.indiatimes.com', 'xn--i1b6b1a6a2e.xn--h2brj9c', 'navbharattimes.indiatimes.com', 'm.economictimes.indiatimes.com', 'x.com', 'instagram.com', 'm.youtube.com'];
+  const domains = [LONG_DOMAIN, 'blogs.cityledger.ledgertimes.example', 'xn--i1b6b1a6a2e.xn--h2brj9c', 'subahkikhabar.ledgertimes.example', 'm.marketledger.ledgertimes.example', 'x.com', 'instagram.com', 'm.youtube.com'];
   for (let i = 0; i < 1284; i++) {
     const feed = i % 3 === 0;
     // About 6 1/2 minutes each: a 21-hour day and a 140-hour week on this device, the longest totals the label must hold.
@@ -46,7 +46,7 @@ function fixtures(now) {
       day: i < 200 ? today : day(now - (1 + (i % 5)) * DAY),
     }));
   }
-  const authors = [['instagram', 'bengaluru.traffic.police.offl'], ['youtube', 'நக்கீரன் Nakkheeran 📰 தமிழ் செய்திகள் 24x7'], ['x', 'rajdeepsardesai'], ['instagram', 'the.mumbai.food.diaries.daily'], ['x', 'j'], ['youtube', 'सोनी सब 😂 Official']];
+  const authors = [['instagram', 'bengaluru.street.food.walks.in'], ['youtube', 'கடற்கரை Kadarkarai 📰 தமிழ் செய்திகள் 24x7'], ['x', 'monsoon_desk_in'], ['instagram', 'the.mumbai.chai.diaries.daily'], ['x', 'j'], ['youtube', 'हँसी घर 😂 Official']];
   const worstItems = [];
   for (let i = 0; i < 12843; i++) {
     const [platform, author] = authors[i % authors.length];
@@ -94,19 +94,19 @@ function fixtures(now) {
         status: { failures: 0, rejectedTotal: 0, lastSyncAt: now - 4 * 60_000, lastAttemptAt: now - 4 * 60_000, lastAccepted: 37 },
         capabilities: { mode: 'full', missing: [], checkedAt: now },
         activeDefinitions: demoDefs,
-        tags: { 'domain:thehindu.com': { valued: true, at: now } },
+        tags: { 'domain:thecoastalpost.example': { valued: true, at: now } },
       },
       idb: {
         rollup: rollup(
-          [visit(0, 'x.com', 1_500_000, { page_type: 'feed', arrival: 'served' }), visit(1, 'thehindu.com', 600_000, { page_type: 'article', read_state: 'read' }), visit(2, 'news.ycombinator.com', 900_000, { page_type: 'feed' })],
-          Array.from({ length: 42 }, (_, i) => ({ key: `I${i}`, day: today, platform: i % 2 ? 'x' : 'hn', author: i % 2 ? 'karpathy' : 'dang', kind: 'post', arrival: i % 3 ? 'served' : 'chosen', blocked: i % 10 === 0, dwell_ms: 2000 })),
+          [visit(0, 'x.com', 1_500_000, { page_type: 'feed', arrival: 'served' }), visit(1, 'thecoastalpost.example', 600_000, { page_type: 'article', read_state: 'read' }), visit(2, 'news.ycombinator.com', 900_000, { page_type: 'feed' })],
+          Array.from({ length: 42 }, (_, i) => ({ key: `I${i}`, day: today, platform: i % 2 ? 'x' : 'hn', author: i % 2 ? 'priya_builds' : 'anjali_dev', kind: 'post', arrival: i % 3 ? 'served' : 'chosen', blocked: i % 10 === 0, dwell_ms: 2000 })),
           [],
         ),
         buffer: 3,
         settings: settings({ exclusions: { extra_hosts: ['example.org'], allowed_hosts: [] } }),
         defs: { lastGood: {}, checkedAt: now - 3_600_000 },
       },
-      web: 'thehindu.com',
+      web: 'thecoastalpost.example',
     },
     one: {
       storage: {
@@ -150,7 +150,7 @@ function fixtures(now) {
           { id: 'youtube', version: '2026.11.30-10', source: 'remote' },
           { id: 'reddit-old-and-new-layouts', version: '2026.12.01-3', source: 'bundled' },
           { id: 'linkedin', version: '2026.12.18-1', source: 'last-good' },
-          { id: 'timesofindia', version: '2026.12.17-4', source: 'remote' },
+          { id: 'cityledger', version: '2026.12.17-4', source: 'remote' },
           { id: 'threads', version: '2026.12.02-1', source: 'bundled' },
         ],
         tags: { [`domain:${LONG_DOMAIN}`]: { valued: false, at: now } },
@@ -164,7 +164,7 @@ function fixtures(now) {
             extra_hosts: ['netbanking.hdfcbank.com', 'onlinesbi.sbi', 'retail.onlinesbi.sbi', 'incometax.gov.in', 'eportal.incometax.gov.in', 'uidai.gov.in', 'myaadhaar.uidai.gov.in', 'digilocker.gov.in', 'web.whatsapp.com', 'mail.zoho.in', 'practo.com', 'apollo247.com', 'paytm.com', 'phonepe.com', 'groww.in', 'kite.zerodha.com', 'console.zerodha.com', 'coin.zerodha.com', 'policybazaar.com', 'irctc.co.in', 'xn--i1b6b1a6a2e.xn--h2brj9c'],
             allowed_hosts: ['docs.google.com', 'mail.google.com'],
           },
-          text_policy: { default: 'title_only', domains: { 'x.com': 'full', 'instagram.com': 'full', 'blogs.timesofindia.indiatimes.com': 'full', [LONG_DOMAIN]: 'none', 'm.youtube.com': 'title_only', 'navbharattimes.indiatimes.com': 'full' } },
+          text_policy: { default: 'title_only', domains: { 'x.com': 'full', 'instagram.com': 'full', 'blogs.cityledger.ledgertimes.example': 'full', [LONG_DOMAIN]: 'none', 'm.youtube.com': 'title_only', 'subahkikhabar.ledgertimes.example': 'full' } },
           client_updates: { extension: { latest: '0.10.12', url: 'https://github.com/example/rot-report/releases/latest' } },
         }),
         defs: {

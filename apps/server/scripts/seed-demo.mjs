@@ -18,9 +18,9 @@ const DEVICE = '01DEMODEVICE00000000000000';
 const BASEREC = { schema_version: 1, collector_version: '0.1.3', device_id: DEVICE, tz: 'UTC', utc_offset_min: 0 };
 
 const FEEDS = [
-  { domain: 'x.com', platform: 'x', surfaces: [['x:for_you', 'served'], ['x:following', 'chosen']], authors: ['karpathy', 'simonw', 'patio11', 'dril', 'nytimes', 'verge'] },
-  { domain: 'instagram.com', platform: 'instagram', surfaces: [['ig:home', 'chosen'], ['ig:reels', 'served'], ['ig:explore', 'served']], authors: ['natgeo', 'friend.one', 'friend.two', 'memes.daily'] },
-  { domain: 'news.ycombinator.com', platform: 'hn', surfaces: [['hn:front', 'served'], ['hn:item', 'chosen']], authors: ['dang', 'tptacek', 'pg', 'jacquesm'] },
+  { domain: 'x.com', platform: 'x', surfaces: [['x:for_you', 'served'], ['x:following', 'chosen']], authors: ['priya_builds', 'rohan_reads', 'vishnu_k', 'owl_checks', 'thecityledger', 'gadgetdesk'] },
+  { domain: 'instagram.com', platform: 'instagram', surfaces: [['ig:home', 'chosen'], ['ig:reels', 'served'], ['ig:explore', 'served']], authors: ['trailnotes', 'friend.one', 'friend.two', 'memes.daily'] },
+  { domain: 'news.ycombinator.com', platform: 'hn', surfaces: [['hn:front', 'served'], ['hn:item', 'chosen']], authors: ['anjali_dev', 'rohan_reads', 'priya_builds', 'vishnu_k'] },
 ];
 const ARTICLES = [
   ['nytimes.com', 'The week in review'], ['theverge.com', 'A new phone, reviewed'], ['arxiv.org', 'Scaling laws revisited'],
