@@ -36,6 +36,34 @@ describe('page heuristics', () => {
     }
   });
 
+  it('search pages on any site: common parameter names and paths, or a parameter whose value the title repeats', () => {
+    const cases: Array<[string, string, string]> = [
+      ['https://video.example/results?search_query=made+up', 'made up - Video', 'search'],
+      ['https://shop.example/s?k=blue+widgets', 'Shop: blue widgets', 'search'],
+      ['https://shop.example/sch/i.html?_nkw=widgets', 'Widgets for sale', 'search'],
+      ['https://wiki.example/w/index.php?search=widgets', 'Search results', 'search'],
+      ['https://a.example/list?keyword=widgets', 'List', 'search'],
+      ['https://a.example/list?keywords=widgets', 'List', 'search'],
+      ['https://a.example/list?term=widgets', 'List', 'search'],
+      ['https://shop.example/s?field=anything', 'Shop', 'search'],
+      ['https://video.example/results/?sp=x', 'Video', 'search'],
+      // No known name or path: the title repeats what was typed.
+      ['https://blog.example/?s=Made+Up+Topic', 'You searched for made up topic - Blog', 'search'],
+      ['https://lib.example/find?text=rare%20%20words', 'Results for “Rare words”', 'search'],
+      // Not searches: where the link came from, a value under three characters, a plain path, a value the title lacks.
+      ['https://blog.example/post?utm_source=newsletter', 'Our newsletter is back', 'other'],
+      ['https://blog.example/post?ref=home', 'Home truths', 'other'],
+      ['https://blog.example/post?p=on', 'On writing', 'other'],
+      ['https://blog.example/s/a-post', 'A post', 'other'],
+      ['https://sport.example/results', 'Results', 'other'],
+      ['https://blog.example/post?id=77812', 'A post', 'other'],
+    ];
+    for (const [url, title, want] of cases) {
+      const p = load(url, `<!DOCTYPE html><html><head><title>${title}</title></head><body></body></html>`);
+      expect(analyzePage(p.doc, p.url).pageType, url).toBe(want);
+    }
+  });
+
   it('word count ignores nav, aside, footer and scripts', () => {
     const p = load('https://a.example.com/x', `<!DOCTYPE html><html><body><main><nav>${para(50)}</nav>${para(120)}<aside>${para(40)}</aside><script>var a = 1 2 3</script><footer>${para(9)}</footer></main></body></html>`);
     expect(analyzePage(p.doc, p.url).wordCount).toBe(120);

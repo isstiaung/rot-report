@@ -123,13 +123,37 @@ export interface PageInfo {
   publishedAt?: string;
 }
 
-export function detectPageType(doc: Document, url: URL, main: Element | null, wordCount: number): PageType {
+/** Query parameters that usually carry what was typed into a site's search box. */
+const SEARCH_PARAMS = ['q', 'query', 'search_query', 'search', 'k', 'keyword', 'keywords', 'term', '_nkw'];
+/** Parameters that say where a link came from. Their values ("newsletter", "twitter") turn up in ordinary titles. */
+const REFERRER_PARAM = /^(utm_\w+|ref|ref_src|source|from|via)$/i;
+
+/**
+ * A results page, on any site. Its title repeats the search, so the collector stores it without one (unless the site's
+ * text policy is `full`). Errs towards "search": a wrong guess costs a title, a miss keeps what was typed.
+ */
+function looksLikeSearch(url: URL, title: string): boolean {
+  if (/\/search(\/|$)/i.test(url.pathname)) return true;
+  // "/results?…" and "/s?…" are how some large sites spell it. Without a query they are ordinary paths.
+  if (url.search.length > 1 && /\/(results|s)\/?$/i.test(url.pathname)) return true;
+  if (SEARCH_PARAMS.some((p) => url.searchParams.has(p))) return true;
+  // Any other search box: the address carries what was typed under some name, and the title repeats it.
+  const t = title.replace(/\s+/g, ' ').toLowerCase();
+  for (const [name, value] of url.searchParams) {
+    const v = value.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (v.length >= 3 && !REFERRER_PARAM.test(name) && t.includes(v)) return true;
+  }
+  return false;
+}
+
+/** `title` is the page's title as it would be stored; it defaults to the document's. */
+export function detectPageType(doc: Document, url: URL, main: Element | null, wordCount: number, title: string = doc.title): PageType {
   const host = url.hostname.toLowerCase();
   const ogType = meta(doc, 'og:type').toLowerCase();
   const ld = jsonLd(doc);
   if (ogType.startsWith('video') || ld.video) return 'video';
   if (SEARCH_HOST.test(host) && /^\/(search|html|web)?\/?$/.test(url.pathname)) return 'search';
-  if (/\/search(\/|$)/i.test(url.pathname) || url.searchParams.has('q') || url.searchParams.has('query')) return 'search';
+  if (looksLikeSearch(url, title)) return 'search';
   if (REFERENCE_HOST.test(host) || /^docs\./.test(host) || /^\/docs(\/|$)/.test(url.pathname)) return 'reference';
   if (ogType === 'article' || ld.article) return 'article';
   if (main && main.tagName === 'ARTICLE' && wordCount >= 250) return 'article';
@@ -143,10 +167,10 @@ export function detectPageType(doc: Document, url: URL, main: Element | null, wo
 export function analyzePage(doc: Document, url: URL, excerptBudget = 500): PageInfo {
   const main = mainContent(doc);
   const wordCount = main ? countWords(readableText(main)) : 0;
-  const pageType = detectPageType(doc, url, main, wordCount);
   // A heading the reader can type into (the title line of an editor) is not the page's title.
   const h1 = doc.querySelector('h1');
   const title = (doc.title || meta(doc, 'og:title') || (h1 && !h1.closest(TYPED) ? h1.textContent : '') || '').replace(/\s+/g, ' ').trim();
+  const pageType = detectPageType(doc, url, main, wordCount, title);
   const parts: string[] = [];
   const desc = meta(doc, 'description', 'og:description', 'twitter:description');
   if (desc) parts.push(desc);

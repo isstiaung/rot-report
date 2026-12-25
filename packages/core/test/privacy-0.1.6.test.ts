@@ -75,6 +75,11 @@ describe('search result titles', () => {
     ['https://www.google.com/search?q=symptoms+of+something+private', 'symptoms of something private - Google Search'],
     ['https://www.bing.com/search?q=private', 'private - Search'],
     ['https://duckduckgo.com/?q=private', 'private at DuckDuckGo'],
+    // Sites whose search uses another parameter name or path, or none that is known.
+    ['https://video.example/results?search_query=something+private', 'something private - Video'],
+    ['https://shop.example/s?k=private+thing', 'Shop: private thing'],
+    ['https://blog.example/?s=something+private', 'You searched for something private - Blog'],
+    ['https://lib.example/find?text=Private%20Thing', 'Results for “private thing” | Library'],
   ])('blanks the title of %s by default', (url, title) => {
     const h = setup({ url, html: page(title), defs: [] });
     h.c.flush('t');
