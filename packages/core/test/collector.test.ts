@@ -382,6 +382,50 @@ describe('items', () => {
     h.c.stop();
   });
 
+  it('dwell stops at the idle cut-off, as engaged time does, and starts again with the next input', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    h.see(h.doc.querySelector('.cell')!, 300);
+    // Opening the page counts as input; nothing after it for two minutes.
+    h.advance(120_000);
+    h.c.flush();
+    expect(h.lastVisit()!.engaged_ms).toBe(30_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(30_000);
+    h.input();
+    h.advance(5_000);
+    h.c.flush();
+    expect(h.lastVisit()!.engaged_ms).toBe(35_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(35_000);
+    h.c.stop();
+  });
+
+  it('time the timer did not run (the machine slept) is not dwell: it stops at the last tick before the gap', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    h.see(h.doc.querySelector('.cell')!, 300);
+    h.advance(10_000);
+    h.sleep(15_000); // shorter than the idle cut-off, so only the gap can tell
+    h.advance(1_000);
+    h.c.flush();
+    expect(h.lastItem('a1')!.dwell_ms).toBe(10_000);
+    h.advance(2_000);
+    h.c.flush();
+    expect(h.lastItem('a1')!.dwell_ms).toBe(12_000);
+    h.c.stop();
+  });
+
+  it('coming back after a long sleep closes the visit with the dwell it had, not the hours asleep', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    h.see(h.doc.querySelector('.cell')!, 300);
+    h.advance(20_000);
+    const first = h.lastVisit()!.id;
+    h.sleep(2 * 60 * 60_000);
+    h.input(); // the first thing after waking is the reader, before any tick
+    const closed = h.visits().filter((v) => v.id === first).at(-1)!;
+    // The visit ends at its last heartbeat (15 s in), and the item's dwell ends with it.
+    expect(closed.ended_at).toBe(T0 + 15_000);
+    expect(h.items().filter((i) => i.visit_id === first).at(-1)!.dwell_ms).toBe(15_000);
+    h.c.stop();
+  });
+
   it('new items added later are picked up (MutationObserver), recycled nodes re-keyed by id', async () => {
     const h = setup({ html: feedHtml(cell('a1')) });
     h.doc.getElementById('feed')!.insertAdjacentHTML('beforeend', cell('a3'));

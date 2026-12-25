@@ -58,6 +58,11 @@ export class EngagedClock {
     return this.engaged;
   }
 
+  /** When the clock goes idle unless more input arrives: the last input plus the cut-off. Idle after this moment. */
+  idleAt(): number {
+    return this.lastInputAt + this.opts.idleCutoffMs;
+  }
+
   /** Whether the clock is accruing at `now`. */
   isEngaged(now: number): boolean {
     this.advance(now);

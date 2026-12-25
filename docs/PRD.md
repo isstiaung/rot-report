@@ -210,6 +210,7 @@ stateDiagram-v2
 - Items are keyed by `platform_item_id`, not by DOM node, so recycled or re-mounted nodes merge.
 - A MutationObserver finds blocked elements, because `display:none` elements never intersect. An element counts as blocked **only** if it carries Quiet Feed's marker. Elements the site hid itself are ignored.
 - Overlays such as modals and image viewers pause item dwell. The adapter defines the overlay selectors (best effort).
+- Item dwell also pauses when engaged time does: the tab is hidden, the window loses focus, or there has been no input for the idle cut-off. Time the machine was asleep is not dwell either.
 
 ### 6.6 Exclusions and text policy
 

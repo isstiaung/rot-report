@@ -67,6 +67,8 @@ export interface Harness {
   records: CaptureRecord[];
   t(): number;
   advance(ms: number): void;
+  /** The clock moves but no timer runs: the machine slept, or the browser froze the tab. */
+  sleep(ms: number): void;
   flushMicro(): Promise<void>;
   setVisible(v: boolean): void;
   focusWindow(f: boolean): void;
@@ -142,6 +144,9 @@ export function setup(o: {
         vi.advanceTimersByTime(step);
         left -= step;
       }
+    },
+    sleep(ms) {
+      t += ms;
     },
     async flushMicro() {
       await Promise.resolve();

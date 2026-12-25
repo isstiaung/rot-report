@@ -111,6 +111,8 @@ export const TICK_MS = 1_000;
 const CLICK_NAV_MS = 2_000;
 /** Mutation batches are processed this long after the last one. */
 const MUTATION_DEBOUNCE_MS = 150;
+/** Ticks come every second. A silence this long means the timer did not run: the machine slept, or the tab was frozen. */
+const AWAY_GAP_MS = 5_000;
 /** Minimum time between two analyses of the same page (it walks the page's main text). */
 const REANALYZE_MS = 60_000;
 /** IntersectionObserver thresholds: fine near 0 so the "50% of viewport" rule works for very tall items. */
@@ -224,6 +226,10 @@ export function createCollector(opts: CollectorOptions): Collector {
   let pageDirty = true;
   let lastScrollMeasure = 0;
   let lastPointerMove = 0;
+  /** When the collector last ran (a tick, or an event that settled the items). */
+  let lastAliveAt = now();
+  /** The items are paused because nobody was there (idle, or the timer stopped). The next input or tick may start them again. */
+  let away = false;
   const cleanups: Array<() => void> = [];
 
   setDefinitions(opts.definitions ?? []);
@@ -290,9 +296,26 @@ export function createCollector(opts: CollectorOptions): Collector {
     return !!v.adapter?.overlayOpen(doc);
   }
 
+  /**
+   * Items stop gathering dwell when nobody is there, as engaged time does: at the idle cut-off, and at the last tick
+   * before the timer stopped running for a while. Called before anything moves or reads the tracker, so the pause is
+   * dated when it began, not when it was noticed. `endAt` is for a visit that is closing: nothing counts after its end.
+   */
+  function settleAway(v: Visit, t: number, endAt = Infinity): void {
+    const idleAt = v.clock.idleAt();
+    const from = Math.min(t > idleAt ? idleAt : Infinity, t - lastAliveAt > AWAY_GAP_MS ? lastAliveAt : Infinity, endAt);
+    lastAliveAt = t;
+    if (from === Infinity) return;
+    v.tracker.setPaused(true, Math.max(from, v.startedAt));
+    away = true;
+  }
+
   function updatePause(t: number): void {
-    if (!visit) return;
-    visit.tracker.setPaused(!visible() || !focused() || overlayOpen(visit), t);
+    const v = visit;
+    if (!v) return;
+    settleAway(v, t);
+    away = t > v.clock.idleAt();
+    v.tracker.setPaused(away || !visible() || !focused() || overlayOpen(v), t);
   }
 
   function markers(): { redirected: boolean; paged: boolean; hidden: boolean } {
@@ -458,8 +481,9 @@ export function createCollector(opts: CollectorOptions): Collector {
     const v = visit;
     if (!v) return;
     for (const el of v.elId.keys()) io?.unobserve(el);
-    // Settle the clock and items at `t`, then stop the clock so the open span closes.
-    v.tracker.setPaused(true, t);
+    // Settle the items where the visit ends: after a long silence that is well before `t`, the moment someone came
+    // back. Then settle the clock at `t` (it stops at its idle cut-off by itself) so the open span closes.
+    settleAway(v, t, Math.min(t, endAt));
     v.clock.setVisible(false, t);
     v.ended = endAt;
     const engaged = v.clock.engagedMs(t);
@@ -573,6 +597,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     if (!v) return;
     lastBeatAt = t;
     if (!v.ended) {
+      settleAway(v, t);
       refreshPageInfo(v);
       readMarkers(v);
       measureScroll(v);
@@ -731,6 +756,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     const v = visit;
     if (!v) return;
     const t = now();
+    settleAway(v, t);
     const vpFallback = (win.innerWidth || 0) * (win.innerHeight || 0);
     for (const e of entries) {
       const id = v.elId.get(e.target);
@@ -762,8 +788,11 @@ export function createCollector(opts: CollectorOptions): Collector {
       return;
     }
     if (v) {
+      // Before this input counts: if the clock had gone idle, the items stopped then, not now.
+      settleAway(v, t);
       v.clock.input(t);
       if (visible() && focused()) v.lastActiveAt = t;
+      if (away) updatePause(t);
     }
   }
 
@@ -877,6 +906,12 @@ export function createCollector(opts: CollectorOptions): Collector {
     if (!started) return;
     const t = now();
     if (win.location.href !== lastHref) checkPage(t, 'route');
+    const v = visit;
+    if (v && !v.ended) {
+      settleAway(v, t);
+      // A gap that was shorter than the idle cut-off is over: the items run again unless something else pauses them.
+      if (away && t <= v.clock.idleAt()) updatePause(t);
+    }
     if (t - lastBeatAt >= HEARTBEAT_MS) heartbeat(t, false);
   }
 
@@ -1064,6 +1099,7 @@ export function createCollector(opts: CollectorOptions): Collector {
       const v = visit;
       const items: ItemRecord[] = [];
       if (v?.adapter) {
+        settleAway(v, t);
         for (const snap of v.tracker.snapshot(t)) {
           const st = v.items.get(snap.id);
           const r = st ? itemRecord(v, snap, st) : null;

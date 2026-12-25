@@ -26,6 +26,17 @@ describe('EngagedClock', () => {
     expect(c.engagedMs(110 * S)).toBe(40 * S);
   });
 
+  it('says when it goes idle: the last input plus the cut-off', () => {
+    const c = make();
+    c.setVisible(true, 0);
+    c.setFocused(true, 0);
+    expect(c.idleAt()).toBe(Number.NEGATIVE_INFINITY); // no input yet: idle from the start
+    c.input(5 * S);
+    expect(c.idleAt()).toBe(35 * S);
+    expect(c.isEngaged(35 * S)).toBe(true);
+    expect(c.isEngaged(35 * S + 1)).toBe(false);
+  });
+
   it('pauses when the tab is hidden or the window loses focus', () => {
     const c = make();
     c.setVisible(true, 0);
