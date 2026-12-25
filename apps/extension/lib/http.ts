@@ -57,6 +57,19 @@ export function pairFailureMessage(status: number, contentType: string | null, c
   return plainHttpError(status, code, description);
 }
 
+/** For a 200 that isn't the API's JSON: a sign-in page after a redirect, a parked domain, a proxy's block page. */
+export const NOT_THE_API = 'The server address answered, but not as Rot Report: a sign-in page or another site may be in front of it. Nothing was dropped, and it will retry on its own.';
+
+/** The answer came from another origin than the paired server: a redirect took the request somewhere else. */
+export function redirectedAway(res: Response, config: Pick<Config, 'serverUrl'>): boolean {
+  if (!res.redirected) return false;
+  try {
+    return new URL(res.url).origin !== new URL(config.serverUrl).origin;
+  } catch {
+    return true;
+  }
+}
+
 export function apiUrl(config: Pick<Config, 'serverUrl'>, path: string): string {
   return `${config.serverUrl.replace(/\/+$/, '')}${path}`;
 }
