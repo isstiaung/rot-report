@@ -5,7 +5,13 @@
 import type { PageType } from './types';
 
 const ARTICLE_TYPES = new Set(['article', 'newsarticle', 'blogposting', 'report', 'scholarlyarticle', 'techarticle', 'analysisnewsarticle', 'opinionnewsarticle', 'reportagenewsarticle', 'reviewnewsarticle', 'liveblogposting']);
-const STRIP = 'script,style,noscript,template,nav,aside,footer,form,button,svg,iframe,select,textarea,[aria-hidden="true"],[hidden]';
+/**
+ * Where the reader types: forms and rich-text editors (a compose box, a comment draft). What is in one is the reader's
+ * own words, not the page's, so nothing inside it is read. Any `contenteditable` other than "false" counts, whatever
+ * its case or spelling: an odd value is skipped, never read.
+ */
+const TYPED = 'form,[role="textbox"],[contenteditable]:not([contenteditable="false"])';
+const STRIP = `script,style,noscript,template,nav,aside,footer,button,svg,iframe,select,textarea,[aria-hidden="true"],[hidden],${TYPED}`;
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
 const WORD = /[\p{L}\p{N}][\p{L}\p{N}'’._-]*/gu;
 
@@ -78,6 +84,8 @@ export function mainContent(doc: Document): Element | null {
  * autoplay, <img> clones refetch), which leaked playing videos and memory on pages like YouTube (fixed in 0.1.7).
  */
 export function readableText(el: Element): string {
+  // The element itself may sit inside an editor (a page that is one big editable body).
+  if (el.closest(TYPED)) return '';
   // Join text nodes with spaces: textContent would glue "…end.</p><p>Start…" into one word.
   const parts: string[] = [];
   const walk = (n: Node): void => {
@@ -92,6 +100,7 @@ export function readableText(el: Element): string {
 
 function paragraphs(el: Element): string[] {
   return Array.from(el.querySelectorAll('p'))
+    .filter((p) => !p.closest(TYPED))
     .map((p) => (p.textContent ?? '').replace(/\s+/g, ' ').trim())
     .filter((t) => t.length >= 40);
 }
@@ -135,7 +144,9 @@ export function analyzePage(doc: Document, url: URL, excerptBudget = 500): PageI
   const main = mainContent(doc);
   const wordCount = main ? countWords(readableText(main)) : 0;
   const pageType = detectPageType(doc, url, main, wordCount);
-  const title = (doc.title || meta(doc, 'og:title') || doc.querySelector('h1')?.textContent || '').replace(/\s+/g, ' ').trim();
+  // A heading the reader can type into (the title line of an editor) is not the page's title.
+  const h1 = doc.querySelector('h1');
+  const title = (doc.title || meta(doc, 'og:title') || (h1 && !h1.closest(TYPED) ? h1.textContent : '') || '').replace(/\s+/g, ' ').trim();
   const parts: string[] = [];
   const desc = meta(doc, 'description', 'og:description', 'twitter:description');
   if (desc) parts.push(desc);

@@ -35,6 +35,53 @@ describe('page analysis never copies the page', () => {
   });
 });
 
+describe('what the reader types is never read', () => {
+  const draft = `My private draft about a made-up subject, long enough to count as a paragraph. ${words(400)}`;
+  const editors: Array<[string, string]> = [
+    ['a contenteditable div outside any form', `<div contenteditable="true"><p>${draft}</p></div>`],
+    ['contenteditable with no value', `<div contenteditable><p>${draft}</p></div>`],
+    ['contenteditable in capitals', `<div contenteditable="TRUE"><p>${draft}</p></div>`],
+    ['plaintext-only', `<div contenteditable="plaintext-only">${draft}</div>`],
+    ['role=textbox', `<div role="textbox"><p>${draft}</p></div>`],
+    ['a fixed chip inside an editor', `<div contenteditable="true"><span contenteditable="false"><p>${draft}</p></span></div>`],
+    ['a form', `<form><div><p>${draft}</p></div></form>`],
+  ];
+
+  it.each(editors)('%s: not in the excerpt, the word count or the page type', (_name, editor) => {
+    const win = new Window({ url: 'https://notes.example/new' });
+    win.document.write(`<!DOCTYPE html><html><head><title>New note</title></head><body><main><p>${words(60)}</p>${editor}</main></body></html>`);
+    const doc = win.document as unknown as Document;
+    const info = analyzePage(doc, new URL('https://notes.example/new'));
+    expect(info.excerpt).not.toContain('private draft');
+    expect(info.excerpt).toContain('word0 word1');
+    expect(info.wordCount).toBe(60);
+    // 400 typed words must not make the page an article either (that would keep an excerpt by default).
+    expect(info.pageType).toBe('other');
+    expect(readableText(doc.querySelector('main') as unknown as Element)).not.toContain('private draft');
+  });
+
+  it('a page that is one big editor gives no text at all, and its typed heading is not the title', () => {
+    const win = new Window({ url: 'https://notes.example/new' });
+    win.document.write(`<!DOCTYPE html><html><head></head><body contenteditable="true"><main><h1>My private heading</h1><p>${draft}</p></main></body></html>`);
+    const info = analyzePage(win.document as unknown as Document, new URL('https://notes.example/new'));
+    expect(info).toMatchObject({ title: '', excerpt: '', wordCount: 0, pageType: 'other' });
+  });
+
+  it('the collector records such a page without the draft', () => {
+    const h = setup({
+      url: 'https://notes.example/new',
+      html: `<!DOCTYPE html><html><head><title>New note</title></head><body><main><p>${words(60)}</p><div contenteditable="true"><p>${draft}</p></div></main></body></html>`,
+      defs: [],
+      settings: { text_policy: { default: 'full' } } as never,
+    });
+    h.c.flush('t');
+    const v = h.lastVisit()!;
+    expect(v.excerpt).not.toContain('private draft');
+    expect(v.word_count).toBe(60);
+    h.c.stop();
+  });
+});
+
 describe('work on busy pages', () => {
   it('a history update only checks the URL: no forced record', () => {
     const h = setup({ url: 'https://video.example/watch', html: busyHtml });
