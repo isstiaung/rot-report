@@ -6,9 +6,25 @@
 - **Verification on the device** (extension service worker via WebCrypto `Ed25519`; Quiet Feed native via its platform crypto):
   1. Verify the manifest signature with the bundled public key. Fail → keep last-good.
   2. For each site whose `version` is newer (date part, then `-n` numerically) than what the device has and whose `min_core` ≤ the collector version: fetch the file, check SHA-256, validate against `site-definition.schema.json`.
-  3. **Privacy floor:** the new definition's `private_surfaces` must include every entry of the bundled definition's `private_surfaces` (it may add, never remove). Fail → reject that site.
-  4. Store as last-good. Fallback order: newest valid remote → last-good → bundled.
+  3. **Privacy floor**, checked against every definition bundled with the build, by host as well as by id (core `privacyFloorViolation`). Fail → reject that site.
+     - A definition with the id of a bundled one must include every entry of the bundled `private_surfaces` (it may add, never remove), each compared as canonical JSON, and must still cover every host the bundled one covers (it may add hosts, never drop one).
+     - A definition with any other id must not cover a host of a bundled definition: not the same host, nor one under it or above it (`m.x.com` and `com` both overlap `x.com`). Under a new id it would have no floor of its own and could be the one used for that host.
+  4. Store as last-good. Fallback order: newest valid remote → last-good → bundled. A stored definition is checked against the floor again by every build that loads it (a newer build may bundle more), and one that fails is left out. The collector applies the same rule to any update it is handed after it started, against the definitions it started with.
 - **Publishing:** `npm run definitions:publish` builds the manifest from `sites/*/site.json`, signs it, and writes manifest + files into the server's D1 table `definition(name, body, sha256, updated_at)` (rows `<id>.json` and `manifest.json`) with `wrangler d1 execute --remote` (the user's own wrangler login; no HTTP write endpoint exists).
+
+## What the privacy floor guarantees
+
+Whoever holds a signing key, these hold for every site bundled with a build:
+
+- Each bundled `private_surfaces` entry is still in force, word for word, on every host the bundled definition lists. No signed definition can remove the entry, drop the host, or put another definition in charge of the host.
+- Exclusions, the text policy and the size caps cannot be changed: they live outside definitions.
+
+These are **not** guaranteed, and rest on trusting the signer:
+
+- **What is read on pages that are recorded.** A signed definition can keep more of an address (`keep_params`), take other elements as posts, read other text from them, and change page types and surfaces.
+- **An entry that depends on the rest of the definition.** An entry with a `layout` only applies in that layout, and an update can redefine `layouts`. No bundled entry uses `layout` today.
+- **Private pages the bundled definition never listed.** The floor keeps entries, it does not know what is private. A site that moves its messages to a new address is unprotected until a definition lists it.
+- **Sites with no bundled definition.** A signed definition can add a site. It has no floor: a later signed version can drop its `private_surfaces`. Its pages were already recorded as ordinary pages before it was added.
 
 ## Key custody and rotation
 
@@ -20,4 +36,4 @@
   2. Make it the current key: move its public half into `definitions-public-key.txt`, then create a fresh next key (`keys:create -- --next`, back it up).
   3. Ship new builds (extension and Quiet Feed), so that the retired key drops out as devices update. Quiet Feed vendors the key files and the collector with checksums: run its `node scripts/update-rot-report.js <info-diet path>` and release the app (the same applies to every collector release).
 
-  A leaked key can still sign until every device has a build without it. That is acceptable for site definitions: the privacy floor (step 3) means a signed definition can add private surfaces but never remove a bundled one, and it cannot change exclusions, the text policy or the size caps, which live outside definitions. It can still add a site, or keep more of an address on a site it covers, so switch keys promptly when one leaks.
+  A leaked key can still sign until every device has a build without it. That is acceptable for site definitions because of the privacy floor (step 3, and the section above on what it does and does not guarantee): a signed definition cannot open up a page a bundled definition keeps private. It can still add a site, or keep more of an address or read other text on a site it covers, so switch keys promptly when one leaks.

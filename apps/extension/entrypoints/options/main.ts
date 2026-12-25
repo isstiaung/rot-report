@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import { BUNDLED_DEFINITIONS, CORE_VERSION } from '../../lib/bundled';
 import { loadDefsState } from '../../lib/definitions';
 import { Db } from '../../lib/idb';
+import { connectHeld, OFFER_HOLD_MS, replacedServer, replaceWarning } from '../../lib/pair-offer';
 import { refreshError } from '../../lib/refresh';
 import { $, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtWhen, initThemeSwitch, lastLayout, openUrl, saveLayout, snapshot, syncNow, type Pill } from '../../lib/page';
 import { loadSettings } from '../../lib/settings';
@@ -11,8 +12,16 @@ import { K, type ActionResult, type ActiveDefinition, type PairOffer } from '../
 const db = new Db();
 /** A dashboard asked to pair this browser: the pairing form stays open, filled in, until Connect or Cancel. */
 let offer: PairOffer | null = null;
-/** Set by takeOffer: focus Connect once render() has shown the pairing card (a hidden button can't take focus). */
-let focusConnect = false;
+/** When the last offer filled the form. Connect is held for a moment after it, and is never given the focus: a click or
+ *  an Enter already on its way when the page opened or changed must not confirm a pairing the user has not read. */
+let offerShownAt: number | undefined;
+/** A pairing request is on its way to the worker. */
+let connecting = false;
+
+/** Connect can be pressed unless a pairing is under way or an offer has only just arrived. */
+function setConnect(): void {
+  ($('#pair') as HTMLButtonElement).disabled = connecting || connectHeld(offerShownAt, Date.now());
+}
 
 async function takeOffer(): Promise<void> {
   const got = (await browser.storage.local.get(K.pairOffer))[K.pairOffer] as PairOffer | undefined;
@@ -23,11 +32,15 @@ async function takeOffer(): Promise<void> {
   ($('#serverUrl') as HTMLInputElement).value = got.serverUrl;
   ($('#code') as HTMLInputElement).value = got.code;
   if (got.deviceName) ($('#deviceName') as HTMLInputElement).value = got.deviceName;
-  const current = await getConfig();
+  // What it would replace is read again here: the connection may have changed since the offer was stored.
+  const warning = replaceWarning({ serverUrl: got.serverUrl, replaces: replacedServer(got.serverUrl, await getConfig()) ?? got.replaces });
   $('#offerServer').textContent = got.serverUrl;
-  $('#offerReplace').textContent = current && current.serverUrl !== got.serverUrl ? ` This replaces the connection to ${current.serverUrl}.` : '';
+  $('#offerReplace').textContent = warning;
+  $('#offerReplace').classList.toggle('hidden', !warning);
   $('#offer').classList.remove('hidden');
-  focusConnect = true;
+  offerShownAt = Date.now();
+  setConnect();
+  setTimeout(setConnect, OFFER_HOLD_MS + 50);
 }
 
 /** Ends a message with a full stop unless it has its own, so the next sentence doesn't run into it. */
@@ -119,10 +132,6 @@ async function render() {
   saveLayout('options', { ...cards, ...conn, pill: [h.textContent, h.className] satisfies Pill, text: snapshot(REMEMBERED) });
   // Pairing and disconnecting happen here: the popup's next open should already draw the new layout.
   saveLayout('popup', { ...lastLayout('popup'), paired: !!config });
-  if (focusConnect && !$('#pairCard').classList.contains('hidden')) {
-    focusConnect = false;
-    ($('#pair') as HTMLButtonElement).focus();
-  }
   document.body.dataset.ready = '1';
 }
 
@@ -160,8 +169,10 @@ async function main() {
     $('#defs').innerHTML = BUNDLED_DEFINITIONS.map((d) => `<tr><td>${esc(d.id)}</td><td class="mono">—</td><td>—</td></tr>`).join('');
   $('#pairForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const btn = $('#pair') as HTMLButtonElement;
-    btn.disabled = true;
+    // Enter in a field submits the form too: the hold after an offer applies however Connect was reached.
+    if (connecting || connectHeld(offerShownAt, Date.now())) return;
+    connecting = true;
+    setConnect();
     $('#pairMsg').textContent = 'Connecting…';
     const r = await ask({
       type: 'pair',
@@ -169,7 +180,8 @@ async function main() {
       code: ($('#code') as HTMLInputElement).value,
       deviceName: ($('#deviceName') as HTMLInputElement).value,
     }).catch((err): ActionResult => ({ ok: false, error: String(err) }));
-    btn.disabled = false;
+    connecting = false;
+    setConnect();
     $('#pairMsg').textContent = r.ok ? `Connected${r.deviceName ? ` as ${r.deviceName}` : ''}. Pages you open from now on are recorded.` : `Not connected: ${r.error}`;
     if (r.ok) {
       ($('#code') as HTMLInputElement).value = '';

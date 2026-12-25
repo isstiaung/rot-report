@@ -5,7 +5,13 @@
 import type { PageType } from './types';
 
 const ARTICLE_TYPES = new Set(['article', 'newsarticle', 'blogposting', 'report', 'scholarlyarticle', 'techarticle', 'analysisnewsarticle', 'opinionnewsarticle', 'reportagenewsarticle', 'reviewnewsarticle', 'liveblogposting']);
-const STRIP = 'script,style,noscript,template,nav,aside,footer,form,button,svg,iframe,select,textarea,[aria-hidden="true"],[hidden]';
+/**
+ * Where the reader types: forms and rich-text editors (a compose box, a comment draft). What is in one is the reader's
+ * own words, not the page's, so nothing inside it is read. Any `contenteditable` other than "false" counts, whatever
+ * its case or spelling: an odd value is skipped, never read.
+ */
+const TYPED = 'form,[role="textbox"],[contenteditable]:not([contenteditable="false"])';
+const STRIP = `script,style,noscript,template,nav,aside,footer,button,svg,iframe,select,textarea,[aria-hidden="true"],[hidden],${TYPED}`;
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
 const WORD = /[\p{L}\p{N}][\p{L}\p{N}'’._-]*/gu;
 
@@ -78,6 +84,8 @@ export function mainContent(doc: Document): Element | null {
  * autoplay, <img> clones refetch), which leaked playing videos and memory on pages like YouTube (fixed in 0.1.7).
  */
 export function readableText(el: Element): string {
+  // The element itself may sit inside an editor (a page that is one big editable body).
+  if (el.closest(TYPED)) return '';
   // Join text nodes with spaces: textContent would glue "…end.</p><p>Start…" into one word.
   const parts: string[] = [];
   const walk = (n: Node): void => {
@@ -92,6 +100,7 @@ export function readableText(el: Element): string {
 
 function paragraphs(el: Element): string[] {
   return Array.from(el.querySelectorAll('p'))
+    .filter((p) => !p.closest(TYPED))
     .map((p) => (p.textContent ?? '').replace(/\s+/g, ' ').trim())
     .filter((t) => t.length >= 40);
 }
@@ -114,13 +123,37 @@ export interface PageInfo {
   publishedAt?: string;
 }
 
-export function detectPageType(doc: Document, url: URL, main: Element | null, wordCount: number): PageType {
+/** Query parameters that usually carry what was typed into a site's search box. */
+const SEARCH_PARAMS = ['q', 'query', 'search_query', 'search', 'k', 'keyword', 'keywords', 'term', '_nkw'];
+/** Parameters that say where a link came from. Their values ("newsletter", "twitter") turn up in ordinary titles. */
+const REFERRER_PARAM = /^(utm_\w+|ref|ref_src|source|from|via)$/i;
+
+/**
+ * A results page, on any site. Its title repeats the search, so the collector stores it without one (unless the site's
+ * text policy is `full`). Errs towards "search": a wrong guess costs a title, a miss keeps what was typed.
+ */
+function looksLikeSearch(url: URL, title: string): boolean {
+  if (/\/search(\/|$)/i.test(url.pathname)) return true;
+  // "/results?…" and "/s?…" are how some large sites spell it. Without a query they are ordinary paths.
+  if (url.search.length > 1 && /\/(results|s)\/?$/i.test(url.pathname)) return true;
+  if (SEARCH_PARAMS.some((p) => url.searchParams.has(p))) return true;
+  // Any other search box: the address carries what was typed under some name, and the title repeats it.
+  const t = title.replace(/\s+/g, ' ').toLowerCase();
+  for (const [name, value] of url.searchParams) {
+    const v = value.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (v.length >= 3 && !REFERRER_PARAM.test(name) && t.includes(v)) return true;
+  }
+  return false;
+}
+
+/** `title` is the page's title as it would be stored; it defaults to the document's. */
+export function detectPageType(doc: Document, url: URL, main: Element | null, wordCount: number, title: string = doc.title): PageType {
   const host = url.hostname.toLowerCase();
   const ogType = meta(doc, 'og:type').toLowerCase();
   const ld = jsonLd(doc);
   if (ogType.startsWith('video') || ld.video) return 'video';
   if (SEARCH_HOST.test(host) && /^\/(search|html|web)?\/?$/.test(url.pathname)) return 'search';
-  if (/\/search(\/|$)/i.test(url.pathname) || url.searchParams.has('q') || url.searchParams.has('query')) return 'search';
+  if (looksLikeSearch(url, title)) return 'search';
   if (REFERENCE_HOST.test(host) || /^docs\./.test(host) || /^\/docs(\/|$)/.test(url.pathname)) return 'reference';
   if (ogType === 'article' || ld.article) return 'article';
   if (main && main.tagName === 'ARTICLE' && wordCount >= 250) return 'article';
@@ -134,8 +167,10 @@ export function detectPageType(doc: Document, url: URL, main: Element | null, wo
 export function analyzePage(doc: Document, url: URL, excerptBudget = 500): PageInfo {
   const main = mainContent(doc);
   const wordCount = main ? countWords(readableText(main)) : 0;
-  const pageType = detectPageType(doc, url, main, wordCount);
-  const title = (doc.title || meta(doc, 'og:title') || doc.querySelector('h1')?.textContent || '').replace(/\s+/g, ' ').trim();
+  // A heading the reader can type into (the title line of an editor) is not the page's title.
+  const h1 = doc.querySelector('h1');
+  const title = (doc.title || meta(doc, 'og:title') || (h1 && !h1.closest(TYPED) ? h1.textContent : '') || '').replace(/\s+/g, ' ').trim();
+  const pageType = detectPageType(doc, url, main, wordCount, title);
   const parts: string[] = [];
   const desc = meta(doc, 'description', 'og:description', 'twitter:description');
   if (desc) parts.push(desc);

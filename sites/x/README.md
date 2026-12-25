@@ -30,6 +30,7 @@ x.com and twitter.com, desktop and mobile web layouts (mobile below 700 px).
   - A tab switch on `/home` changes the surface without changing the URL, so the collector re-checks surfaces on DOM mutations.
 - **Private surfaces (PRD §6.6):**
   - `/messages…` and `/i/chat…`;
+  - `/settings…` (2026.12.25-1): the account pages, which show the handle, email address and phone number. `/i/flow…` and `/account/access…` (sign-in and account checks) are private too;
   - the DM drawer when it shows conversations (`DMDrawer` containing `DmScrollerContainer`, `conversation`, `dmComposerTextInput` or `DmActivityContainer`). The collapsed drawer on its own is not private.
 - **Actions:** `like`; `bookmark` → save; the bookmark button of an already-bookmarked post → unsave; `reply`; any link → open. Retweet has no action in the vocabulary.
   - Already bookmarked is recognised by `data-testid="removeBookmark"` (older layout), `aria-pressed="true"` on the button, or a label containing "Bookmarked" or starting with "Remove" (2026.12.23-1 widened the labels). None of these has been seen on the live site yet: the fixtures `desktop-profile-bookmarked` and `desktop-home-2026-12-bookmarked` are guesses. In the 2026-12 layout the save rule matches the button in any state, so a saved state none of these catch would count as a new save.

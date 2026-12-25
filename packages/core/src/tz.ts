@@ -23,13 +23,24 @@ export function safeTimeZone(tz: string | undefined, utcOffsetMin: number): stri
   return usable(name) ? name : 'UTC';
 }
 
-/** The device's IANA time zone, made safe with `safeTimeZone`. */
+/** How long an answer of `deviceTimeZone` is reused. A changed zone (travel, a new setting) is picked up within this. */
+const ZONE_CACHE_MS = 60_000;
+let cached: { tz: string; offset: number; at: number } | undefined;
+
+/**
+ * The device's IANA time zone, made safe with `safeTimeZone`. Asking Intl builds two formatters, and every record
+ * carries the zone, so the answer is kept for a minute (per UTC offset, which the fallback depends on).
+ */
 export function deviceTimeZone(at: number = Date.now()): string {
+  const offset = -new Date(at).getTimezoneOffset();
+  const wall = Date.now();
+  if (cached && cached.offset === offset && Math.abs(wall - cached.at) < ZONE_CACHE_MS) return cached.tz;
   let tz = '';
   try {
     tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
   } catch {
     tz = '';
   }
-  return safeTimeZone(tz, -new Date(at).getTimezoneOffset());
+  cached = { tz: safeTimeZone(tz, offset), offset, at: wall };
+  return cached.tz;
 }

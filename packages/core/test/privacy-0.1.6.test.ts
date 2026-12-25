@@ -75,6 +75,11 @@ describe('search result titles', () => {
     ['https://www.google.com/search?q=symptoms+of+something+private', 'symptoms of something private - Google Search'],
     ['https://www.bing.com/search?q=private', 'private - Search'],
     ['https://duckduckgo.com/?q=private', 'private at DuckDuckGo'],
+    // Sites whose search uses another parameter name or path, or none that is known.
+    ['https://video.example/results?search_query=something+private', 'something private - Video'],
+    ['https://shop.example/s?k=private+thing', 'Shop: private thing'],
+    ['https://blog.example/?s=something+private', 'You searched for something private - Blog'],
+    ['https://lib.example/find?text=Private%20Thing', 'Results for “private thing” | Library'],
   ])('blanks the title of %s by default', (url, title) => {
     const h = setup({ url, html: page(title), defs: [] });
     h.c.flush('t');
@@ -141,6 +146,19 @@ describe('time zone', () => {
     expect(safeTimeZone('Etc/Unknown', 330)).toBe('UTC');
     expect(safeTimeZone('', 0)).toBe('UTC');
     expect(safeTimeZone(undefined, 0)).toBe('UTC');
+  });
+  it('deviceTimeZone asks Intl at most once a minute, however many records are built', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 3_600_000); // clear of whatever an earlier test left in the cache
+    deviceTimeZone();
+    vi.setSystemTime(Date.now() + 61_000);
+    const formatters = vi.spyOn(Intl, 'DateTimeFormat');
+    const zones = Array.from({ length: 200 }, () => deviceTimeZone());
+    const built = formatters.mock.calls.length;
+    formatters.mockRestore();
+    // One to ask for the zone, one to check Intl accepts it.
+    expect(built).toBe(2);
+    expect(new Set(zones).size).toBe(1);
   });
   it('deviceTimeZone is always usable', () => {
     const tz = deviceTimeZone();

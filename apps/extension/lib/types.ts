@@ -86,7 +86,8 @@ export interface Bootstrap {
 // ---- messages ----------------------------------------------------------------
 
 export type ToSw =
-  | { type: 'bootstrap' }
+  /** `script`: the id of a content script that is starting (lib/context.ts); the worker tells the frame's other copies. */
+  | { type: 'bootstrap'; script?: string }
   | { type: 'records'; records: CaptureRecord[]; page?: { url: string; title: string; visible: boolean } }
   | { type: 'itemOpen'; openerItem: OpenerItem; href: string }
   | { type: 'syncNow' }
@@ -102,6 +103,7 @@ export type ToContent =
   | { type: 'settings'; settings: DeviceSettings }
   | { type: 'definitions'; definitions: SiteDefinition[] }
   | { type: 'stop' }
+  | { type: 'started'; script: string }
   | { type: 'recordSave'; item_id: string; url: string; at: number }
   | { type: 'recordUnsave'; item_id: string; at: number }
   | { type: 'route' };
@@ -131,4 +133,6 @@ export interface PairOffer {
   code: string;
   deviceName?: string;
   at: number;
+  /** The other server this browser was paired with when the offer came: confirming would replace it. */
+  replaces?: string;
 }

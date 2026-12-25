@@ -298,6 +298,15 @@ try {
   await hn.goto('https://news.ycombinator.com/ask', { waitUntil: 'domcontentloaded', timeout: 30000 });
   await sleep(1500);
   const hnTabs = await sw.evaluate(() => chrome.tabs.query({ url: 'https://news.ycombinator.com/*' }).then((t) => t.map((x) => x.id)));
+  // The page itself sends WXT's "script started" event, as any site could: the content script must carry on
+  // (lib/context.ts). The checks below see that it still answers the ping, and that its visit goes on being measured.
+  const forgedAt = Date.now();
+  await hn.evaluate((name) => document.dispatchEvent(new CustomEvent(name, { detail: { contentScriptName: 'content', messageId: 'from-the-page' } })), `${id}:content:wxt:content-script-started`);
+  await hn.bringToFront();
+  for (let i = 0; i < 3; i++) {
+    await hn.mouse.move(280 + i * 13, 300);
+    await sleep(700);
+  }
   const r1 = await sw.evaluate(() => globalThis.__rotreportReinject(false));
   check('re-inject skips tabs whose content script is live (ping answered)', r1 && hnTabs.every((id) => r1.skipped.includes(id)) && !r1.injected.some((id) => hnTabs.includes(id)), JSON.stringify(r1));
   const injectAt = Date.now();
@@ -319,6 +328,10 @@ try {
     return v.length ? v : null;
   }, 15000);
   check('the re-injected content script measures the already-open page', askVisit?.some((v) => v.engaged_ms > 0), askVisit ? askVisit.map((v) => `engaged ${v.engaged_ms}`).join(', ') : 'no /ask visit after re-inject');
+  const askBefore = [...server.state.records.values()].filter((r) => r.type === 'visit' && new URL(r.url).pathname === '/ask' && r.started_at < injectAt - 500);
+  const ends = askBefore.map((v) => `ended ${v.ended_at - forgedAt} ms after the page's event, ${v.ended_at - injectAt} ms after the re-inject`).join('; ') || 'no /ask visit from before the re-inject';
+  check('a page sending WXT’s "script started" event does not stop its own measurement', askBefore.some((v) => v.ended_at >= forgedAt + 1500), ends);
+  check('the copy already in the page steps aside for the re-injected one (one collector per page)', askBefore.length > 0 && askBefore.every((v) => v.ended_at && v.ended_at <= injectAt + 3000), ends);
 
   // 4d. Bookmarks: Quiet Feed's Save, sent straight to this extension, is recorded on the post and answered ok.
   await ctx.route('https://x.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: xFixture }));
@@ -379,9 +392,16 @@ try {
 
   // 5b. One-click pairing from the dashboard: opens settings filled in, the user confirms, the old token is replaced.
   const dash = await ctx.newPage();
+  const optionsCountBefore = ctx.pages().filter((p) => p.url().includes('/options.html')).length;
+  // The offer raised by the page's own script, with no click on the page (the mock does it for ?unasked): nothing
+  // happens. Not done with evaluate() here, which the browser counts as a click on the page.
+  await dash.goto(`${server.url}/app/devices?unasked`, { waitUntil: 'domcontentloaded' });
+  await sleep(2500);
+  const shown = await Promise.all(ctx.pages().filter((p) => p.url().includes('/options.html')).map((p) => p.isVisible('#offer').catch(() => false)));
+  const typed = await options.evaluate(() => document.querySelector('#code').value);
+  check('an offer to pair from a page that was not clicked is ignored', !shown.some(Boolean) && shown.length === optionsCountBefore && typed !== 'SCRPT-00000', `${shown.length} options page(s), ${shown.filter(Boolean).length} showing an offer, code field "${typed}"`);
   await dash.goto(`${server.url}/app/devices`, { waitUntil: 'domcontentloaded' });
   await sleep(800);
-  const optionsCountBefore = ctx.pages().filter((p) => p.url().includes('/options.html')).length;
   await dash.click('#here');
   const offerPage = await until(async () => {
     for (const p of ctx.pages()) {
@@ -394,6 +414,10 @@ try {
   if (offerPage) {
     const filled = await offerPage.evaluate(() => [document.querySelector('#serverUrl').value, document.querySelector('#code').value, document.querySelector('#offerServer').textContent]);
     check('the offer fills in the page origin and code, and names the server', filled[0] === server.url && filled[1] === PAIR_CODE && filled[2] === server.url, JSON.stringify(filled));
+    const held = await offerPage.evaluate(() => [document.querySelector('#pair').disabled, document.activeElement?.id ?? '']);
+    check('Connect is not given the focus when an offer arrives', held[1] !== 'pair', JSON.stringify(held));
+    // Soft: on a slow run the second may already be over by the time this looks.
+    soft('Connect is held for a moment after an offer', held[0] === true, JSON.stringify(held));
     const callsBefore = server.state.calls.length;
     await offerPage.click('#pair');
     await offerPage.waitForFunction(() => /Connected|Not connected/.test(document.querySelector('#pairMsg')?.textContent ?? ''), null, { timeout: 15000 });

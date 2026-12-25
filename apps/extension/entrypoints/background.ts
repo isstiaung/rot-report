@@ -5,7 +5,7 @@ import { Engine, REFRESH_ALARM, SYNC_ALARM } from '../lib/engine';
 import { QUIET_FEED_ID } from '../lib/bookmarks';
 import { errStr } from '../lib/http';
 import { pingWith, reinjectContentScripts } from '../lib/reinject';
-import type { ActionResult, ToSw } from '../lib/types';
+import type { ActionResult, ToContent, ToSw } from '../lib/types';
 
 export default defineBackground({
   type: 'module',
@@ -34,6 +34,9 @@ export default defineBackground({
       const handle = async (): Promise<unknown> => {
         switch (msg?.type) {
           case 'bootstrap':
+            // A content script that is starting: an older copy still running in that frame steps aside (lib/context.ts).
+            if (typeof msg.script === 'string' && sender?.tab?.id !== undefined)
+              void b.tabs?.sendMessage?.(sender.tab.id, { type: 'started', script: msg.script } satisfies ToContent, { frameId: sender.frameId ?? 0 })?.catch(() => {});
             return engine.bootstrap(sender);
           case 'records':
             if (msg.page?.visible) void engine.noteWebPage(msg.page.url, msg.page.title, sender?.tab?.id);

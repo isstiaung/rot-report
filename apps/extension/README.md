@@ -87,7 +87,7 @@ The options page and the popup show which mode is active, and which APIs are mis
 
 ## Pairing
 
-**One click (0.1.7):** in this browser, open your dashboard's Devices page and click **Pair this browser**. The extension opens its settings with your server's address and a code filled in; check the address and click **Connect**. The address always comes from the page you clicked on (the browser reports it, the page can't fake it), and nothing pairs until you confirm. Pairing again from the same browser replaces its old token on the server.
+**One click (0.1.7):** in this browser, open your dashboard's Devices page and click **Pair this browser**. The extension opens its settings with your server's address and a code filled in; check the address and click **Connect**. The address always comes from the page you clicked on (the browser reports it, the page can't fake it), and nothing pairs until you confirm. Any page can make this offer, so it is taken only from a page you have just clicked on, not twice within a few seconds, and Connect waits a second before it can be pressed. If this browser is already connected to another server, the settings page names both and says what connecting would replace. Pairing again from the same browser replaces its old token on the server.
 
 **By hand** (another browser or a phone):
 
@@ -134,6 +134,7 @@ The extension doesn't ask for `downloads`, `history`, `cookies` or `webRequest`,
   - private surfaces on supported sites (X and Instagram DMs)
 - Search result pages keep no title (it would contain your search) unless that site's text policy is `full`. Path segments that look like tokens or keys are replaced with `:token`.
 - Text follows your text policy, and hard caps apply whatever the policy says: titles 300 characters, excerpts 500, feed items 4,000.
+- A page can tell the extension is installed: each time the extension starts in a page it sends an event there, named with the extension's id, and the page can listen for it. The page can read nothing that is recorded, and sending that event itself does not stop the page being measured.
 - Deletions you make on the dashboard reach the device as tombstones. Matching records still waiting to upload are dropped, and the popup's local summary forgets them too.
 
 ## End-to-end check (Playwright)
@@ -151,8 +152,8 @@ The check works like this:
 4. It browses news.ycombinator.com (front page, then a comments page) and visits an excluded host, `example.org`, which is in the mock's settings.
 5. It syncs, then checks the visit and item records that arrived.
 6. It checks the popup: local summary, tagging, and phone-width layout.
-7. It runs the after-update re-injection (the test browser can't reload a command-line-loaded extension, so it calls the worker's re-inject directly) and checks that a live tab is skipped, and that a freshly injected content script measures an already-open page.
-8. It revokes the token to check the 401 "re-pair" path and that nothing new is recorded meanwhile, then disconnects.
+7. It runs the after-update re-injection (the test browser can't reload a command-line-loaded extension, so it calls the worker's re-inject directly) and checks that a live tab is skipped, that a freshly injected content script measures an already-open page, that the copy before it steps aside, and that a page sending WXT's "script started" event does not stop its own measurement.
+8. It revokes the token to check the 401 "re-pair" path and that nothing new is recorded meanwhile, pairs again from the mock dashboard's button (an offer from a page that was not clicked must do nothing), then disconnects.
 
 Output goes to `verify/out/`: `records.json`, `checks.json` and screenshots. Playwright is pinned to 1.65.2, the same as the probe. If its Chromium is missing, run `npx playwright install chromium`.
 
@@ -171,6 +172,8 @@ lib/tombstones.ts           deletion tombstones
 lib/definitions.ts          remote definitions: fetch, verify (core), last-good, fallback
 lib/rollup.ts               local per-day rollup for the popup
 lib/opener.ts               link-from-feed-item detection
+lib/pair-offer.ts           the guards on a page's offer to pair
+lib/context.ts              when a content script is finished (the page can't say so)
 test/                       vitest (fake-indexeddb, fake fetch, throwaway Ed25519 keys)
 verify/                     mock server + Playwright check
 ```

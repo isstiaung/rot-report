@@ -86,7 +86,9 @@ export function startMockServer(port = 0) {
         // The dashboard's "Pair this browser" button, as apps/server/src/dashboard.ts renders it.
         res.writeHead(200, { 'content-type': 'text/html' });
         return res.end(`<!doctype html><title>devices</title><button id="here">Pair this browser</button><div id="rr-pair-offer" hidden></div>
-<script>document.getElementById('here').onclick=()=>{const o=document.getElementById('rr-pair-offer');o.dataset.code='${PAIR_CODE}';o.dataset.name='One click';document.dispatchEvent(new CustomEvent('rotreport:pair-offer'))}</script>`);
+<script>document.getElementById('here').onclick=()=>{const o=document.getElementById('rr-pair-offer');o.dataset.code='${PAIR_CODE}';o.dataset.name='One click';document.dispatchEvent(new CustomEvent('rotreport:pair-offer'))}
+// ?unasked: the page raises the offer by itself a moment after loading, with no click, as a hostile page would.
+if(location.search==='?unasked')setTimeout(()=>{const o=document.getElementById('rr-pair-offer');o.dataset.code='SCRPT-00000';document.dispatchEvent(new CustomEvent("rotreport:pair-offer"))},1200)</script>`);
       }
       if (req.method === 'GET' && url.pathname === '/app') {
         res.writeHead(200, { 'content-type': 'text/html' });

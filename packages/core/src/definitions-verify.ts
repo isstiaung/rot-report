@@ -84,11 +84,54 @@ function conditionKey(c: unknown): string {
   return canonicalJson(c);
 }
 
-/** Step 3: a remote definition may add private surfaces, never remove a bundled one. */
+/** A definition listing `a` is used on `b`: the same host, or a host under it. */
+function covers(a: string, b: string): boolean {
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+  return y === x || y.endsWith(`.${x}`);
+}
+
+/** Two host lists overlap when some page could match both: a host of one is the same as, under or above a host of the other. */
+export function hostsOverlap(a: readonly string[], b: readonly string[]): boolean {
+  return a.some((x) => b.some((y) => covers(x, y) || covers(y, x)));
+}
+
+/** Every host `bundled` covers is still covered by `candidate`. */
+function keepsHosts(candidate: SiteDefinition, bundled: SiteDefinition): boolean {
+  return bundled.hosts.every((h) => candidate.hosts.some((c) => covers(c, h)));
+}
+
+/**
+ * Step 3: a remote definition may add private surfaces, never remove a bundled one, and it still covers every host the
+ * bundled one covers (a host left out would be measured as a plain web page, private pages and all).
+ */
 export function privacyFloorOk(candidate: SiteDefinition, bundled: SiteDefinition | undefined): boolean {
   if (!bundled) return true;
+  if (!keepsHosts(candidate, bundled)) return false;
   const have = new Set((candidate.private_surfaces ?? []).map(conditionKey));
   return (bundled.private_surfaces ?? []).every((c) => have.has(conditionKey(c)));
+}
+
+/** How a definition breaks the floor: it removes a private surface, drops a host, or covers the hosts of the definition `id`. */
+export interface FloorViolation {
+  kind: 'surface' | 'host' | 'overlap';
+  /** The bundled definition whose floor is broken. */
+  id: string;
+}
+
+/**
+ * Step 3 against every bundled definition: how `candidate` breaks the floor, or null if it may be used. The floor is
+ * matched by host as well as by id: a definition under a new id that covers a bundled site's hosts would have no floor
+ * of its own and could be the one picked for those hosts, so it is refused outright.
+ */
+export function privacyFloorViolation(candidate: SiteDefinition, bundled: Iterable<SiteDefinition | undefined>): FloorViolation | null {
+  for (const b of bundled) {
+    if (!b) continue;
+    if (b.id !== candidate.id) {
+      if (hostsOverlap(candidate.hosts, b.hosts)) return { kind: 'overlap', id: b.id };
+    } else if (!keepsHosts(candidate, b)) return { kind: 'host', id: b.id };
+    else if (!privacyFloorOk(candidate, b)) return { kind: 'surface', id: b.id };
+  }
+  return null;
 }
 
 export interface VerifyUpdateOptions {
@@ -155,8 +198,10 @@ export async function verifyDefinitionUpdate(o: VerifyUpdateOptions): Promise<Ve
       res.rejected.push({ id: entry.id, reason: 'file does not match its manifest entry' });
       continue;
     }
-    if (!privacyFloorOk(v.def, o.bundled[entry.id])) {
-      res.rejected.push({ id: entry.id, reason: 'removes a bundled private surface' });
+    const broken = privacyFloorViolation(v.def, Object.values(o.bundled));
+    if (broken) {
+      const reason = { surface: 'removes a bundled private surface', host: 'drops a host the bundled definition covers', overlap: `covers a host of the bundled definition ${broken.id}` }[broken.kind];
+      res.rejected.push({ id: entry.id, reason });
       continue;
     }
     res.accepted.push({ def: v.def, raw });

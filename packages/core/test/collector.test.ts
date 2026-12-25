@@ -63,6 +63,24 @@ describe('visits', () => {
     h.c.stop();
   });
 
+  it('a click into an embedded frame blurs the window but not the page: engaged time and dwell carry on', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    h.see(h.doc.querySelector('.cell')!, 300);
+    h.advance(5_000);
+    h.focusFrame();
+    h.advance(10_000);
+    h.c.flush();
+    expect(h.lastVisit()!.engaged_ms).toBe(15_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(15_000);
+    // Another window taking the focus still stops both.
+    h.focusWindow(false);
+    h.advance(5_000);
+    h.c.flush();
+    expect(h.lastVisit()!.engaged_ms).toBe(15_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(15_000);
+    h.c.stop();
+  });
+
   it('emits focused focus_spans when they close', () => {
     const h = setup({ html: feedHtml('') });
     h.advance(3_000);
@@ -300,6 +318,97 @@ describe('SPA navigation', () => {
     h.c.stop();
   });
 
+  it('after an in-page navigation the new visit does not take the title, excerpt, type or word count of the page before', async () => {
+    const pageB = '<nav>menu</nav><main><p>Second page, a short one.</p></main>';
+    const h = setup({ url: 'https://blog.example.org/a', html: articleHtml(1200), defs: [], settings: { text_policy: { default: 'full' } } as never });
+    h.advance(3_000);
+    await h.navigate('/b'); // the address has changed, the document still shows the first page
+    h.c.flush();
+    const early = h.lastVisit()!;
+    expect(early.url).toBe('https://blog.example.org/b');
+    expect(early).toMatchObject({ title: '', excerpt: '', word_count: 0, page_type: 'other' });
+    // The site draws the second page; about a second after the navigation it is read.
+    h.doc.title = 'Second page';
+    for (const m of Array.from(h.doc.querySelectorAll('meta'))) m.remove();
+    h.doc.body.innerHTML = pageB;
+    h.advance(2_000);
+    h.c.flush();
+    expect(h.lastVisit()).toMatchObject({ id: early.id, title: 'Second page', word_count: 5, page_type: 'other' });
+    expect(h.lastVisit()!.excerpt).not.toContain('word0');
+    h.c.stop();
+  });
+
+  it('a visit that ends before any tick or change could read its page is read as it closes, if still on that page', async () => {
+    const h = setup({ url: 'https://blog.example.org/a', html: articleHtml(1200), defs: [] });
+    h.advance(3_000);
+    await h.navigate('/b');
+    h.doc.title = 'Second page';
+    await h.flushMicro(); // the change is seen 0.4 s after the navigation: too soon to trust
+    expect((h.c.flush(), h.lastVisit()!.title)).toBe('');
+    h.sleep(1_500); // no tick runs before the page is left
+    h.c.stop();
+    expect(h.lastVisit()).toMatchObject({ url: 'https://blog.example.org/b', title: 'Second page' });
+    expect(h.lastVisit()!.ended_at).toBeDefined();
+  });
+
+  it('the title of a private page is never taken for the visit that follows it', async () => {
+    const h = setup({ url: 'https://feed.example.com/dm/1', html: feedHtml(cell('a1'), '', 'Chat with someone') });
+    h.advance(3_000);
+    expect(h.records).toHaveLength(0);
+    await h.navigate('/'); // the document still carries the chat's title, and the site is slow to change it
+    h.advance(5_000);
+    h.c.flush();
+    expect(h.lastVisit()).toMatchObject({ surface: 'feedsite:for_you', title: '' });
+    h.doc.title = 'Feed';
+    await h.flushMicro();
+    h.c.flush();
+    expect(h.lastVisit()!.title).toBe('Feed');
+    expect(h.visits().every((v) => v.title !== 'Chat with someone')).toBe(true);
+    h.c.stop();
+  });
+
+  it('a title that appears just before a move to a private page is not kept for the visit that closes', async () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    h.advance(3_000);
+    h.doc.title = 'Chat with someone'; // the site changes the document first, the address a moment later
+    await h.flushMicro();
+    await h.navigate('/dm/1');
+    const closed = h.lastVisit()!;
+    expect(closed.ended_at).toBeDefined();
+    expect(closed.title).toBe('Feed');
+    h.c.stop();
+  });
+
+  it('a private drawer that leaves the title alone: the visit after it keeps the title', async () => {
+    const h = setup({ html: feedHtml(cell('a1'), '<div id="dm-drawer"></div>') });
+    h.advance(2_000);
+    const drawer = h.doc.getElementById('dm-drawer')!;
+    drawer.setAttribute('data-open', '');
+    drawer.appendChild(h.doc.createElement('div'));
+    await h.flushMicro();
+    expect(h.c.debug().reason).toBe('private');
+    drawer.removeAttribute('data-open');
+    drawer.appendChild(h.doc.createElement('div'));
+    await h.flushMicro();
+    h.advance(2_000);
+    h.c.flush();
+    expect(h.lastVisit()).toMatchObject({ title: 'Feed' });
+    expect(h.lastVisit()!.ended_at).toBeUndefined();
+    h.c.stop();
+  });
+
+  it('on a site with a definition the title follows the page between heartbeats', async () => {
+    const h = setup({ html: feedHtml(cell('a1'), '', 'Loading') });
+    h.advance(2_000);
+    h.doc.title = 'Feed, loaded';
+    await h.flushMicro();
+    h.advance(2_000);
+    await h.navigate('/following');
+    const closed = h.visits().filter((v) => v.ended_at !== undefined).at(-1)!;
+    expect(closed.title).toBe('Feed, loaded');
+    h.c.stop();
+  });
+
   it('a link click inside an item before a route change marks the item opened', async () => {
     const h = setup({ html: feedHtml(cell('a1')) });
     const el = h.doc.querySelector('.cell')!;
@@ -345,6 +454,36 @@ describe('items', () => {
     h.c.stop();
   });
 
+  it('an element reused for another post is observed afresh, so the new post gets its own first measurement', async () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    const el = h.doc.querySelector('.cell')!;
+    const IO = (h.win as unknown as { IntersectionObserver: { prototype: { observe(el: Element): void; unobserve(el: Element): void } } }).IntersectionObserver.prototype;
+    const unobserve = vi.spyOn(IO, 'unobserve');
+    const observe = vi.spyOn(IO, 'observe');
+    el.querySelector('a.permalink')!.setAttribute('href', '/p/b7');
+    el.appendChild(h.doc.createElement('span'));
+    await h.flushMicro();
+    expect(unobserve).toHaveBeenCalledWith(el);
+    expect(observe).toHaveBeenCalledWith(el);
+    expect(unobserve.mock.invocationCallOrder[0]!).toBeLessThan(observe.mock.invocationCallOrder[0]!);
+    expect(h.observed().has(el)).toBe(true);
+    // The fresh observation reports the element where it is: the new post becomes seen without any scrolling.
+    h.see(el, 300);
+    h.advance(2_000);
+    h.c.flush();
+    expect(h.lastItem('b7')).toMatchObject({ dwell_ms: 2_000 });
+    h.c.stop();
+  });
+
+  it('a site with a definition is the same site with a closing dot on its host: its private pages stay private', () => {
+    const h = setup({ url: 'https://feed.example.com./dm/1', html: feedHtml(cell('a1')) });
+    h.advance(5_000);
+    h.c.flush();
+    expect(h.records).toHaveLength(0);
+    expect(h.c.debug()).toMatchObject({ excluded: true, reason: 'private' });
+    h.c.stop();
+  });
+
   it('tall items count as visible at 50 % of the viewport', () => {
     const h = setup({ html: feedHtml(cell('tall')) });
     const el = h.doc.querySelector('.cell')!;
@@ -379,6 +518,74 @@ describe('items', () => {
     h.c.flush();
     // A seen item resumes dwell as soon as nothing pauses it.
     expect(h.lastItem('a1')!.dwell_ms).toBe(2_200 + 1_000);
+    h.c.stop();
+  });
+
+  it('dwell stops at the idle cut-off, as engaged time does, and starts again with the next input', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    h.see(h.doc.querySelector('.cell')!, 300);
+    // Opening the page counts as input; nothing after it for two minutes.
+    h.advance(120_000);
+    h.c.flush();
+    expect(h.lastVisit()!.engaged_ms).toBe(30_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(30_000);
+    h.input();
+    h.advance(5_000);
+    h.c.flush();
+    expect(h.lastVisit()!.engaged_ms).toBe(35_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(35_000);
+    h.c.stop();
+  });
+
+  it('a video that is playing keeps dwell running past the idle cut-off, and dwell stops when the video does', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    const video = h.doc.createElement('video');
+    const state = { paused: false };
+    Object.defineProperty(video, 'paused', { get: () => state.paused });
+    Object.defineProperty(video, 'ended', { get: () => false });
+    Object.defineProperty(video, 'readyState', { get: () => 4 });
+    h.doc.querySelector('.cell')!.append(video);
+    h.see(h.doc.querySelector('.cell')!, 300);
+    // Nothing is touched for a minute and a half while the video plays: engaged time keeps to its cut-off, dwell runs.
+    h.advance(90_000);
+    h.c.flush();
+    expect(h.lastVisit()!.engaged_ms).toBe(30_000);
+    expect(h.lastItem('a1')!.dwell_ms).toBe(90_000);
+    // The video stops: dwell stops within two ticks of the last time it was seen playing.
+    state.paused = true;
+    h.advance(60_000);
+    h.c.flush();
+    const dwell = h.lastItem('a1')!.dwell_ms;
+    expect(dwell).toBeGreaterThanOrEqual(90_000);
+    expect(dwell).toBeLessThanOrEqual(92_000);
+    h.c.stop();
+  });
+
+  it('time the timer did not run (the machine slept) is not dwell: it stops at the last tick before the gap', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    h.see(h.doc.querySelector('.cell')!, 300);
+    h.advance(10_000);
+    h.sleep(15_000); // shorter than the idle cut-off, so only the gap can tell
+    h.advance(1_000);
+    h.c.flush();
+    expect(h.lastItem('a1')!.dwell_ms).toBe(10_000);
+    h.advance(2_000);
+    h.c.flush();
+    expect(h.lastItem('a1')!.dwell_ms).toBe(12_000);
+    h.c.stop();
+  });
+
+  it('coming back after a long sleep closes the visit with the dwell it had, not the hours asleep', () => {
+    const h = setup({ html: feedHtml(cell('a1')) });
+    h.see(h.doc.querySelector('.cell')!, 300);
+    h.advance(20_000);
+    const first = h.lastVisit()!.id;
+    h.sleep(2 * 60 * 60_000);
+    h.input(); // the first thing after waking is the reader, before any tick
+    const closed = h.visits().filter((v) => v.id === first).at(-1)!;
+    // The visit ends at its last heartbeat (15 s in), and the item's dwell ends with it.
+    expect(closed.ended_at).toBe(T0 + 15_000);
+    expect(h.items().filter((i) => i.visit_id === first).at(-1)!.dwell_ms).toBe(15_000);
     h.c.stop();
   });
 

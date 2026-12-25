@@ -18,8 +18,16 @@ export function normalizeUrl(raw: string, keepParams: readonly string[] = []): s
   u.hash = '';
   u.username = '';
   u.password = '';
-  u.hostname = u.hostname.toLowerCase();
+  u.hostname = bareHost(u.hostname);
   return u.toString();
+}
+
+/**
+ * A host name in the one spelling every list is written in: lower case, without the dot that may end a fully
+ * qualified name. "x.com." is the same site as "x.com" and must meet the same exclusions, definitions and policies.
+ */
+export function bareHost(hostname: string): string {
+  return hostname.toLowerCase().replace(/\.+$/, '');
 }
 
 /**
@@ -68,7 +76,7 @@ export function genericKeepParams(host: string, path: string): string[] {
 
 export function domainOf(raw: string): string {
   try {
-    return new URL(raw).hostname.toLowerCase().replace(/^www\./, '');
+    return bareHost(new URL(raw).hostname).replace(/^www\./, '');
   } catch {
     return '';
   }
@@ -90,9 +98,12 @@ export const DEFAULT_EXCLUDED_HOSTS: readonly string[] = [
   'paypal.com', 'www.paypal.com', 'checkout.stripe.com', 'pay.google.com',
 ];
 
-/** Path segments that mark auth, account-recovery, one-time-link or payment pages on any host. */
+/**
+ * Path segments that mark auth, account-recovery, one-time-link or payment pages on any host, also when written as a
+ * page file ("/login.php", "/wp-login.php").
+ */
 const SENSITIVE_PATH =
-  /\/(login|log-in|signin|sign-in|signup|sign-up|oauth|authorize|auth|sso|saml|password|reset|reset-password|password-reset|forgot-password|reset_password|password_reset|forgot_password|forgot|magic|magic-link|magic_link|magiclink|invite|invitation|verify|verify-email|verify_email|email-verification|confirm|confirmation|activate|unsubscribe|2fa|mfa|otp|checkout|payment|payments|billing)(\/|$|\?)/i;
+  /\/(login|log-in|log_in|wp-login|signin|sign-in|sign_in|signup|sign-up|sign_up|oauth|authorize|auth|sso|saml|password|reset|reset-password|password-reset|forgot-password|reset_password|password_reset|forgot_password|forgot|magic|magic-link|magic_link|magiclink|invite|invitation|verify|verify-email|verify_email|email-verification|confirm|confirmation|activate|unsubscribe|2fa|mfa|otp|checkout|payment|payments|billing)(\.(php|aspx?|jspx?|s?html?|do|action|cgi))?(\/|$|\?)/i;
 
 /**
  * Hosts that look like banks or health portals: the keyword anywhere in a host label (hdfcbank.com, mybank.example.com,
@@ -135,15 +146,17 @@ function isLocalHost(host: string): boolean {
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.lan') || host.endsWith('.home.arpa')) return true;
   if (!host.includes('.')) return true; // single-label intranet hosts
   const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || a === 0;
-  }
+  if (v4) return isLocalV4(Number(v4[1]), Number(v4[2]));
   if (host.startsWith('[')) {
     const h = host.slice(1, -1).toLowerCase();
     return h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80');
   }
   return false;
+}
+
+/** Private, loopback, link-local and carrier-grade NAT (100.64.0.0/10, also what mesh VPNs hand out) ranges, from the first two bytes. */
+function isLocalV4(a: number, b: number): boolean {
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127) || a === 0;
 }
 
 /** Returns why a URL must not be recorded, or null if it may be. */
@@ -155,7 +168,7 @@ export function exclusionReason(raw: string, s: ExclusionSettings = {}): Exclusi
     return 'invalid';
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'scheme';
-  const host = u.hostname.toLowerCase();
+  const host = bareHost(u.hostname);
   if (isLocalHost(host)) return 'local';
   if (s.extraExcludedHosts && hostMatches(host, s.extraExcludedHosts)) return 'user_host';
   const allowed = s.allowedHosts && hostMatches(host, s.allowedHosts);

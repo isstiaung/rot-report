@@ -6,7 +6,7 @@ import type { HooksMap, SurfaceMatch } from './adapter/hooks';
 import { Adapter, adapterFor, hostMatches, type PageEnv } from './adapter/runtime';
 import { SERVED_KINDS, type DefAction, type LayoutId, type SiteDefinition } from './adapter/types';
 import { validateDefinition } from './adapter/validate';
-import { privacyFloorOk } from './definitions-verify';
+import { privacyFloorViolation } from './definitions-verify';
 import { EngagedClock } from './engaged-clock';
 import { ItemTracker, type TrackedItem } from './item-tracker';
 import { analyzePage, mainContent, scrollPct } from './page';
@@ -29,7 +29,7 @@ import {
 } from './types';
 import { deviceTimeZone } from './tz';
 import { ulid } from './ulid';
-import { domainOf, exclusionReason, genericKeepParams, normalizeUrl, type ExclusionReason } from './url';
+import { bareHost, domainOf, exclusionReason, genericKeepParams, normalizeUrl, type ExclusionReason } from './url';
 import { COLLECTOR_VERSION, semverLte } from './version';
 
 export type Transition = 'typed' | 'link' | 'bookmark' | 'generated' | 'reload' | 'auto' | 'other';
@@ -111,6 +111,10 @@ export const TICK_MS = 1_000;
 const CLICK_NAV_MS = 2_000;
 /** Mutation batches are processed this long after the last one. */
 const MUTATION_DEBOUNCE_MS = 150;
+/** Ticks come every second. A silence this long means the timer did not run: the machine slept, or the tab was frozen. */
+const AWAY_GAP_MS = 5_000;
+/** After an in-page navigation the document is not read for this long: it still shows the page before. */
+const ROUTE_SETTLE_MS = 1_000;
 /** Minimum time between two analyses of the same page (it walks the page's main text). */
 const REANALYZE_MS = 60_000;
 /** IntersectionObserver thresholds: fine near 0 so the "50% of viewport" rule works for very tall items. */
@@ -159,6 +163,11 @@ interface Visit {
   clock: EngagedClock;
   tracker: ItemTracker;
   items: Map<string, ItemState>;
+  /** Items whose record may have changed for a reason the tracker doesn't see (text, kind, an action). */
+  dirtyItems: Set<string>;
+  /** What every item's record depends on (surface, arrival, settings) when the items were last sent. */
+  itemsBasis?: string;
+  itemsSettings?: ResolvedSettings;
   elId: Map<Element, string>;
   title: string;
   excerpt: string;
@@ -170,6 +179,16 @@ interface Visit {
   emitted: boolean;
   /** The page was visible at some point. A tab loaded in the background and never looked at emits nothing. */
   seen: boolean;
+  /**
+   * Opened by an in-page navigation and not read yet: at that instant the document still showed the page before, so
+   * its title and text are not this visit's.
+   */
+  unsettled: boolean;
+  /** The title a page that is not recorded left on the document. It is never taken as this visit's. */
+  staleTitle?: string;
+  /** On a site with a definition: when the title last changed, and what it was before. */
+  titleAt?: number;
+  titleBefore?: string;
   /** When the page was last analysed (non-adapter pages), and the main element found then. */
   analyzedAt?: number;
   main?: Element | null;
@@ -200,7 +219,8 @@ export function createCollector(opts: CollectorOptions): Collector {
   let unusableHosts: string[] = [];
   /**
    * The definitions the collector started with, by site id (0.1.12). A later update may add private pages to a site,
-   * never drop one or drop the site: whatever can reach `updateDefinitions` can't open up a page that was private.
+   * never drop one, drop one of its hosts or drop the site, and no definition under another id may take over its
+   * hosts: whatever can reach `updateDefinitions` can't open up a page that was private.
    */
   let floor: Map<string, SiteDefinition> | null = null;
 
@@ -220,10 +240,20 @@ export function createCollector(opts: CollectorOptions): Collector {
   let waitForRootTimer: ReturnType<typeof setInterval> | null = null;
   let ticker: ReturnType<typeof setInterval> | null = null;
   let mutationTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A window `blur` waiting to be judged (see the listener). */
+  let blurTimer: ReturnType<typeof setTimeout> | null = null;
   /** The DOM changed since the last page analysis. */
   let pageDirty = true;
+  /** The title of the last recorded visit on this document: known not to belong to a private page. */
+  let lastRecordedTitle: string | undefined;
   let lastScrollMeasure = 0;
   let lastPointerMove = 0;
+  /** When the collector last ran (a tick, or an event that settled the items). */
+  let lastAliveAt = now();
+  /** The items are paused because nobody was there (idle, or the timer stopped). The next input or tick may start them again. */
+  let away = false;
+  /** The last tick at which a video on the page was playing. */
+  let lastMediaAt = -Infinity;
   const cleanups: Array<() => void> = [];
 
   setDefinitions(opts.definitions ?? []);
@@ -236,12 +266,13 @@ export function createCollector(opts: CollectorOptions): Collector {
     unusableHosts = [];
     for (const d of defs) {
       const r = validateDefinition(d);
+      const broken = r.ok && floor ? privacyFloorViolation(r.def, floor.values()) : null;
       const errors = !r.ok
         ? r.errors
         : !semverLte(r.def.min_core, COLLECTOR_VERSION)
           ? [`needs core ${r.def.min_core}`]
-          : floor && !privacyFloorOk(r.def, floor.get(r.def.id))
-            ? ['drops a private page of the definition it replaces']
+          : broken
+            ? [{ surface: 'drops a private page of the definition it replaces', host: 'drops a host of the definition it replaces', overlap: `covers a host of the definition ${broken.id}` }[broken.kind]]
             : null;
       if (r.ok && !errors) {
         adapters.push(new Adapter(r.def, hooks[r.def.id] ?? {}));
@@ -290,9 +321,41 @@ export function createCollector(opts: CollectorOptions): Collector {
     return !!v.adapter?.overlayOpen(doc);
   }
 
+  /** A video on the page is playing: someone watching one touches nothing, sometimes for minutes. */
+  function mediaPlaying(): boolean {
+    for (const m of doc.querySelectorAll('video')) if (!m.paused && !m.ended && m.readyState > 2) return true;
+    return false;
+  }
+
+  /**
+   * When the items go quiet: at the idle cut-off, or later while a video on the page plays (two ticks after it was
+   * last seen playing). Engaged time keeps to the cut-off alone, so a post's dwell can be longer than the engaged
+   * time around it when its video was watched hands-off, as it could before dwell paused for idleness at all.
+   */
+  function quietAt(v: Visit): number {
+    return Math.max(v.clock.idleAt(), lastMediaAt + 2 * TICK_MS);
+  }
+
+  /**
+   * Items stop gathering dwell when nobody is there: at the idle cut-off unless a video is playing, and at the last
+   * tick before the timer stopped running for a while. Called before anything moves or reads the tracker, so the pause
+   * is dated when it began, not when it was noticed. `endAt` is for a visit that is closing: nothing counts after its end.
+   */
+  function settleAway(v: Visit, t: number, endAt = Infinity): void {
+    const idleAt = quietAt(v);
+    const from = Math.min(t > idleAt ? idleAt : Infinity, t - lastAliveAt > AWAY_GAP_MS ? lastAliveAt : Infinity, endAt);
+    lastAliveAt = t;
+    if (from === Infinity) return;
+    v.tracker.setPaused(true, Math.max(from, v.startedAt));
+    away = true;
+  }
+
   function updatePause(t: number): void {
-    if (!visit) return;
-    visit.tracker.setPaused(!visible() || !focused() || overlayOpen(visit), t);
+    const v = visit;
+    if (!v) return;
+    settleAway(v, t);
+    away = t > quietAt(v);
+    v.tracker.setPaused(away || !visible() || !focused() || overlayOpen(v), t);
   }
 
   function markers(): { redirected: boolean; paged: boolean; hidden: boolean } {
@@ -330,7 +393,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     if (ex) return { key: `excluded:${ex}:${href}`, excluded: ex, adapter: null, surface: null, url: '' };
     let host = '';
     try {
-      host = new URL(href).hostname;
+      host = bareHost(new URL(href).hostname);
     } catch {
       /* exclusionReason already caught invalid URLs */
     }
@@ -367,15 +430,33 @@ export function createCollector(opts: CollectorOptions): Collector {
 
   // ── visit lifecycle ──
 
+  /**
+   * Whether the document can be read as this visit's page. After an in-page navigation it is given about a second to
+   * change, and it is never read while its title is still the one a page that is not recorded left behind.
+   */
+  function pageSettled(v: Visit): boolean {
+    if (!v.unsettled) return true;
+    if (now() - v.startedAt < ROUTE_SETTLE_MS) return false;
+    if (v.staleTitle !== undefined && doc.title === v.staleTitle) return false;
+    v.unsettled = false;
+    return true;
+  }
+
   function refreshPageInfo(v: Visit): void {
     if (v.adapter) {
-      v.title = doc.title;
+      // Layout and page type come from the address and the viewport, which are already this page's.
       const e = env();
       v.layout = v.adapter.layout(e.width);
       const pt = v.adapter.pageType(e);
       setPageType(v, pt);
+      if (pageSettled(v) && doc.title !== v.title) {
+        v.titleBefore = v.title;
+        v.titleAt = now();
+        v.title = doc.title;
+      }
       return;
     }
+    if (!pageSettled(v)) return;
     // Page analysis walks the main content, so it runs only when it can matter: once when the visit is first seen,
     // then at most once a minute while the tab is visible and the page has changed.
     const t = now();
@@ -409,7 +490,8 @@ export function createCollector(opts: CollectorOptions): Collector {
     v.maxScroll = Math.max(v.maxScroll, scrollPct(win, doc, target));
   }
 
-  function openVisit(ps: PageState, cause: Visit['cause'], t: number, prev: Visit | null = null): void {
+  /** `navigated`: opened by an in-page navigation, so the document still shows the page before. */
+  function openVisit(ps: PageState, cause: Visit['cause'], t: number, prev: Visit | null = null, navigated = false): void {
     const a = arrivalFor(ps, cause, t, prev);
     const v: Visit = {
       id: ulid(t),
@@ -427,6 +509,7 @@ export function createCollector(opts: CollectorOptions): Collector {
       clock: new EngagedClock(t, { idleCutoffMs: settings.thresholds.idle_ms }),
       tracker: new ItemTracker(settings.item),
       items: new Map(),
+      dirtyItems: new Set(),
       elId: new Map(),
       title: '',
       excerpt: '',
@@ -436,6 +519,7 @@ export function createCollector(opts: CollectorOptions): Collector {
       feedMode: 'normal',
       emitted: false,
       seen: visible(),
+      unsettled: navigated,
       lastActiveAt: t,
       lastEngagedMs: 0,
       lastScrollSent: 0,
@@ -458,8 +542,13 @@ export function createCollector(opts: CollectorOptions): Collector {
     const v = visit;
     if (!v) return;
     for (const el of v.elId.keys()) io?.unobserve(el);
-    // Settle the clock and items at `t`, then stop the clock so the open span closes.
-    v.tracker.setPaused(true, t);
+    // Never read since an in-page navigation opened it (nothing on the page changed and no tick came after it
+    // settled): read it now, but only if the document is still on this visit's page.
+    if (v.unsettled && pageState().key === v.key) refreshPageInfo(v);
+    if (v.title) lastRecordedTitle = v.title;
+    // Settle the items where the visit ends: after a long silence that is well before `t`, the moment someone came
+    // back. Then settle the clock at `t` (it stops at its idle cut-off by itself) so the open span closes.
+    settleAway(v, t, Math.min(t, endAt));
     v.clock.setVisible(false, t);
     v.ended = endAt;
     const engaged = v.clock.engagedMs(t);
@@ -469,7 +558,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     visit = null;
   }
 
-  function visitRecord(v: Visit, t: number): VisitRecord {
+  function visitRecord(v: Visit, t: number, b: RecordBase = base()): VisitRecord {
     const end = v.ended ?? t;
     const engaged = v.clock.engagedMs(t);
     const policy: TextPolicy = textPolicyFor(settings, v.domain, { adapter: !!v.adapter, article: v.pageType === 'article' });
@@ -479,7 +568,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     return stripUndefined({
       type: 'visit' as const,
       id: v.id,
-      ...base(),
+      ...b,
       source: opts.source,
       url: v.url,
       domain: v.domain,
@@ -509,7 +598,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     return v.arrival === 'chosen' || v.arrival === 'served' ? v.arrival : 'unknown';
   }
 
-  function itemRecord(v: Visit, snap: TrackedItem, st: ItemState): ItemRecord | null {
+  function itemRecord(v: Visit, snap: TrackedItem, st: ItemState, b: RecordBase = base()): ItemRecord | null {
     const blocked = snap.phase === 'blocked';
     const seen = snap.phase === 'seen' || (!blocked && st.forcedSeenAt !== undefined);
     if (!blocked && !seen) return null;
@@ -520,7 +609,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     return stripUndefined({
       type: 'item' as const,
       id: st.recordId,
-      ...base(),
+      ...b,
       visit_id: v.id,
       platform: v.adapter?.id ?? '',
       platform_item_id: snap.id,
@@ -546,23 +635,41 @@ export function createCollector(opts: CollectorOptions): Collector {
     return [r.kind, r.author, r.text, r.media_type, r.dwell_ms, r.max_visible_pct, r.action, r.blocked_by, r.arrival, r.saved_at, r.unsaved_at, r.url].join('\u0001');
   }
 
-  function emitItems(v: Visit, t: number, only?: string): void {
-    for (const snap of v.tracker.snapshot(t)) {
-      if (only !== undefined && snap.id !== only) continue;
-      const st = v.items.get(snap.id);
-      if (!st) continue;
-      const r = itemRecord(v, snap, st);
-      if (!r) continue;
-      const k = itemKey(r);
-      if (k === st.lastSent) continue;
-      st.lastSent = k;
-      emit(r);
-    }
+  function emitItem(v: Visit, id: string, st: ItemState, b: RecordBase): void {
+    const snap = v.tracker.get(id);
+    const r = snap ? itemRecord(v, snap, st, b) : null;
+    if (!r) return;
+    const k = itemKey(r);
+    if (k === st.lastSent) return;
+    st.lastSent = k;
+    emit(r);
   }
 
-  function emitSpans(v: Visit, t: number): void {
+  /**
+   * Emits the items whose record changed. `which` is one item's id, `all`, or `changed`: only the items the tracker or
+   * the page scan marked since the last heartbeat. A long feed leaves thousands of items behind that no longer change,
+   * and rebuilding each one's record every 15 s to find that out is the bulk of a heartbeat's work.
+   */
+  function emitItems(v: Visit, t: number, which: 'all' | 'changed' | { id: string }, b: RecordBase = base()): void {
+    if (typeof which === 'object') {
+      v.tracker.advance(t);
+      const st = v.items.get(which.id);
+      if (st) emitItem(v, which.id, st, b);
+      return;
+    }
+    const changed = v.tracker.takeChanged(t);
+    // Surface, arrival and settings (text policy, caps) go into every item's record: when one changes, all are looked at.
+    const basis = `${v.surface?.id ?? ''}|${v.arrival}`;
+    const all = which === 'all' || basis !== v.itemsBasis || settings !== v.itemsSettings;
+    v.itemsBasis = basis;
+    v.itemsSettings = settings;
+    for (const [id, st] of v.items) if (all || changed.has(id) || v.dirtyItems.has(id)) emitItem(v, id, st, b);
+    v.dirtyItems.clear();
+  }
+
+  function emitSpans(v: Visit, t: number, b: RecordBase = base()): void {
     for (const s of v.clock.drainClosedSpans(t)) {
-      const r: FocusSpanRecord = { type: 'focus_span', id: ulid(s.start), ...base(), visit_id: v.id, started_at: s.start, ended_at: s.end, kind: 'focused' };
+      const r: FocusSpanRecord = { type: 'focus_span', id: ulid(s.start), ...b, visit_id: v.id, started_at: s.start, ended_at: s.end, kind: 'focused' };
       emit(r);
     }
   }
@@ -573,12 +680,15 @@ export function createCollector(opts: CollectorOptions): Collector {
     if (!v) return;
     lastBeatAt = t;
     if (!v.ended) {
+      settleAway(v, t);
       refreshPageInfo(v);
       readMarkers(v);
       measureScroll(v);
       scanItems(t);
     }
     if (!v.seen) return;
+    // The same for every record of this heartbeat: built once.
+    const b = base();
     const engaged = v.clock.engagedMs(t);
     const changed = engaged > v.lastEngagedMs || v.maxScroll > v.lastScrollSent || !v.emitted;
     if (force || changed) {
@@ -586,10 +696,11 @@ export function createCollector(opts: CollectorOptions): Collector {
       v.lastScrollSent = v.maxScroll;
       v.lastHeartbeatAt = t;
       v.emitted = true;
-      emit(visitRecord(v, t));
+      emit(visitRecord(v, t, b));
     }
-    if (v.adapter) emitItems(v, t);
-    emitSpans(v, t);
+    // A forced heartbeat (the page is hidden or left, the host asked) looks at every item, so nothing is left unsent.
+    if (v.adapter) emitItems(v, t, force ? 'all' : 'changed', b);
+    emitSpans(v, t, b);
   }
 
   /** Re-evaluate exclusion, privacy, adapter, surface and URL; open/close visits as needed. */
@@ -606,6 +717,9 @@ export function createCollector(opts: CollectorOptions): Collector {
     }
     if (ps.key === currentKey) {
       if (visit) {
+        // A site with a definition changes its title as its pages load and move on; a visit an in-page navigation
+        // opened is read here for the first time, once it has settled.
+        if (visit.adapter || visit.unsettled) refreshPageInfo(visit);
         readMarkers(visit);
         updatePause(t);
         scanItems(t);
@@ -629,13 +743,21 @@ export function createCollector(opts: CollectorOptions): Collector {
     if (prev && lastClick?.itemId && lastClick.action === null && t - lastClick.at <= CLICK_NAV_MS && (cause === 'route' || cause === 'mutation')) {
       setAction(prev, lastClick.itemId, 'open', t, false);
     }
+    // Moving to a page that is not recorded: a title that appeared in the last second may already be that page's
+    // (some sites change the document before the address). The visit closes with the title it had before.
+    if (prev && ps.excluded && prev.titleAt !== undefined && t - prev.titleAt < ROUTE_SETTLE_MS) prev.title = prev.titleBefore ?? '';
     endVisit(t);
+    const navigated = cause === 'route' || cause === 'mutation';
+    // Leaving a page that is not recorded (a private one, a sign-in page): the document still carries its title.
+    // A title a recorded page on this document already had is the site's own, not that page's.
+    const stale = navigated && excludedReason !== null && doc.title && doc.title !== lastRecordedTitle ? doc.title : undefined;
     currentKey = ps.key;
     excludedReason = ps.excluded;
     const visitCause = cause === 'load' && firstLoad ? 'load' : 'route';
     firstLoad = false;
     if (ps.excluded) return;
-    openVisit(ps, visitCause, t);
+    openVisit(ps, visitCause, t, null, navigated);
+    if (visit && stale !== undefined) visit.staleTitle = stale;
   }
 
   // ── items ──
@@ -655,13 +777,18 @@ export function createCollector(opts: CollectorOptions): Collector {
         st = { recordId: ulid(t), kind: m.kind, action: 'none' };
         v.items.set(m.id, st);
       }
+      const [kind, author, text, media] = [st.kind, st.author, st.text, st.media_type];
       st.kind = m.kind || st.kind;
       if (m.author) st.author = m.author;
       if (m.text) st.text = m.text;
       if (m.media_type) st.media_type = m.media_type;
+      if (st.kind !== kind || st.author !== author || st.text !== text || st.media_type !== media) v.dirtyItems.add(m.id);
       if (prevId !== m.id) {
         v.elId.set(m.el, m.id);
         v.tracker.mount(m.id, { kind: st.kind, author: st.author, text: st.text, mediaType: st.media_type });
+        // A recycled element is already observed, and observing it again reports nothing: start over, so the new item
+        // gets its own first measurement instead of waiting for the next scroll.
+        if (prevId !== undefined) io?.unobserve(m.el);
         io?.observe(m.el);
       }
       // Quiet Feed: blocked iff the item or an ancestor carries data-ind-hidden.
@@ -673,6 +800,7 @@ export function createCollector(opts: CollectorOptions): Collector {
           if (v.tracker.get(m.id)?.phase === 'blocked') {
             st.blockedAt = t;
             st.blockedKind = hiddenBy.getAttribute('data-ind-kind') || undefined;
+            v.dirtyItems.add(m.id);
           }
         }
       }
@@ -700,7 +828,8 @@ export function createCollector(opts: CollectorOptions): Collector {
     st.action = action;
     const snap = v.tracker.get(id);
     if (snap && snap.phase !== 'seen' && snap.phase !== 'blocked' && st.forcedSeenAt === undefined) st.forcedSeenAt = t;
-    if (emitNow && visit === v) emitItems(v, t, id);
+    v.dirtyItems.add(id);
+    if (emitNow && visit === v) emitItems(v, t, { id });
   }
 
   /** A save: Quiet Feed's (recordSave), or a press on the site's own bookmark button. */
@@ -731,6 +860,7 @@ export function createCollector(opts: CollectorOptions): Collector {
     const v = visit;
     if (!v) return;
     const t = now();
+    settleAway(v, t);
     const vpFallback = (win.innerWidth || 0) * (win.innerHeight || 0);
     for (const e of entries) {
       const id = v.elId.get(e.target);
@@ -762,8 +892,11 @@ export function createCollector(opts: CollectorOptions): Collector {
       return;
     }
     if (v) {
+      // Before this input counts: if the clock had gone idle, the items stopped then, not now.
+      settleAway(v, t);
       v.clock.input(t);
       if (visible() && focused()) v.lastActiveAt = t;
+      if (away) updatePause(t);
     }
   }
 
@@ -877,6 +1010,15 @@ export function createCollector(opts: CollectorOptions): Collector {
     if (!started) return;
     const t = now();
     if (win.location.href !== lastHref) checkPage(t, 'route');
+    const v = visit;
+    if (v && !v.ended) {
+      // Looked for only once the idle cut-off is near: until then input alone keeps the items running.
+      if (t >= v.clock.idleAt() - 2 * TICK_MS && mediaPlaying()) lastMediaAt = t;
+      settleAway(v, t);
+      // A gap that was shorter than the idle cut-off is over: the items run again unless something else pauses them.
+      if (away && t <= quietAt(v)) updatePause(t);
+      if (v.unsettled) refreshPageInfo(v);
+    }
     if (t - lastBeatAt >= HEARTBEAT_MS) heartbeat(t, false);
   }
 
@@ -935,7 +1077,13 @@ export function createCollector(opts: CollectorOptions): Collector {
       listen(doc, 'visibilitychange', onVisibility, { capture: false, passive: true });
       listen(win, 'focus', () => setFocus(true));
       listen(win, 'blur', (e) => {
-        if (e.target === win || e.target === doc) setFocus(false);
+        if (e.target !== win && e.target !== doc) return;
+        // A click into an embedded frame (a video player, a comment box) blurs the window too, but the page still has
+        // the focus. The document knows which it was once the browser has moved the focus: ask it on the next task.
+        blurTimer ??= setTimeout(() => {
+          blurTimer = null;
+          if (started) setFocus(typeof doc.hasFocus === 'function' ? doc.hasFocus() : false);
+        }, 0);
       });
       listen(doc, 'click', onClick);
       listen(doc, 'auxclick', onClick);
@@ -1015,8 +1163,10 @@ export function createCollector(opts: CollectorOptions): Collector {
       mo = null;
       if (ticker !== null) clearInterval(ticker);
       if (mutationTimer !== null) clearTimeout(mutationTimer);
+      if (blurTimer !== null) clearTimeout(blurTimer);
       ticker = null;
       mutationTimer = null;
+      blurTimer = null;
       currentKey = '';
     },
 
@@ -1064,6 +1214,7 @@ export function createCollector(opts: CollectorOptions): Collector {
       const v = visit;
       const items: ItemRecord[] = [];
       if (v?.adapter) {
+        settleAway(v, t);
         for (const snap of v.tracker.snapshot(t)) {
           const st = v.items.get(snap.id);
           const r = st ? itemRecord(v, snap, st) : null;

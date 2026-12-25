@@ -39,6 +39,29 @@ describe('settings cache', () => {
     expect((await buf.all()).map((e) => (e.rec as { id: string }).id)).toEqual(['keep']);
   });
 
+  it.each([
+    ['a sign-in page', () => new Response('<!doctype html><title>Sign in</title>', { status: 200, headers: { 'content-type': 'text/html' } })],
+    ['an empty body', () => new Response('', { status: 200 })],
+    ['JSON that is not settings', () => json(200, { ok: true })],
+    ['null', () => json(200, null)],
+    [
+      'settings from another origin after a redirect',
+      () => {
+        const res = json(200, { version: 9 });
+        Object.defineProperty(res, 'redirected', { value: true });
+        Object.defineProperty(res, 'url', { value: 'https://login.example/settings' });
+        return res;
+      },
+    ],
+  ])('200 with %s is a settings error, not a crash, and the cache is kept', async (_name, reply) => {
+    const db = freshDb();
+    await refreshSettings({ db, fetch: fakeFetch(() => json(200, { version: 3 }, { etag: '"x"' })).fetch, config, now: () => 1 });
+    const out = await refreshSettings({ db, fetch: fakeFetch(reply).fetch, config, now: () => 2 });
+    expect(out.kind).toBe('error');
+    if (out.kind === 'error') expect(out.error).toMatch(/^settings: .*not as Rot Report/);
+    expect(await loadSettings(db)).toMatchObject({ settings: { version: 3 }, etag: '"x"', fetchedAt: 1 });
+  });
+
   it('401 and errors are reported, the cache is kept', async () => {
     const db = freshDb();
     const ok = fakeFetch(() => json(200, { version: 3 }, { etag: '"x"' }));

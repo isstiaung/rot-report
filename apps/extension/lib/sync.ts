@@ -1,11 +1,12 @@
 // Upload: POST /ingest in batches (spec/api.md "Ingest").
-//   200 → drop what was sent (accepted and per-record rejected alike: rejected ones would fail forever)
+//   200 with the server's JSON → drop what was sent (accepted and per-record rejected alike: rejected ones would fail forever)
+//   200 with anything else, or from another origin after a redirect → not the server: keep the buffer, back off
 //   401 → stop and ask the user to pair again
 //   413 → split the batch; a single record that is still too large is dropped
 //   429 / 5xx / network → keep the buffer, back off 30 s doubling to 30 min
 import type { CaptureRecord } from '@rot-report/core';
 import type { RecordBuffer } from './buffer';
-import { apiUrl, authHeaders, errorFrom, HttpError, plainNetworkError, type Fetch } from './http';
+import { apiUrl, authHeaders, errorFrom, HttpError, NOT_THE_API, plainNetworkError, redirectedAway, type Fetch } from './http';
 import type { Config, SyncStatus } from './types';
 
 export const BACKOFF_BASE_MS = 30_000;
@@ -36,8 +37,18 @@ export type SyncOutcome =
 class Unauthorized extends Error {}
 
 interface IngestResponse {
-  accepted?: number;
+  accepted: number;
   rejected?: { id: string; reason: string }[];
+}
+
+/** The server's answer to POST /ingest (spec/api.md): a JSON object with a numeric `accepted`. */
+async function ingestReply(res: Response): Promise<IngestResponse | null> {
+  try {
+    const body = (await res.json()) as IngestResponse | null;
+    return body && typeof body === 'object' && typeof body.accepted === 'number' ? body : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function syncOnce(d: SyncDeps, opts: { force?: boolean } = {}): Promise<SyncOutcome> {
@@ -71,14 +82,12 @@ export async function syncOnce(d: SyncDeps, opts: { force?: boolean } = {}): Pro
       return;
     }
     if (!res.ok) throw await errorFrom(res);
-    let body: IngestResponse = {};
-    try {
-      body = (await res.json()) as IngestResponse;
-    } catch {
-      /* tolerate an empty body */
-    }
-    accepted += body.accepted ?? records.length - (body.rejected?.length ?? 0);
-    if (body.rejected?.length) rejected.push(...body.rejected);
+    // A 200 is not proof the server took the batch: a sign-in page after a redirect, a parked domain and a proxy's
+    // block page all answer 200. Only the server's own JSON is; anything else keeps the records for the next try.
+    const body = redirectedAway(res, config!) ? null : await ingestReply(res);
+    if (!body) throw new HttpError(res.status, undefined, NOT_THE_API);
+    accepted += body.accepted;
+    if (Array.isArray(body.rejected)) rejected.push(...body.rejected);
     await d.buffer.ack(sent);
   }
 

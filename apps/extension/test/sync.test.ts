@@ -51,6 +51,42 @@ describe('syncOnce', () => {
     expect(t.status().lastRejected?.[0]?.reason).toBe('text_over_cap');
   });
 
+  it.each([
+    ['a sign-in page', () => new Response('<!doctype html><title>Sign in</title>', { status: 200, headers: { 'content-type': 'text/html' } })],
+    ['an empty body', () => new Response('', { status: 200 })],
+    ['JSON that is not the server’s', () => json(200, { ok: true })],
+    ['a JSON list', () => json(200, [1, 2])],
+    ['null', () => json(200, null)],
+    ['a count that is not a number', () => json(200, { accepted: '2' })],
+  ])('200 with %s is not an upload: the buffer is kept and it backs off', async (_name, reply) => {
+    const t = setup(reply);
+    await t.buffer.add(many(3));
+    const out = await syncOnce(t.deps);
+    expect(out).toMatchObject({ kind: 'error', retryInMs: 30_000 });
+    if (out.kind === 'error') expect(out.error).toMatch(/not as Rot Report/);
+    expect(await t.buffer.count()).toBe(3);
+    expect(t.status()).toMatchObject({ failures: 1, nextAttemptAt: 1_000_000 + 30_000 });
+    expect(t.status().lastSyncAt).toBeUndefined();
+    expect(t.status().needsRepair).toBeUndefined();
+  });
+
+  it('200 from another origin after a redirect is not an upload, even with the right JSON; a redirect on the server itself is', async () => {
+    const from = (url: string) => () => {
+      const res = json(200, { accepted: 3, rejected: [] });
+      Object.defineProperty(res, 'redirected', { value: true });
+      Object.defineProperty(res, 'url', { value: url });
+      return res;
+    };
+    const away = setup(from('https://login.example/ingest'));
+    await away.buffer.add(many(3));
+    expect(await syncOnce(away.deps)).toMatchObject({ kind: 'error' });
+    expect(await away.buffer.count()).toBe(3);
+    const same = setup(from('https://rr.example/v2/ingest'));
+    await same.buffer.add(many(3));
+    expect(await syncOnce(same.deps)).toMatchObject({ kind: 'ok', accepted: 3 });
+    expect(await same.buffer.count()).toBe(0);
+  });
+
   it('401: stops, keeps the buffer, flags re-pair, and does not retry', async () => {
     const t = setup(() => json(401, { error: 'unauthorized' }));
     await t.buffer.add(many(3));

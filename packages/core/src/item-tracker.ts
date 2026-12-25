@@ -57,6 +57,8 @@ export function isVisibleEnough(v: Visibility, frac: number): [boolean, number] 
 export class ItemTracker {
   private items = new Map<string, TrackedItem>();
   private paused = false;
+  /** Items whose phase, dwell, visibility or meta may have changed since `takeChanged` last ran. */
+  private changed = new Set<string>();
 
   constructor(private t: ItemThresholds = DEFAULT_ITEM_THRESHOLDS) {}
 
@@ -70,6 +72,7 @@ export class ItemTracker {
       it.meta = { ...meta, ...stripEmpty(it.meta) };
     }
     it.mounts++;
+    this.changed.add(id);
     return it;
   }
 
@@ -80,6 +83,7 @@ export class ItemTracker {
     if (it.phase === 'seen') return; // already seen before it was hidden: keep it as seen
     it.phase = 'blocked';
     it.blockedBy = filterId;
+    this.changed.add(id);
     it.isVisible = false;
     it.visibleSince = undefined;
   }
@@ -97,6 +101,7 @@ export class ItemTracker {
   observe(id: string, v: Visibility, now: number): void {
     const it = this.items.get(id);
     if (!it || it.phase === 'blocked') return;
+    this.changed.add(id);
     this.settle(it, now);
     const [vis, pct] = isVisibleEnough(v, this.t.visibleFrac);
     it.maxVisiblePct = Math.max(it.maxVisiblePct, Math.round(pct));
@@ -131,16 +136,33 @@ export class ItemTracker {
     this.paused = paused;
   }
 
-  /** Bring every item up to `now` (promote holds to seen, accrue dwell) and return a snapshot. */
-  snapshot(now: number): TrackedItem[] {
+  /** Bring every item up to `now` (promote holds to seen, accrue dwell) without copying anything. */
+  advance(now: number): void {
     for (const it of this.items.values()) this.settle(it, now);
     for (const it of this.items.values()) {
       if (it.dwellFrom !== undefined) {
         it.dwellMs += now - it.dwellFrom;
         it.dwellFrom = now;
+        this.changed.add(it.id);
       }
     }
+  }
+
+  /** `advance`, then a copy of every item. */
+  snapshot(now: number): TrackedItem[] {
+    this.advance(now);
     return [...this.items.values()].map((it) => ({ ...it, meta: { ...it.meta } }));
+  }
+
+  /**
+   * `advance`, then the ids of the items that may have changed since this was last called (read them with `get`).
+   * A long feed leaves thousands of items behind that no longer change: a host need not look at them again.
+   */
+  takeChanged(now: number): Set<string> {
+    this.advance(now);
+    const ids = this.changed;
+    this.changed = new Set();
+    return ids;
   }
 
   get(id: string): TrackedItem | undefined {
@@ -154,6 +176,7 @@ export class ItemTracker {
     if (now >= seenAt) {
       it.phase = 'seen';
       it.firstSeenAt = seenAt;
+      this.changed.add(it.id);
       it.dwellMs += this.t.seenAfterMs; // the hold counts as dwell
       it.dwellFrom = seenAt;
       it.visibleSince = undefined;
@@ -165,6 +188,7 @@ export class ItemTracker {
     if (it.dwellFrom !== undefined) {
       it.dwellMs += Math.max(0, now - it.dwellFrom);
       it.dwellFrom = undefined;
+      this.changed.add(it.id);
     }
   }
 }
