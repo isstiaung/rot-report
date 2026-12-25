@@ -43,4 +43,4 @@ x.com and twitter.com, desktop and mobile web layouts (mobile below 700 px).
 - **Fixtures:**
   1. Capture with the probe extension's snap button, logged in, on each surface, at desktop and phone width.
   2. Turn the text scrub off for X's own labels, or fix them by hand (`Ad`, `reposted`, `Pinned`, tab names).
-  3. Run `npm test -w @info-diet/core -- sites/x`.
+  3. Run `npm test -w @rot-report/core -- sites/x`.

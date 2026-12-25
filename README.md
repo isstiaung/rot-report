@@ -38,7 +38,7 @@ You need a Cloudflare account on the Workers Paid plan with a domain on it. [doc
 - `apps/server`: a Cloudflare Worker with the dashboard, the weekly email, labelling, backups and the connection for Claude.
 - [docs/PRD.md](docs/PRD.md): what it does and why. [spec/](spec/): the record format, the API, site definitions and signing.
 
-Tests: `npm test -w @info-diet/core`, `cd apps/extension && npm test && npm run verify`, `cd apps/server && npm test && npm run e2e`. CI runs all of them except the checks against live sites.
+Tests: `npm test -w @rot-report/core`, `cd apps/extension && npm test && npm run verify`, `cd apps/server && npm test && npm run e2e`. CI runs all of them except the checks against live sites.
 
 ## Contributing, security, licence
 

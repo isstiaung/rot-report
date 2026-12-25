@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { domainOf, semverLte } from '@info-diet/core';
+import { domainOf, semverLte } from '@rot-report/core';
 import { Db } from '../../lib/idb';
 import { $, applyTheme, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtDuration, lastLayout, openOptions, openUrl, saveLayout, syncNow, type Pill } from '../../lib/page';
 import { localSummaries, type Summary } from '../../lib/rollup';

@@ -1,4 +1,4 @@
-import type { FocusSpanRecord, ItemRecord, VisitRecord } from '@info-diet/core';
+import type { FocusSpanRecord, ItemRecord, VisitRecord } from '@rot-report/core';
 import { Db } from '../lib/idb';
 
 let n = 0;

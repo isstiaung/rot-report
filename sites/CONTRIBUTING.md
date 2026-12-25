@@ -40,13 +40,13 @@ List every item in document order. For long pages, list a few and add `"min_item
 ## 4. Add the test
 ```ts
 // sites/<id>/site.test.ts
-import { siteFixtureSuite } from '@info-diet/core/harness';
+import { siteFixtureSuite } from '@rot-report/core/harness';
 import hooks from './hooks'; // only if you have hooks
 import def from './site.json';
 
 siteFixtureSuite(import.meta.dirname, def, hooks);
 ```
-Run it with `npm test -w @info-diet/core -- sites/<id>`. The suite:
+Run it with `npm test -w @rot-report/core -- sites/<id>`. The suite:
 - validates `site.json`;
 - checks that there are desktop and mobile fixtures;
 - runs the adapter over each fixture and compares the result with its expected file;

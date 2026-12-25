@@ -1,7 +1,7 @@
 // Local rollup for the popup: today and this week for this device. Device tokens can't read the
 // server, so the service worker keeps a compact copy of what it saw (separate from the upload
 // buffer, which empties on every sync). Rows older than 15 days are pruned.
-import type { Arrival, CaptureRecord, ReadState } from '@info-diet/core';
+import type { Arrival, CaptureRecord, ReadState } from '@rot-report/core';
 import type { Db } from './idb';
 import { reqP, txDone } from './idb';
 import { localDay, mergeKey, recordTime } from './merge';

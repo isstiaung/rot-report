@@ -25,7 +25,7 @@ export function readPublicKeys() {
 /** Rewrite src/definitions-public-key.ts if it changed. */
 export function writePublicKeyTs({ current, next } = readPublicKeys()) {
   const list = [current, next].filter((k) => k && k !== PLACEHOLDER && VALID.test(k));
-  const ts = `// Generated from sites/definitions-public-key.txt (+ -next.txt) by \`npm run build -w @info-diet/core\`
+  const ts = `// Generated from sites/definitions-public-key.txt (+ -next.txt) by \`npm run build -w @rot-report/core\`
 // (and by scripts/definitions/keys-create.mjs). Do not edit by hand.
 export const DEFINITIONS_PUBLIC_KEY = '${current}';
 /** Every key a manifest signature is checked against: the current key, then the next one (spec/signing.md). */

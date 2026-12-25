@@ -1,9 +1,9 @@
 # Collector API (page side)
 
-`@info-diet/core` exposes one entry point for hosts: the extension content script (ES module import) and Quiet Feed's WebView (the IIFE build, global `RotReportCollector`). Core touches only the page: no storage, no network, no extension APIs.
+`@rot-report/core` exposes one entry point for hosts: the extension content script (ES module import) and Quiet Feed's WebView (the IIFE build, global `RotReportCollector`). Core touches only the page: no storage, no network, no extension APIs.
 
 ```ts
-import { createCollector } from '@info-diet/core';
+import { createCollector } from '@rot-report/core';
 
 const collector = createCollector({
   source: 'extension',                    // or 'quietfeed-android'

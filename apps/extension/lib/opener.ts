@@ -1,7 +1,7 @@
 // Click origin (PRD §6.4): a link clicked inside a feed item. The page it opens inherits the
 // item's arrival, so the content script reports the item to the service worker, which hands it to
 // the new page's content script as `hints.openerItem`.
-import { Adapter, SERVED_KINDS, type Arrival, type HooksMap } from '@info-diet/core';
+import { Adapter, SERVED_KINDS, type Arrival, type HooksMap } from '@rot-report/core';
 import type { OpenerItem, SiteDefinition } from './types';
 
 interface DebugLike {

@@ -15,7 +15,7 @@ A pull request that contains a real signed-in capture will be closed and its bra
 ## Before you open a pull request
 
 ```sh
-npm ci && npm test -w @info-diet/core && npm run check -w @info-diet/core
+npm ci && npm test -w @rot-report/core && npm run check -w @rot-report/core
 cd apps/extension && npm ci && npm test
 cd ../server && npm ci && npm run check && npm test
 ```

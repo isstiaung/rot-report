@@ -1,9 +1,9 @@
 /**
  * Shared fixture harness for `sites/<id>/site.test.ts` (spec/fixtures.md). Test-only: uses node:fs, happy-dom
- * and vitest, so it is exported as `@info-diet/core/harness` and never bundled into the collector.
+ * and vitest, so it is exported as `@rot-report/core/harness` and never bundled into the collector.
  *
  *   // sites/<id>/site.test.ts
- *   import { siteFixtureSuite } from '@info-diet/core/harness';
+ *   import { siteFixtureSuite } from '@rot-report/core/harness';
  *   import def from './site.json';
  *   siteFixtureSuite(import.meta.dirname, def);
  */

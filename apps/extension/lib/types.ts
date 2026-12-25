@@ -1,5 +1,5 @@
 // Shapes shared by the service worker, the content script and the extension pages.
-import type { Arrival, CaptureRecord, DeviceSettings as CoreDeviceSettings, SiteDefinition } from '@info-diet/core';
+import type { Arrival, CaptureRecord, DeviceSettings as CoreDeviceSettings, SiteDefinition } from '@rot-report/core';
 
 /** spec/api.md "Settings (device cache)". Every field may be missing on the wire; core fills defaults. */
 export type DeviceSettings = Partial<CoreDeviceSettings>;

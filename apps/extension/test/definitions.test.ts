@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalJson, sha256Hex, type DefinitionsManifest as Manifest } from '@info-diet/core';
+import { canonicalJson, sha256Hex, type DefinitionsManifest as Manifest } from '@rot-report/core';
 import { effectiveDefinitions, loadDefsState, newer, updateDefinitions, type DefsDeps } from '../lib/definitions';
 import type { Config, SiteDefinition } from '../lib/types';
 import { fakeFetch, freshDb, json } from './helpers';

@@ -1,6 +1,6 @@
 // The upload buffer: one row per merge key, merged locally (merge.ts). Rows carry a revision so
 // an upload only deletes what it actually sent: a heartbeat that lands mid-upload survives.
-import type { CaptureRecord } from '@info-diet/core';
+import type { CaptureRecord } from '@rot-report/core';
 import type { Db } from './idb';
 import { reqP, txDone } from './idb';
 import { mergeKey, mergeRecord } from './merge';

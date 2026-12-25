@@ -17,7 +17,7 @@ export default defineConfig({
   // packages/core and sites/* are plain source in the monorepo checkout; the extension
   // bundles them through relative paths, so `npm ci` here needs no root workspace install.
   alias: {
-    '@info-diet/core': here('../../packages/core/src/index.ts'),
+    '@rot-report/core': here('../../packages/core/src/index.ts'),
   },
   vite: () => ({
     server: { fs: { allow: [here('../..')] } },

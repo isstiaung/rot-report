@@ -5,7 +5,7 @@
 // is about the past), except `visit` tombstones, which name one visit and cover it whenever its
 // records arrive. Items and focus spans carry no domain, so `domain` tombstones reach them
 // through their visit (`visitDomain` lookup).
-import type { CaptureRecord } from '@info-diet/core';
+import type { CaptureRecord } from '@rot-report/core';
 import { localDay, recordTime } from './merge';
 import type { Tombstone } from './types';
 

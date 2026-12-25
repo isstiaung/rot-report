@@ -96,7 +96,7 @@ npm run definitions:publish -- --execute --db rotreport
 Build it yourself:
 
 ```sh
-RELEASE=1 npm run build -w @info-diet/core   # refuses to build without your public key
+RELEASE=1 npm run build -w @rot-report/core   # refuses to build without your public key
 cd apps/extension && npm run zip             # .output/*.zip
 ```
 

@@ -2,7 +2,7 @@
 // tags, and the tab/window/navigation signals the content scripts can't see themselves.
 // entrypoints/background.ts wires browser events to the methods here.
 import { browser } from 'wxt/browser';
-import { deviceTimeZone, exclusionReason, SCHEMA_VERSION, ulid, type CaptureRecord, type FocusSpanRecord } from '@info-diet/core';
+import { deviceTimeZone, exclusionReason, SCHEMA_VERSION, ulid, type CaptureRecord, type FocusSpanRecord } from '@rot-report/core';
 import { RecordBuffer } from './buffer';
 import { BUNDLED_DEFINITIONS, CORE_VERSION, PUBLIC_KEYS } from './bundled';
 import { effectiveDefinitions, loadDefsState, updateDefinitions } from './definitions';

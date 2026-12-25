@@ -8,7 +8,7 @@ import {
   verifyDefinitionUpdate,
   type DefinitionsManifest,
   type SiteDefinition,
-} from '@info-diet/core';
+} from '@rot-report/core';
 import { apiUrl, authHeaders, errorFrom, errStr, HttpError, type Fetch } from './http';
 import type { Db } from './idb';
 import type { ActiveDefinition, Config } from './types';

@@ -1,6 +1,6 @@
 // Local mirror of the server merge rules (spec/records.md "Server merge rules"), so the buffer
 // holds one row per merge key and always the most complete state, whatever order sends arrive in.
-import type { CaptureRecord, FocusSpanRecord, ItemRecord, VisitRecord } from '@info-diet/core';
+import type { CaptureRecord, FocusSpanRecord, ItemRecord, VisitRecord } from '@rot-report/core';
 
 export function mergeKey(r: CaptureRecord): string {
   switch (r.type) {

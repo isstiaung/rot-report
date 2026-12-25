@@ -3,7 +3,7 @@
 //   401 → stop and ask the user to pair again
 //   413 → split the batch; a single record that is still too large is dropped
 //   429 / 5xx / network → keep the buffer, back off 30 s doubling to 30 min
-import type { CaptureRecord } from '@info-diet/core';
+import type { CaptureRecord } from '@rot-report/core';
 import type { RecordBuffer } from './buffer';
 import { apiUrl, authHeaders, errorFrom, HttpError, plainNetworkError, type Fetch } from './http';
 import type { Config, SyncStatus } from './types';

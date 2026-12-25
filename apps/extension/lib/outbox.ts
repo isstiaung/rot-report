@@ -1,7 +1,7 @@
 // The content script's way out: records from the collector wait here for up to a second and go to the service
 // worker in one message. A message that fails (the worker restarting) is put back and sent again by itself, so a
 // record such as a save doesn't wait for the page's next record to carry it along.
-import type { CaptureRecord } from '@info-diet/core';
+import type { CaptureRecord } from '@rot-report/core';
 
 /** Batches wait this long while the page is visible. */
 export const FLUSH_AFTER_MS = 1000;

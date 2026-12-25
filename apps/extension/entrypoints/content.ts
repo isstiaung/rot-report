@@ -2,7 +2,7 @@
 // service worker. Exclusions are applied inside the collector; obviously excluded hosts are
 // skipped here first so they cost nothing.
 import { browser } from 'wxt/browser';
-import { createCollector, exclusionReason } from '@info-diet/core';
+import { createCollector, exclusionReason } from '@rot-report/core';
 import { bundledHooks } from '../../../sites/index';
 import { openerFromClick } from '../lib/opener';
 import { createOutbox } from '../lib/outbox';

@@ -22,7 +22,7 @@ A release build must bundle the real definitions public key, or remote site upda
      -> private key at ~/.config/rotreport/definitions-signing.key (0600, never commit it)
      -> public key written to sites/definitions-public-key.txt
   2. commit sites/definitions-public-key.txt
-  3. RELEASE=1 npm run build -w @info-diet/core
+  3. RELEASE=1 npm run build -w @rot-report/core
 `);
   process.exit(1);
 }
