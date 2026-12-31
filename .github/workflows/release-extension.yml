@@ -1,12 +1,14 @@
-# Builds the browser extension and publishes it as a GitHub release asset.
-# Push a tag ext-v<version> on a commit that is on main; the version must match apps/extension/package.json.
+# Builds the browser extension and publishes it as a GitHub release asset, with a .sha256 file beside the zip.
+# Push a tag ext-v<version> on a commit that is on main and whose three CI checks passed; the version must match
+# apps/extension/package.json.
 # Install on Brave: download the zip from the release, unzip, Load unpacked (apps/extension/README.md).
 #
 # Two jobs on purpose. `build` installs and runs every dependency, so it gets a read-only token and nothing else.
 # `publish` holds the token that can write releases and runs no project code: it only uploads the zip `build` made.
 #
-# Before tagging, check locally: HEAD is origin/main and the tag's version matches package.json. Tags cannot be deleted
-# or moved in this repository, so a tag this workflow refuses uses up that version number.
+# Before tagging, check locally: HEAD is origin/main, its three CI checks are green, and the tag's version matches
+# package.json. Tags cannot be deleted or moved in this repository, so a tag this workflow refuses uses up that
+# version number.
 #
 # "Run workflow" (workflow_dispatch) builds the zip without publishing anything: a way to test this file.
 name: Release extension
@@ -22,6 +24,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read # to read the tagged commit's CI results, nothing more
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -38,6 +43,23 @@ jobs:
           sha="$(git rev-parse 'HEAD^{commit}')"
           git rev-list --first-parent refs/remotes/origin/main > "$RUNNER_TEMP/main.txt"
           grep -qxF "$sha" "$RUNNER_TEMP/main.txt" || { echo "::error::Tag $GITHUB_REF_NAME points at $sha, which is not on main. Not releasing."; exit 1; }
+
+      # The three jobs of ci.yml must each have finished green on the tagged commit. Only results reported by GitHub
+      # Actions count, and for a job that ran more than once, the newest run decides.
+      - name: Refuse a commit whose checks have not passed
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$(git rev-parse 'HEAD^{commit}')"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?per_page=100" --paginate --jq '.check_runs[]' > "$RUNNER_TEMP/runs.jsonl"
+          bad=0
+          for name in "Core, site definitions, scripts" "Extension" "Server"; do
+            got="$(jq -rs --arg n "$name" '[.[] | select(.name == $n and .app.slug == "github-actions")] | sort_by(.started_at) | last | if . == null then "missing" elif .status != "completed" then .status else .conclusion end' "$RUNNER_TEMP/runs.jsonl")"
+            echo "$name: $got"
+            test "$got" = "success" || bad=1
+          done
+          test "$bad" = 0 || { echo "::error::Not every CI check passed on $sha. Not releasing."; exit 1; }
 
       - name: Check tag matches package version
         if: github.ref_type == 'tag'
@@ -56,13 +78,20 @@ jobs:
         run: |
           npm ci
           npm run zip
-          ls -la .output
-          sha256sum .output/*.zip
+          cd .output
+          for z in *.zip; do
+            unzip -l "$z" LICENSE > /dev/null || { echo "::error::$z does not carry the project's LICENSE"; exit 1; }
+            sha256sum "$z" > "$z.sha256"
+          done
+          ls -la
+          cat *.sha256
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: extension-zip
-          path: apps/extension/.output/*.zip
+          path: |
+            apps/extension/.output/*.zip
+            apps/extension/.output/*.zip.sha256
           include-hidden-files: true # .output is a dot folder, which the upload skips unless told otherwise
           if-no-files-found: error
           retention-days: 7
@@ -84,7 +113,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum zip/*.zip
-          gh release create "$GITHUB_REF_NAME" zip/*.zip --repo "$GITHUB_REPOSITORY" --verify-tag \
+          cd zip
+          sha256sum --check *.sha256
+          gh release create "$GITHUB_REF_NAME" *.zip *.zip.sha256 --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" \
             --notes "Unzip, then load the folder as an unpacked extension (Brave desktop: brave://extensions → Developer mode → Load unpacked; Brave on Android: see apps/extension/README.md)."

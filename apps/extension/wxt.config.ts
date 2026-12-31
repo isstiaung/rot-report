@@ -39,4 +39,10 @@ export default defineConfig({
   zip: {
     artifactTemplate: 'rot-report-{{version}}-{{browser}}.zip',
   },
+  // The project's licence travels inside every build, beside the font's own (fonts/OFL-Archivo.txt).
+  hooks: {
+    'build:publicAssets'(_wxt, files) {
+      files.push({ absoluteSrc: here('../../LICENSE'), relativeDest: 'LICENSE' });
+    },
+  },
 });
