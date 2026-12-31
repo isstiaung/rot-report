@@ -1,0 +1,25 @@
+{
+  "layout": "desktop",
+  "surface": "ig:profile",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "DScccccccc1",
+      "kind": "post",
+      "text_prefix": "May be an image of 2 people",
+      "text_stand_in": true
+    },
+    {
+      "platform_item_id": "DScccccccc2",
+      "kind": "reel",
+      "text": ""
+    },
+    {
+      "platform_item_id": "DScccccccc3",
+      "kind": "post",
+      "text_prefix": "A hand-drawn map",
+      "text_stand_in": true
+    }
+  ]
+}

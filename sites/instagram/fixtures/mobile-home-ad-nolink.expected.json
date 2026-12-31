@@ -1,0 +1,22 @@
+{
+  "layout": "mobile",
+  "surface": "ig:home",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "DSaaaaaaaa1",
+      "kind": "post",
+      "author": "friend_one",
+      "text_prefix": "xxxxxx xx xx",
+      "media_type": "image"
+    },
+    {
+      "platform_item_id": "ad:brand_shop",
+      "kind": "ad",
+      "author": "brand_shop",
+      "text_prefix": "xxxx xxx xxx",
+      "media_type": "video"
+    }
+  ]
+}

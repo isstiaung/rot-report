@@ -1,0 +1,69 @@
+{
+  "layout": "desktop",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "186900000000000010",
+      "kind": "post",
+      "author": "user1",
+      "media_type": "text"
+    },
+    {
+      "platform_item_id": "186900000000000021",
+      "kind": "quote",
+      "author": "user2",
+      "media_type": "image"
+    },
+    {
+      "platform_item_id": "186900000000000030",
+      "kind": "post",
+      "author": "user3",
+      "media_type": "link"
+    },
+    {
+      "platform_item_id": "186900000000000041",
+      "kind": "post",
+      "author": "user4",
+      "media_type": "video"
+    },
+    {
+      "platform_item_id": "186900000000000050",
+      "kind": "repost",
+      "author": "user5",
+      "media_type": "text"
+    }
+  ],
+  "clicks": [
+    {
+      "selector": "[data-engagement-action='bookmark'] button, [data-engagement-action='bookmark'] button svg",
+      "item": "186900000000000010",
+      "action": "unsave"
+    },
+    {
+      "selector": "[data-engagement-action='bookmark'] button, [data-engagement-action='bookmark'] button svg",
+      "item": "186900000000000021",
+      "action": "unsave"
+    },
+    {
+      "selector": "[data-engagement-action='bookmark'] button, [data-engagement-action='bookmark'] button svg",
+      "item": "186900000000000030",
+      "action": "unsave"
+    },
+    {
+      "selector": "[data-engagement-action='bookmark'] button, [data-engagement-action='bookmark'] button svg",
+      "item": "186900000000000041",
+      "action": "unsave"
+    },
+    {
+      "selector": "[data-engagement-action='bookmark'] button, [data-engagement-action='bookmark'] button svg",
+      "item": "186900000000000050",
+      "action": "save"
+    },
+    {
+      "selector": "[data-engagement-action='like'] button",
+      "item": "186900000000000010",
+      "action": "like"
+    }
+  ]
+}

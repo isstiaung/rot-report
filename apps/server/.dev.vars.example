@@ -1,0 +1,9 @@
+# Local only. DEV_IDENTITY is ignored unless the request host is localhost.
+DEV_IDENTITY=dev@localhost
+PUBLIC_ORIGIN=http://localhost:8787
+ACCESS_TEAM_DOMAIN=
+ALLOWED_EMAILS=dev@localhost
+EMAIL_TO=you@example.com
+# Leave empty locally: the written weekly summary stays off. Never needed for tests.
+# (Sorting does not use this key by default: it uses the Workers AI binding, which calls your real Cloudflare account.)
+ANTHROPIC_API_KEY=

@@ -1,0 +1,317 @@
+/* Archivo, bundled (public/fonts, SIL Open Font License 1.1): no system fonts, no requests anywhere else. */
+@font-face {
+  font-family: 'Archivo';
+  src: url('/fonts/archivo.woff2') format('woff2');
+  font-weight: 400 900;
+  font-stretch: 62% 100%;
+  font-style: normal;
+  font-display: swap;
+}
+/* Stand-ins while it loads (a moment, from the extension's own files), scaled to its width so nothing moves when it arrives. */
+@font-face {
+  font-family: 'Archivo Fallback';
+  src: local('Arial'), local('ArialMT');
+  font-weight: 400 599;
+  size-adjust: 97.9%;
+  ascent-override: 89.68%;
+  descent-override: 21.45%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Archivo Fallback';
+  src: local('Arial Bold'), local('Arial-BoldMT');
+  font-weight: 600 900;
+  size-adjust: 97.8%;
+  ascent-override: 89.77%;
+  descent-override: 21.47%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Archivo Title Fallback';
+  src: local('Arial Bold'), local('Arial-BoldMT');
+  font-weight: 400 900;
+  size-adjust: 89%;
+  ascent-override: 98.65%;
+  descent-override: 23.6%;
+  line-gap-override: 0%;
+}
+
+/* Theme tokens: the same names and values as the dashboard's CSS in apps/server/src/dashboard.ts
+   (apps/server/scripts/contrast.mjs checks both, and the contrast of every pair). public/layout.js sets
+   <html data-theme> to auto, light or dark before the first paint. */
+:root {
+  color-scheme: light dark;
+  --packet: light-dark(#ffffff, #121212);
+  --panel: light-dark(#ffffff, #121212);
+  --ink: light-dark(#000000, #f2f2f2);
+  --muted: light-dark(#454545, #bdbdbd);
+  --faint: light-dark(#666666, #9e9e9e);
+  --rule: light-dark(#000000, #f2f2f2);
+  --hair: light-dark(#d4d4d4, #3d3d3d);
+  --track: light-dark(#ececec, #2a2a2a);
+  --field: light-dark(#ffffff, #121212);
+  --control: light-dark(#000000, #f2f2f2);
+  --chosen: light-dark(#000000, #f2f2f2);
+  --on-chosen: light-dark(#ffffff, #121212);
+  --served: light-dark(#858585, #8f8f8f);
+  --hidden: light-dark(#6e6e6e, #8a8a8a);
+  --unknown: light-dark(#c4c4c4, #4d4d4d);
+  --redirect: light-dark(#5c5c5c, #a8a8a8);
+  --focus: light-dark(#0072b2, #5ab0f0);
+  --good: light-dark(#1d7347, #6fd39d);
+  --off: light-dark(#8a4510, #f4b076);
+  --warn: light-dark(#6b4a00, #f3d38a);
+  --warn-bg: light-dark(#f6e7b8, #3a2f12);
+  --danger: light-dark(#b3261e, #ff9a8f);
+  --g-social: light-dark(#cc79a7, #e3a2c8);
+  --g-news: light-dark(#d55e00, #ff8f45);
+  --g-tech: light-dark(#0072b2, #4da8e6);
+  --g-learn: light-dark(#009e73, #33c49b);
+  --g-fun: light-dark(#e69f00, #f0e442);
+  --g-money: light-dark(#56b4e9, #8fd0f5);
+  --g-other: light-dark(#7a7a7a, #9a9a9a);
+  --g-unset: light-dark(#c4c4c4, #4d4d4d);
+  --label-paper: #ffffff;
+  --label-ink: #000000;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+}
+:root {
+  --font-ui: 'Archivo', 'Archivo Fallback', sans-serif;
+  --font-title: 'Archivo', 'Archivo Title Fallback', sans-serif;
+  /* The extension's pages are small and dense: they read at the dashboard's small size. */
+  --text-caption: 12px;
+  --text-small: 13px;
+  --text-body: 14px;
+  --text-h2: 15px;
+  --text-h1: 18px;
+  --radius: 0;
+  --radius-card: 0;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  /* Each page sets its own max-width inline; centre it on wide windows (this sheet loads after the inline style). */
+  margin: 0 auto;
+  /* Opened as a tab on a phone, the page can be drawn edge to edge (viewport-fit=cover): keep the content off the
+     notch in landscape and above the gesture bar. All four are 12 px wherever there is no inset. */
+  padding: var(--space-3) max(var(--space-3), env(safe-area-inset-right, 0px)) calc(var(--space-3) + env(safe-area-inset-bottom, 0px)) max(var(--space-3), env(safe-area-inset-left, 0px));
+  font: 400 var(--text-body) / 20px var(--font-ui);
+  background: var(--packet);
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+}
+h1 { font-size: var(--text-h1); line-height: 24px; margin: 0; font-weight: 900; }
+/* The wordmark: the label's title face (900, narrowed), like the dashboard's. */
+h1.brand { display: flex; align-items: center; gap: var(--space-2); font-family: var(--font-title); font-stretch: 76%; font-size: 21px; line-height: 24px; }
+h1.brand img { display: block; }
+/* Section names in the label's title face, narrowed: the dashboard's h2 at the popup's size. */
+h2 { font-family: var(--font-title); font-stretch: 76%; font-size: 20px; line-height: 22px; margin: 0 0 var(--space-2); font-weight: 900; }
+p { margin: 0 0 var(--space-2); }
+a { color: var(--chosen); }
+/* A section is a heavy rule above it, no box: the dashboard's sections, small. */
+.card { background: none; border: 0; border-top: 5px solid var(--rule); padding: var(--space-2) 0 0; margin: var(--space-5) 0 var(--space-3); }
+.card > :last-child { margin-bottom: 0; }
+.muted { color: var(--muted); font-size: var(--text-small); line-height: 18px; }
+.row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.spread { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-1) var(--space-2); }
+.spread > * { min-width: 0; }
+.num { font-variant-numeric: tabular-nums; }
+button {
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: 700;
+  line-height: 20px;
+  /* One height for every control (fields too), the label centred in it by flex. */
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  border-radius: var(--radius);
+  border: 1.5px solid var(--control);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+  /* A control, not content: a long press on a phone shouldn't select its label. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Opens another tab: a small arrow drawn in SVG (Archivo has no ↗). */
+button svg.out { width: 10px; height: 10px; margin-left: 6px; vertical-align: 0; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+a { touch-action: manipulation; }
+/* Touch screens keep :hover after a tap, so the hover border only applies with a mouse; :active is the press
+   feedback for every input (the tap highlight is off, on body). */
+@media (hover: hover) and (pointer: fine) {
+  button:not(.primary, .danger, :disabled, [aria-pressed='true']):hover { border-color: var(--ink); }
+  .seg button:not([aria-pressed='true']):hover, .seg label:hover { background: var(--track); }
+}
+button:active:not(:disabled):not([aria-pressed='true']) { background: var(--track); }
+/* The press itself: a slight shrink while a pointer holds it, eased in over 160 ms and let go in 100 ms (the press is
+   yours, the release just settles). Not on a Space press (keyboard, :focus-visible), which gets the colour only; not on
+   the Today/This week segments, which would pull away from their shared track; nothing moves with reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  button { transition: transform 100ms var(--ease-out); }
+  button:active:not(:disabled, :focus-visible) { transform: scale(0.97); transition-duration: 160ms; }
+  .seg button { transition: none; }
+  .seg button:active { transform: none; }
+}
+button:disabled { opacity: 0.5; cursor: default; }
+/* A held toggle that is on (Valued, Low value) dims like the primary button: the press colour above would hide its label. */
+button[aria-pressed='true']:active:not(:disabled) { opacity: 0.85; }
+.seg button[aria-pressed='true']:active { opacity: 1; }
+/* A pressed segment takes the press colour, like any button. The segment that is on keeps its look (its rules are more specific). */
+.seg button:active:not(:disabled):not([aria-pressed='true']), .seg label:active { color: var(--ink); background: var(--track); }
+button.primary { background: var(--chosen); border-color: var(--chosen); color: var(--on-chosen); }
+button.primary:active:not(:disabled) { background: var(--chosen); opacity: 0.85; }
+button.danger { color: var(--danger); border-color: var(--danger); }
+button[aria-pressed='true'] { background: var(--ink); color: var(--packet); border-color: var(--ink); }
+input[type='text'], input[type='url'] {
+  font: inherit;
+  font-size: 16px; /* no zoom on focus on phones */
+  width: 100%;
+  height: 40px;
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--control);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--ink);
+}
+input[type='checkbox'] { accent-color: var(--chosen); }
+/* A checkbox and its label: the box on the centre of the first line ((20 px line − 16 px box) / 2). */
+label:has(> input[type='checkbox']) { display: flex; gap: var(--space-2); align-items: flex-start; line-height: 20px; cursor: pointer; }
+label > input[type='checkbox'] { flex: none; width: 16px; height: 16px; margin: 2px 0 0; }
+label { display: block; margin: var(--space-3) 0; font-size: var(--text-small); touch-action: manipulation; }
+label > span { display: block; margin-bottom: var(--space-1); color: var(--muted); font-weight: 600; }
+/* Hosts and ids: tabular figures, and breaks only where they must, never mid-word when they fit. */
+code, .mono { font-family: inherit; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+td.mono { white-space: nowrap; }
+.pill { display: inline-block; padding: 1px var(--space-2); border-radius: 0; font-size: var(--text-caption); line-height: 16px; font-weight: 700; border: 1.5px solid var(--rule); color: var(--ink); white-space: nowrap; }
+/* Wide enough for "synced", "waiting" and "retrying", so the usual answer replaces the "…" placeholder in place. */
+#health { min-width: 5.25em; text-align: center; }
+.pill.ok { color: var(--good); border-color: var(--good); }
+.pill.bad { color: var(--danger); border-color: var(--danger); }
+.pill.warn { color: var(--off); border-color: var(--off); }
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { display: flex; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) 0; border-bottom: 1px solid var(--hair); }
+.list li:last-child { border-bottom: 0; }
+.list li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.list li span:last-child { flex-shrink: 0; white-space: nowrap; color: var(--muted); }
+/* Top-five lists keep the height of five rows (4 px padding twice, a 20 px line, 1 px rule; the last row has no rule), so
+   the cards below don't move when the rows arrive or when Today/This week swaps a longer list for a shorter one. */
+.list.top5 { min-height: calc(5 * (20px + 2 * var(--space-1) + 1px) - 1px); }
+/* With nothing to list, the one line that says so sits in the middle of that space, not at the top of a blank box. */
+.list.top5 { display: flex; flex-direction: column; }
+.list.top5 li { flex: none; }
+.list.top5 li.none { flex: 1; align-items: center; justify-content: center; color: var(--muted); font-size: var(--text-small); }
+/* The two lists' names ("Sites", "Accounts"): small, like a table's column heads. */
+h3 { font-size: var(--text-caption); line-height: 16px; font-weight: 700; color: var(--ink); margin: var(--space-3) 0 0; padding-bottom: 2px; border-bottom: 1px solid var(--ink); }
+h2 + h3 { margin-top: 0; }
+/* Segmented controls: the popup's Today / This week, and the settings page's Auto / Light / Dark. */
+/* Square, outlined in ink; the segment that is on is filled with ink, like the dashboard's. */
+.seg { display: inline-flex; gap: 0; padding: 0; background: none; border: 1.5px solid var(--ink); border-radius: 0; }
+.seg button, .seg label { border: 0; border-radius: 0; min-height: 32px; margin: 0; padding: 0 var(--space-3); display: flex; align-items: center; background: transparent; color: var(--ink); font-size: var(--text-small); font-weight: 600; line-height: 20px; }
+/* A rule between segments, as on the dashboard: without it two segments that are off read as one. */
+.seg button + button, .seg label + label { border-left: 1.5px solid var(--ink); }
+.seg button[aria-pressed='true'] { background: var(--ink); color: var(--packet); font-weight: 700; }
+.seg label { position: relative; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.seg label input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.seg label:has(input:focus-visible) { outline: 3px solid var(--chosen); outline-offset: 1px; }
+/* A finger is less precise than a mouse: on touch screens the segments are as tall as the dashboard's (36 px). */
+@media (pointer: coarse) { .seg button, .seg label { min-height: 36px; } }
+/* A finger needs about 44 px: on touch screens every button (40 px tall), the segments and the checkbox rows answer to
+   at least that much, through an invisible ::after centred on them, so they look as they do with a mouse. */
+@media (pointer: coarse) {
+  button, label:has(> input[type='checkbox']) { position: relative; }
+  :is(button, .seg label, label:has(> input[type='checkbox']))::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: max(calc(100% + 8px), 44px); transform: translateY(-50%); }
+  :is(.seg button, .seg label)::after { left: -1px; right: -1px; }
+  button:not(.seg button)::after { height: max(100%, 44px); }
+}
+/* The theme segment that is on follows <html data-theme>, which public/layout.js set before the first paint. */
+:root[data-theme='auto'] .seg [data-v='auto'], :root[data-theme='light'] .seg [data-v='light'], :root[data-theme='dark'] .seg [data-v='dark'] { background: var(--ink); color: var(--packet); font-weight: 700; }
+/* A fold for what only matters when something looks wrong. */
+details.adv { margin-top: var(--space-3); border-top: 1px solid var(--ink); }
+/* Says Show or Hide at the right, like Advanced on the dashboard: a bold line alone reads as a heading, not something to press. */
+details.adv > summary { display: flex; justify-content: space-between; align-items: baseline; list-style: none; padding: 10px 0; font-weight: 700; font-size: var(--text-small); cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+details.adv > summary::-webkit-details-marker { display: none; }
+details.adv > summary::after { content: 'Show'; text-decoration: underline; text-underline-offset: 3px; }
+details.adv[open] > summary::after { content: 'Hide'; }
+details.adv > summary:active { opacity: 0.6; }
+details.adv > summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+details.adv h3 { margin-top: var(--space-4); }
+table { width: 100%; border-collapse: collapse; font-size: var(--text-small); }
+td, th { text-align: left; padding: var(--space-1) var(--space-2) var(--space-1) 0; border-bottom: 1px solid var(--hair); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: var(--text-caption); }
+/* One name column for every list on the page, so the values line up from card to card. */
+dl { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-small); }
+dl + p { margin-top: var(--space-2); }
+dt { color: var(--muted); }
+dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* Narrow screens: label above value, so long values get the full width. */
+@media (max-width: 480px) {
+  dl { grid-template-columns: 1fr; gap: 0; }
+  dt { margin-top: var(--space-2); }
+  dt:empty { display: none; }
+}
+/* A status line that is filled in later keeps one line of space while empty. */
+.line { min-height: 1lh; }
+/* One line exactly: a long message ends in "…" (its full text is the title) instead of pushing what's below. */
+.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Buttons whose label changes: every label in one grid cell, only the current one visible, so the width is the
+   longest label's (the hidden ones are also left out of the accessible name). */
+.labels { display: inline-grid; }
+.labels > * { grid-area: 1 / 1; visibility: hidden; }
+.labels > [data-on] { visibility: visible; }
+.hidden { display: none !important; }
+/* Until main.ts runs: the cards of the last visit, marked on <html> by public/layout.js (see lastLayout in page.ts). */
+html[data-paired='true'] :is(#paired, #dashboard),
+html[data-paired='false'] #unpaired,
+html[data-pair='true'] #pairCard,
+html[data-conn='true'] #connCard { display: revert !important; }
+html[data-paired='true'] #unpaired,
+html[data-paired='false'] :is(#paired, #dashboard),
+html[data-pair='false'] #pairCard,
+html[data-conn='false'] #connCard { display: none !important; }
+.banner { padding: var(--space-3); border-radius: var(--radius); border: 1px solid var(--danger); color: var(--danger); margin: var(--space-3) 0; }
+.banner.info { border-color: var(--rule); color: var(--ink); background: var(--panel); }
+.banner.info { border-color: var(--ink); }
+/* Notices that can appear after the page is drawn sit at the end of the page and stick to the bottom of the window. */
+.dock { position: sticky; bottom: env(safe-area-inset-bottom, 0px); }
+.dock .banner { margin: var(--space-3) 0 0; background: var(--panel); box-shadow: 0 -6px 0 var(--packet); border-width: 1.5px; }
+/* The update notice: two short lines, with its own Get it and a dismiss that lasts until the next version. */
+.notice { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--space-2); margin: var(--space-3) 0 0; padding: var(--space-1) 0 var(--space-1) var(--space-3); background: var(--panel); border: 1.5px solid var(--ink); box-shadow: 0 -6px 0 var(--packet); font-size: var(--text-small); }
+.notice .nl { margin: 0; min-width: 0; }
+.notice .nh { grid-column: 1 / -1; margin: 0 0 var(--space-1); font-size: var(--text-caption); line-height: 16px; }
+.notice button.text { min-height: 32px; border: 0; padding: 0 var(--space-2); text-decoration: underline; text-underline-offset: 3px; font-weight: 700; background: none; }
+.notice button.x { min-height: 32px; min-width: 32px; padding: 0; border: 0; background: none; font-size: 18px; line-height: 1; }
+/* The nutrition label: one panel per serving (today or this week), rules of 10, 5 and 1 px like the food label. Black on
+   white paper in both themes: a printed label on the packet. */
+.facts { container-type: inline-size; color-scheme: light; background: var(--label-paper); color: var(--label-ink); border: 1.5px solid var(--label-ink); padding: 2px var(--space-2) var(--space-2); margin: var(--space-3) 0; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.facts h2 { font-family: var(--font-title); font-size: 15.3cqi; font-weight: 900; font-stretch: 76%; line-height: 1; margin: 0 0 2px; color: inherit; white-space: nowrap; }
+.facts .serv { margin: 0; padding: 2px 0 4px; border-top: 1px solid var(--label-ink); border-bottom: 10px solid var(--label-ink); }
+.facts .serv b { font-weight: 800; font-size: 15px; }
+.facts .serv b + b { float: right; }
+.facts .cal { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0 var(--space-1); padding: 4px 0 2px; border-bottom: 5px solid var(--label-ink); font-weight: 900; font-size: 20px; line-height: 1.05; }
+.facts .cal small { display: block; font-size: 10px; font-weight: 700; margin-bottom: 2px; }
+/* The longest total, a whole week ("168 h 59 min"), still sits beside "Time spent" in the 320 px popup: 26 px and a
+   4 px gap leave it 7 px to spare. Anything wider (200 % zoom) drops under "Time spent" instead of squeezing it. */
+.facts .cal > span:first-child { white-space: nowrap; }
+.facts .cal .big { font-size: 26px; font-stretch: 88%; letter-spacing: -0.01em; white-space: nowrap; margin-left: auto; }
+.facts .r { padding: 3px 0; border-bottom: 1px solid var(--label-ink); }
+.facts .r b { font-weight: 800; }
+.facts .r.sub { padding-left: var(--space-4); }
+.facts .r.rule { border-bottom-width: 5px; }
+.facts .foot { margin: var(--space-1) 0 0; padding-top: var(--space-1); border-top: 10px solid var(--label-ink); font-size: 11px; line-height: 1.35; }

@@ -1,0 +1,22 @@
+{
+  "layout": "mobile",
+  "surface": "x:thread",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "1868000000000000301",
+      "kind": "post",
+      "author": "author1",
+      "text_prefix": "xxx xxxxxxxxxxxx",
+      "media_type": "image"
+    },
+    {
+      "platform_item_id": "1868000000000000302",
+      "kind": "reply",
+      "author": "replier1",
+      "text_prefix": "xxxxxxxx!",
+      "media_type": "text"
+    }
+  ]
+}

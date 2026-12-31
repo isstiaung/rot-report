@@ -1,0 +1,45 @@
+// Rot Report server (codename info-diet). One Worker: device API, OAuth + MCP, dashboard (/app), crons, email.
+// Local: `npm run db:local && npm run dev` (uses .dev.vars, which points PUBLIC_ORIGIN at localhost; DEV_IDENTITY works only there).
+// Deploy: `npm run deploy` (docs/SELF-HOSTING.md). The hostname, Access values and ids below are placeholders: your own
+// go in deployment.local.json (copy deployment.example.json), and scripts/cf.mjs fills them in. Don't edit them here.
+// Secrets: ALLOWED_EMAILS, EMAIL_TO; optional, only for your own AI key: ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, CUSTOM_AI_KEY.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rotreport",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  // The dashboard's fonts (public/fonts, with their licences). A request for a file there is answered before the Worker
+  // runs, without sign-in (they hold no data); every other path reaches the Worker. Cache headers: public/_headers.
+  "assets": { "directory": "./public" },
+  "preview_urls": false,
+  "routes": [{ "pattern": "rotreport.example.com", "custom_domain": true }],
+  "vars": {
+    "PUBLIC_ORIGIN": "https://rotreport.example.com",
+    "ACCESS_TEAM_DOMAIN": "your-team.cloudflareaccess.com",
+    "ACCESS_AUD": "0000000000000000000000000000000000000000000000000000000000000000",
+    "EMAIL_FROM": "weekly@rotreport.example.com",
+    // Newest extension release; devices compare it with their own version and say when to update. Bump on release.
+    "EXTENSION_LATEST": "0.2.0",
+    "EXTENSION_RELEASES_URL": "https://github.com/isstiaung/rot-report/releases/latest"
+    // ALLOWED_EMAILS and EMAIL_TO are Worker secrets (wrangler secret put), kept out of the repo. So is your own AI key,
+    // if you choose one in Settings: ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY or CUSTOM_AI_KEY.
+  },
+  // Workers AI: Cloudflare's Clef models sort posts and pages into a category and topic, inside your own account
+  // (src/sort.ts). Remove this to sort only with your own key.
+  "ai": { "binding": "AI" },
+  // In production you may restrict with "allowed_destination_addresses": ["<your address>"].
+  "send_email": [{ "name": "EMAIL" }],
+  // Weekly database backup (src/backup.ts). Remove this to turn backups off.
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "rotreport-backups" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "rotreport", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  // UTC. The home time zone is applied in code (src/cron.ts).
+  "triggers": { "crons": ["*/15 * * * *", "7 * * * *"] },
+  // Label result processing and panel computation can take a few seconds of CPU.
+  "limits": { "cpu_ms": 300000 },
+  "observability": { "enabled": true, "logs": { "invocation_logs": true } }
+}

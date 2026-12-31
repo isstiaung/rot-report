@@ -1,0 +1,168 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fff;
+  --fg: #111;
+  --muted: #666;
+  --line: #ddd;
+  --pass: #1b7a2e;
+  --fail: #c62828;
+  --partial: #b26a00;
+  --pending: #777;
+  --info: #1f5fa8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121212;
+    --fg: #eee;
+    --muted: #aaa;
+    --line: #333;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  padding: 12px;
+  font: 15px/1.4 system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+}
+h1 {
+  font-size: 18px;
+  margin: 0 0 8px;
+}
+h2 {
+  font-size: 16px;
+  margin: 20px 0 8px;
+}
+button,
+input[type='submit'] {
+  font: inherit;
+  min-height: 40px;
+  padding: 6px 12px;
+  margin: 4px 4px 4px 0;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--fg);
+  touch-action: manipulation;
+}
+button.primary {
+  background: #4b00a0;
+  color: #fff;
+  border-color: #4b00a0;
+}
+input[type='text'],
+input[type='url'] {
+  font: inherit;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+}
+label {
+  display: block;
+  margin: 10px 0;
+}
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+code,
+.mono {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+.status {
+  display: inline-block;
+  min-width: 58px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.s-pass {
+  background: var(--pass);
+}
+.s-fail {
+  background: var(--fail);
+}
+.s-partial {
+  background: var(--partial);
+}
+.s-pending {
+  background: var(--pending);
+}
+.s-info {
+  background: var(--info);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+td,
+th {
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 4px;
+}
+td.details {
+  word-break: break-word;
+  font-size: 13px;
+}
+.confirm {
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+}
+#log {
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px;
+}
+#log div {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  border-bottom: 1px solid var(--line);
+  padding: 2px 0;
+  word-break: break-all;
+}
+@media (max-width: 600px) {
+  /* Stack probe rows into cards on phones. */
+  table,
+  tbody,
+  tr,
+  td {
+    display: block;
+  }
+  thead {
+    display: none;
+  }
+  tr {
+    border-bottom: 1px solid var(--line);
+    padding: 6px 0;
+  }
+  td {
+    border: 0;
+    padding: 2px 0;
+  }
+}

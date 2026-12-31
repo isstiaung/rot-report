@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121212" />
+    <meta name="manifest.open_in_tab" content="true" />
+    <title>Rot Report settings</title>
+    <script src="/layout.js"></script>
+    <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      body { max-width: 720px; margin: 0 auto; }
+    </style>
+  </head>
+  <body>
+    <header class="spread">
+      <h1 class="brand"><img src="/icon/32.png" width="22" height="22" alt="">Rot Report</h1>
+      <span id="health" class="pill">…</span>
+    </header>
+
+    <!-- As written here: a fresh install. /layout.js has the last visit's cards drawn instead, so the status fills
+         in place instead of jumping when the reads finish. -->
+    <section class="card" id="pairCard">
+      <h2>Connect to your server</h2>
+      <div id="repair" class="banner hidden">The server rejected this device's token (it was revoked or is wrong). Pair this device again below.</div>
+      <p class="muted">On your dashboard, open Devices → Pair a device to get a code. It works once and expires after 10 minutes.</p>
+      <div id="offer" class="banner hidden">A page at <strong id="offerServer" class="mono"></strong> asked to pair this browser with it. Click Connect only if that is your Rot Report dashboard and you just pressed “Pair this browser” there.<strong id="offerReplace" class="hidden" style="display: block; margin-top: 8px"></strong> <button id="offerCancel" type="button">Cancel</button></div>
+      <form id="pairForm">
+        <label><span>Server URL</span><input id="serverUrl" type="url" placeholder="https://rotreport.example.com" autocomplete="url" autocapitalize="none" spellcheck="false" required /></label>
+        <label><span>Pairing code</span><input id="code" type="text" placeholder="ABCDE-12345" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required /></label>
+        <label><span>Device name (optional)</span><input id="deviceName" type="text" placeholder="Brave on laptop" /></label>
+        <button id="pair" class="primary" type="submit">Connect</button>
+      </form>
+      <p id="pairMsg" class="muted line" aria-live="polite"></p>
+    </section>
+
+    <section class="card hidden" id="connCard">
+      <h2>Connection</h2>
+      <dl>
+        <dt>Server</dt><dd id="cServer" class="mono">—</dd>
+        <dt>Device</dt><dd id="cDevice">—</dd>
+        <dt>Paired</dt><dd id="cPaired">—</dd>
+      </dl>
+      <div class="row" style="margin-top: 8px">
+        <button id="dashboard">Open dashboard<svg class="out" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 7.5l5-5M3.5 2.5h4v4"/></svg></button>
+        <button id="disconnect" class="danger">Disconnect</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Syncing</h2>
+      <!-- Actions first: the values below change while a sync runs, and must not move these buttons. -->
+      <div class="row">
+        <button id="sync">Sync now</button>
+        <button id="refresh">Get the latest settings</button>
+      </div>
+      <!-- One line, so a long "Not synced: …" doesn't push the values below when the answer lands (the whole error is
+           its title, and the Last error row below). -->
+      <p id="syncMsg" class="muted line clip" aria-live="polite"></p>
+      <dl>
+        <dt>Last sync</dt><dd id="sLastSync">—</dd>
+        <dt>Waiting to upload</dt><dd id="sBuffered" class="num">—</dd>
+        <dt>Last error</dt><dd id="sError">—</dd>
+      </dl>
+      <!-- What only matters when something looks wrong: folded, so the page reads as the few things you use. -->
+      <details class="adv">
+        <summary>Troubleshooting</summary>
+        <dl>
+          <dt>Mode</dt><dd id="sMode">—</dd>
+          <dt></dt><dd><label style="margin: 0"><input id="forceContentOnly" type="checkbox" /> Measure from the page only (try it if time looks wrong in this browser: it stops relying on tab, window and timer events)</label></dd>
+          <dt>Last attempt</dt><dd id="sLastAttempt">—</dd>
+          <dt>Next retry</dt><dd id="sNext">—</dd>
+          <dt>Rejected by server</dt><dd id="sRejected">—</dd>
+          <dt>Settings fetched</dt><dd id="sSettings">—</dd>
+          <dt>Device id</dt><dd id="sDevice" class="mono">—</dd>
+          <dt>Version</dt><dd id="sVersion">—</dd>
+        </dl>
+        <h3>How each site is read</h3>
+        <table>
+          <thead><tr><th>Site</th><th>Version</th><th>From</th></tr></thead>
+          <tbody id="defs"></tbody>
+        </table>
+        <p class="muted line" id="defsMeta"></p>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2>Never recorded</h2>
+      <p class="muted">Banking, health and payment pages; webmail and chat; document editors; password managers, sign-in and SSO pages; localhost, private IPs and intranet hosts; the private parts of supported sites (X and Instagram DMs). Private windows are recorded only if you turn on "Allow in Private" for Rot Report in brave://extensions (off by default).</p>
+      <dl>
+        <dt>Sites you added</dt><dd id="exExtra">—</dd>
+        <dt>Defaults you allowed</dt><dd id="exAllowed">—</dd>
+        <dt>Text kept</dt><dd id="exPolicy">—</dd>
+      </dl>
+      <p class="muted">Edit these on the dashboard (Settings). This device picks changes up within 6 hours, or now with "Get the latest settings".</p>
+    </section>
+
+    <section class="card">
+      <h2>Privacy</h2>
+      <p class="muted">
+        Records go only to the server above, and only with this device's send-only token: it can't read anything back.
+        Addresses lose everything after the ? or # before anything is stored. Text is capped (titles 300, excerpts 500, feed posts 4,000 characters)
+        and follows your text settings. Disconnect deletes the token, everything waiting to upload, and this device's local summary.
+      </p>
+    </section>
+    <section class="card">
+      <h2 id="themeTitle">Appearance</h2>
+      <div class="row">
+        <div class="seg" role="radiogroup" aria-labelledby="themeTitle">
+          <label data-v="auto"><input type="radio" name="theme" value="auto" />Auto</label>
+          <label data-v="light"><input type="radio" name="theme" value="light" />Light</label>
+          <label data-v="dark"><input type="radio" name="theme" value="dark" />Dark</label>
+        </div>
+        <span class="muted">Auto follows your system. The popup follows this too.</span>
+      </div>
+    </section>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

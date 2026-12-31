@@ -1,0 +1,15 @@
+{
+  "layout": "desktop",
+  "surface": "x:explore",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "1868000000000000601",
+      "kind": "post",
+      "author": "viral_acct",
+      "text_prefix": "xxxxxxxx xx xxxx",
+      "media_type": "image"
+    }
+  ]
+}

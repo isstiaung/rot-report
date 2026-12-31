@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="manifest.open_in_tab" content="true" />
+    <title>info-diet probe: options</title>
+  </head>
+  <body>
+    <h1>Probe options</h1>
+    <p><a id="results" href="#">Open results page</a></p>
+    <label>
+      Fetch probe URL (empty = skip). The service worker fetches it on every run.
+      <input id="fetchUrl" type="url" placeholder="https://your-server.example/health" />
+    </label>
+    <label><input id="fabEnabled" type="checkbox" /> Show the floating "snap" capture button on X / Instagram / HN</label>
+    <label><input id="scrub" type="checkbox" /> Scrub text in captures (letters to x, digits to 0)</label>
+    <div class="row">
+      <button id="save" class="primary">Save</button>
+      <button id="fetchNow">Save and run fetch probe now</button>
+    </div>
+    <p id="msg" class="muted"></p>
+    <p class="muted">Opened <span id="how"></span></p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

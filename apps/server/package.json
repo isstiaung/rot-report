@@ -1,0 +1,37 @@
+{
+  "name": "@rot-report/server",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Rot Report server: Cloudflare Worker that receives records, sorts them into categories and topics, and serves the dashboard, weekly email and MCP endpoint.",
+  "scripts": {
+    "dev": "wrangler dev --local-upstream localhost:8787",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "node scripts/run-e2e.mjs",
+    "e2e:only": "node scripts/e2e.mjs",
+    "sdk-check": "node scripts/client-sdk.mjs",
+    "break-ui": "node scripts/break-ui.mjs",
+    "setup": "node scripts/setup.mjs",
+    "cf": "node scripts/cf.mjs",
+    "migrate": "node scripts/cf.mjs d1 migrations apply DB --remote",
+    "deploy": "node scripts/cf.mjs deploy"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "@cloudflare/workers-oauth-provider": "^1.4.2",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "^0.37.0",
+    "jose": "^6.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261214.1",
+    "@modelcontextprotocol/client": "^2.4.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.175.0"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "layout": "desktop",
+  "surface": "hn:item",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "50990001",
+      "author": "commenter_one",
+      "text_prefix": "Backups you have nev"
+    },
+    {
+      "platform_item_id": "50990002",
+      "kind": "comment",
+      "author": "commenter_two",
+      "text_prefix": "Agreed, test"
+    }
+  ],
+  "clicks": [
+    {
+      "selector": "a[href^='fave?']",
+      "item": "50990001",
+      "action": "save"
+    },
+    {
+      "selector": "a[href^='reply?']",
+      "item": "50990001",
+      "action": "reply"
+    }
+  ]
+}

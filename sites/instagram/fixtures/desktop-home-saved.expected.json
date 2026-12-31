@@ -1,0 +1,72 @@
+{
+  "layout": "desktop",
+  "surface": "ig:home",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "DSaaaaaaaa1",
+      "kind": "post",
+      "author": "friend_one",
+      "text_prefix": "xxxxxx xx xx",
+      "media_type": "image"
+    },
+    {
+      "platform_item_id": "DSaaaaaaaa2",
+      "kind": "post",
+      "author": "friend_two",
+      "text_prefix": "xxxxx xxxxxx",
+      "media_type": "carousel"
+    },
+    {
+      "platform_item_id": "DSaaaaaaaa3",
+      "kind": "ad",
+      "author": "brand_shop",
+      "text_prefix": "xxxx xxx xxx",
+      "media_type": "image"
+    },
+    {
+      "platform_item_id": "DSaaaaaaaa4",
+      "kind": "reel",
+      "author": "friend_three",
+      "text_prefix": "xxxxx xxxxxx",
+      "media_type": "video"
+    },
+    {
+      "platform_item_id": "DSaaaaaaaa5",
+      "kind": "suggested_post",
+      "author": "random_creator",
+      "text_prefix": "xxx xxxx xxx",
+      "media_type": "image"
+    },
+    {
+      "platform_item_id": "DSaaaaaaaa6",
+      "kind": "ad",
+      "author": "otra_marca",
+      "text_prefix": "xxxxxx",
+      "media_type": "image"
+    }
+  ],
+  "clicks": [
+    {
+      "selector": "svg[aria-label='Remove'], svg[aria-label='Remove'] path",
+      "item": "DSaaaaaaaa1",
+      "action": "unsave"
+    },
+    {
+      "selector": "svg[aria-label='Remove']",
+      "item": "DSaaaaaaaa2",
+      "action": "unsave"
+    },
+    {
+      "selector": "svg[aria-label='Save'], svg[aria-label='Save'] path",
+      "item": "DSaaaaaaaa3",
+      "action": "save"
+    },
+    {
+      "selector": "svg[aria-label='Like']",
+      "item": "DSaaaaaaaa1",
+      "action": "like"
+    }
+  ]
+}

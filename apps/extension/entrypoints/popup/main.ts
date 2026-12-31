@@ -1,0 +1,211 @@
+import { browser } from 'wxt/browser';
+import { domainOf, semverLte } from '@rot-report/core';
+import { Db } from '../../lib/idb';
+import { $, applyTheme, ask, bufferedCount, clearLayoutMarks, esc, fmtAgo, fmtCount, fmtDuration, lastLayout, openOptions, openUrl, saveLayout, syncNow, type Pill } from '../../lib/page';
+import { localSummaries, type Summary } from '../../lib/rollup';
+import { loadSettings } from '../../lib/settings';
+import { getCapabilities, getConfig, getStatus, getTags } from '../../lib/store';
+import { K, type ActionResult, type Config } from '../../lib/types';
+
+
+let view: 'today' | 'week' = 'today';
+let summaries: { today: Summary; week: Summary } | null = null;
+let config: Config | undefined;
+let tagTarget: string | null = null;
+
+function render() {
+  if (!summaries) return;
+  const s = view === 'today' ? summaries.today : summaries.week;
+  $('#tabToday').setAttribute('aria-pressed', String(view === 'today'));
+  $('#tabWeek').setAttribute('aria-pressed', String(view === 'week'));
+  $('#engaged').textContent = fmtDuration(s.engagedMs);
+  $('#servWhen').textContent = view === 'today' ? 'Today on this device' : 'This week on this device';
+  $('#servSize').textContent = view === 'today' ? '1 day' : '1 week';
+  const known = s.engagedByArrival.chosen + s.engagedByArrival.served;
+  const share = (n: number) => (known ? ` (${Math.round((100 * n) / known)}%)` : '');
+  $('#chosenT').textContent = fmtDuration(s.engagedByArrival.chosen) + share(s.engagedByArrival.chosen);
+  $('#servedT').textContent = fmtDuration(s.engagedByArrival.served) + share(s.engagedByArrival.served);
+  $('#seen').textContent = fmtCount(s.items.total - s.items.blocked);
+  $('#hidden').textContent = fmtCount(s.items.blocked);
+  $('#checks').textContent = fmtCount(s.checks);
+  $('#visits').textContent = fmtCount(s.visits);
+  const articles = s.reads.read + s.reads.partial + s.reads.skim;
+  $('#reads').textContent = articles ? `${fmtCount(s.reads.read)} read in full, ${fmtCount(s.reads.partial)} partly, ${fmtCount(s.reads.skim)} skimmed` : 'none yet';
+  $('#media').textContent = s.mediaMs ? `Background audio ${fmtDuration(s.mediaMs)}, not counted. ` : '';
+  $('#topDomains').innerHTML =
+    s.topDomains.map((d) => `<li><span title="${esc(d.domain)}">${esc(d.domain)}</span><span class="num">${fmtDuration(d.engagedMs)}</span></li>`).join('') ||
+    '<li class="none">No sites yet</li>';
+  $('#topAccounts').innerHTML =
+    s.topAccounts.map((a) => `<li><span title="${esc(a.account)}">${esc(a.account)}</span><span class="num">${fmtCount(a.items)} ${a.items === 1 ? 'item' : 'items'}</span></li>`).join('') ||
+    '<li class="none">No feed accounts yet</li>';
+}
+
+// Each part of the popup is read first (load*) and written after (show*), so that on open every read finishes
+// before anything is written: the page changes once, from its placeholders to the data, not in four steps.
+
+type StatusView = { st: Awaited<ReturnType<typeof getStatus>>; caps: Awaited<ReturnType<typeof getCapabilities>>; n: number };
+
+async function loadStatus(): Promise<StatusView> {
+  const [st, caps, n] = await Promise.all([getStatus(), getCapabilities(), bufferedCount()]);
+  return { st, caps, n };
+}
+
+function showStatus({ st, caps, n }: StatusView) {
+  const h = $('#health');
+  if (!config) {
+    h.textContent = 'not connected';
+    h.className = 'pill';
+  } else if (st.needsRepair) {
+    h.textContent = 're-pair needed';
+    h.className = 'pill bad';
+  } else if (st.failures > 0) {
+    h.textContent = 'retrying';
+    h.className = 'pill warn';
+  } else {
+    h.textContent = st.lastSyncAt ? 'synced' : 'waiting';
+    h.className = 'pill ok';
+  }
+  $('#repair').classList.toggle('hidden', !(config && st.needsRepair));
+  const bits = [st.lastSyncAt ? `Last sync ${fmtAgo(st.lastSyncAt)}` : 'Not synced yet', `${fmtCount(n)} waiting`];
+  if (caps?.mode === 'content-only') bits.push('content-script-only mode');
+  if (st.lastError && st.failures > 0) bits.push(`error: ${st.lastError}`);
+  $('#syncLine').textContent = bits.join(' · ');
+}
+
+async function renderStatus() {
+  showStatus(await loadStatus());
+}
+
+/** The server says which extension release is newest; an unpacked extension can't update itself, so say so. */
+async function loadUpdate(db: Db) {
+  return (await loadSettings(db).catch(() => undefined))?.settings.client_updates?.extension;
+}
+
+async function showUpdate(latest: Awaited<ReturnType<typeof loadUpdate>>) {
+  const current = browser.runtime.getManifest().version;
+  const behind = !!latest?.latest && /^\d+\.\d+\.\d+$/.test(latest.latest) && !semverLte(latest.latest, current);
+  const hidden = behind && latest ? (await browser.storage.local.get(K.updateHidden))[K.updateHidden] === latest.latest : false;
+  $('#update').classList.toggle('hidden', !behind || hidden);
+  if (!behind || !latest || hidden) return;
+  $('#updateHide').onclick = () => {
+    $('#update').classList.add('hidden');
+    void browser.storage.local.set({ [K.updateHidden]: latest.latest });
+  };
+  $('#updateVersion').textContent = latest.latest;
+  $('#updateCurrent').textContent = current;
+  const url = latest.url && /^https:\/\//.test(latest.url) ? latest.url : null;
+  ($('#updateBtn') as HTMLButtonElement).hidden = !url;
+  $('#updateBtn').onclick = () => url && void openUrl(url);
+}
+
+type TagView = { domain: string; t: Awaited<ReturnType<typeof getTags>>[string] | undefined };
+
+async function loadTag(): Promise<TagView> {
+  let cur: { url: string; title: string } | null = null;
+  try {
+    cur = await ask<{ url: string; title: string } | null>({ type: 'currentTab' });
+  } catch {
+    /* no worker */
+  }
+  const domain = cur ? domainOf(cur.url) : '';
+  const tags = await getTags();
+  return { domain, t: domain ? tags[`domain:${domain}`] : undefined };
+}
+
+function showTag({ domain, t }: TagView) {
+  tagTarget = domain || null;
+  $('#tagTarget').textContent = domain || 'No web page open';
+  $('#tagTarget').title = domain;
+  $('#tagValued').setAttribute('aria-pressed', String(t?.valued === true));
+  $('#tagLow').setAttribute('aria-pressed', String(t?.valued === false));
+  $('#tagState').textContent = t ? (t.valued ? 'tagged valued' : 'tagged low value') : '';
+  $('#tagState').title = '';
+  for (const id of ['#tagValued', '#tagLow', '#tagClear']) ($(id) as HTMLButtonElement).disabled = !domain;
+}
+
+async function renderTag() {
+  showTag(await loadTag());
+}
+
+/** Every label the Sync button can show sits in the same grid cell, so the button is as wide as the longest one and the buttons beside it never move. */
+const SYNC_LABEL = { idle: 0, busy: 1, done: 2, failed: 3 } as const;
+function syncLabel(which: keyof typeof SYNC_LABEL) {
+  [...$('#syncLabels').children].forEach((el, i) => el.toggleAttribute('data-on', i === SYNC_LABEL[which]));
+}
+
+async function setTag(valued: boolean | null) {
+  if (!tagTarget) return;
+  // The tag shows as set on the click; on failure the buttons go back to what is stored.
+  const was = [$('#tagValued').getAttribute('aria-pressed'), $('#tagLow').getAttribute('aria-pressed')];
+  $('#tagValued').setAttribute('aria-pressed', String(valued === true));
+  $('#tagLow').setAttribute('aria-pressed', String(valued === false));
+  $('#tagState').textContent = 'saving…';
+  const r = await ask({ type: 'tag', target_type: 'domain', target: tagTarget, valued }).catch((e): ActionResult => ({ ok: false, error: String(e) }));
+  if (!r.ok) {
+    $('#tagValued').setAttribute('aria-pressed', was[0] ?? 'false');
+    $('#tagLow').setAttribute('aria-pressed', was[1] ?? 'false');
+    $('#tagState').textContent = $('#tagState').title = `failed: ${r.error}`;
+  } else await renderTag();
+}
+
+/** Paired: the stats and the dashboard button; unpaired: the connect card. */
+function showPaired(paired: boolean) {
+  $('#unpaired').classList.toggle('hidden', paired);
+  $('#paired').classList.toggle('hidden', !paired);
+  $('#dashboard').classList.toggle('hidden', !paired);
+  ($('#sync') as HTMLButtonElement).disabled = !paired;
+}
+
+async function main() {
+  // Before any read: the layout of the last open (a fresh install has none and isn't paired yet). public/layout.js
+  // has already put back the status pill and, if the label's footnote had a background-audio sentence, room for it.
+  showPaired(lastLayout<{ paired: boolean }>('popup')?.paired === true);
+  clearLayoutMarks();
+  config = await getConfig();
+
+  $('#connect').onclick = () => void openOptions();
+  $('#repairBtn').onclick = () => void openOptions();
+  $('#options').onclick = () => void openOptions();
+  $('#dashboard').onclick = () => config && void openUrl(`${config.serverUrl}/app`);
+  $('#tabToday').onclick = () => ((view = 'today'), render());
+  $('#tabWeek').onclick = () => ((view = 'week'), render());
+  $('#tagValued').onclick = () => void setTag(true);
+  $('#tagLow').onclick = () => void setTag(false);
+  $('#tagClear').onclick = () => void setTag(null);
+  $('#sync').onclick = async () => {
+    const b = $('#sync') as HTMLButtonElement;
+    b.disabled = true;
+    syncLabel('busy');
+    const r = await syncNow().catch((e): ActionResult => ({ ok: false, error: String(e) }));
+    syncLabel(r.ok ? 'done' : 'failed');
+    setTimeout(() => (syncLabel('idle'), (b.disabled = false)), 1500);
+    await renderStatus();
+  };
+
+  // Read everything, then write it in one go (see load*/show* above).
+  const db = config ? new Db() : null;
+  const [status, update, sums, tag] = await Promise.all([loadStatus(), db && loadUpdate(db), db && localSummaries(db), db && loadTag()]);
+  showPaired(!!config);
+  showStatus(status);
+  if (config) {
+    void showUpdate(update ?? undefined);
+    summaries = sums;
+    render();
+    if (tag) showTag(tag);
+  }
+  saveLayout('popup', {
+    paired: !!config,
+    pill: [$('#health').textContent, $('#health').className] satisfies Pill,
+    text: { media: summaries?.today.mediaMs ? 'Background audio —, not counted. ' : '' },
+  });
+  document.body.dataset.ready = '1';
+}
+
+// Settings changed the theme while this was open (a popup pinned open, or opened as a tab).
+addEventListener('storage', (ev) => ev.key === 'rr-theme' && applyTheme(ev.newValue));
+
+browser.storage.onChanged.addListener((_c, area) => {
+  if (area === 'local') void renderStatus();
+});
+
+void main();

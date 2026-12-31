@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>info-diet probe: results</title>
+  </head>
+  <body>
+    <h1>info-diet probe results</h1>
+    <p class="muted mono" id="meta"></p>
+    <div class="row">
+      <button id="rerun" class="primary">Re-run probes</button>
+      <button id="copy">Copy report as JSON</button>
+      <button id="download">Download report</button>
+      <button id="clear">Clear</button>
+      <a id="options" href="#">Options</a>
+    </div>
+    <div id="feedback"></div>
+    <p id="msg" class="muted"></p>
+
+    <h2>Probes <span id="counts" class="muted"></span></h2>
+    <table>
+      <thead><tr><th>Status</th><th>Probe</th><th>Details</th><th>Seen</th></tr></thead>
+      <tbody id="probes"></tbody>
+    </table>
+
+    <h2>Optional permission: downloads</h2>
+    <p class="muted">Not requested at install. This asks for it, then tries chrome.downloads.download on a small text file.</p>
+    <button id="downloadsTest">Request downloads + test</button>
+
+    <h2>Fixture captures (last 10, stored in IndexedDB)</h2>
+    <div id="captures" class="muted">none</div>
+    <button id="clearCaptures">Delete stored captures</button>
+
+    <h2>Messaging failures (written directly to storage)</h2>
+    <div id="fallback" class="muted">none</div>
+
+    <h2>Service worker boots</h2>
+    <details><summary>show</summary><div id="sessions" class="mono"></div></details>
+
+    <h2>Event log (newest first, max 500)</h2>
+    <div id="log"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

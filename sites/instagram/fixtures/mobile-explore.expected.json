@@ -1,0 +1,20 @@
+{
+  "layout": "mobile",
+  "surface": "ig:explore",
+  "page_type": "feed",
+  "private": false,
+  "items": [
+    {
+      "platform_item_id": "DSbbbbbbbb1",
+      "kind": "post"
+    },
+    {
+      "platform_item_id": "DSbbbbbbbb2",
+      "kind": "reel"
+    },
+    {
+      "platform_item_id": "DSbbbbbbbb3",
+      "kind": "post"
+    }
+  ]
+}
