@@ -4,6 +4,10 @@ Rot Report measures what you read and scroll, and never blocks any of it. Each w
 
 It runs on your own server. Nothing goes to the project's author or to any central service.
 
+https://github.com/user-attachments/assets/dad530db-9b65-49dc-91b7-4c4ef47311ff
+
+A 55-second video with no sound: one week in the report (time spent, chosen against served, day by day, a rabbit hole, "Was it worth it?", an experiment and a goal), then posts found by topic, the Sorting setting and the "Your data" page. The week, the accounts and the address in it are made up.
+
 ## What it does
 
 - **Separates chosen from served.** A post from someone you follow, a search, a link you typed: chosen. The "For you" feed, suggestions, ads: served. The weekly report shows both, per site.
